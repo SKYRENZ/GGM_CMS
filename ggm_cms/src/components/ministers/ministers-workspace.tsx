@@ -27,6 +27,11 @@ import { MinistersTable } from "@/components/ministers/ministers-table";
 import { MinisterFormModal } from "@/components/ministers/minister-form-modal";
 import { ViewMinisterModal } from "@/components/ministers/view-minister-modal";
 import { ToggleMinisterStatusDialog } from "@/components/ministers/toggle-minister-status-dialog";
+import {
+  ListFooterControls,
+  ListScrollViewport,
+  useListSlice,
+} from "@/components/ui/list-container";
 import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
 import {
   ROLE_LABELS,
@@ -143,6 +148,11 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
     zoneFilter !== "all" ||
     levelFilter !== "all" ||
     roleFilter !== "all";
+
+  const listSlice = useListSlice(
+    ministers,
+    `${debouncedSearch}-${zoneFilter}-${levelFilter}-${roleFilter}`
+  );
 
   function handleResetFilters() {
     setSearchInput("");
@@ -319,17 +329,38 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
       )}
 
       {/* Table */}
-      <MinistersTable
-        ministers={ministers}
-        isLoading={isLoading}
-        canEditMinister={canEditMinister}
-        onView={(m) => setViewingMinister(m)}
-        onEdit={(m) => {
-          setEditingMinister(m);
-          setIsFormOpen(true);
-        }}
-        onToggleStatus={(m) => setStatusMinister(m)}
-      />
+      <ListScrollViewport
+        mode={listSlice.mode}
+        hasMore={listSlice.hasMore}
+        onLoadMore={listSlice.loadMore}
+      >
+        <MinistersTable
+          ministers={listSlice.visibleItems}
+          isLoading={isLoading}
+          canEditMinister={canEditMinister}
+          onView={(m) => setViewingMinister(m)}
+          onEdit={(m) => {
+            setEditingMinister(m);
+            setIsFormOpen(true);
+          }}
+          onToggleStatus={(m) => setStatusMinister(m)}
+        />
+      </ListScrollViewport>
+
+      {!isLoading && (
+        <ListFooterControls
+          mode={listSlice.mode}
+          pageSize={listSlice.pageSize}
+          currentPage={listSlice.currentPage}
+          totalPages={listSlice.totalPages}
+          totalItems={listSlice.totalItems}
+          visibleCount={listSlice.visibleItems.length}
+          hasMore={listSlice.hasMore}
+          onPageChange={listSlice.setPage}
+          onPageSizeChange={listSlice.setPageSize}
+          onLoadMore={listSlice.loadMore}
+        />
+      )}
 
       {/* Modals */}
       <MinisterFormModal

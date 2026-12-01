@@ -33,16 +33,47 @@ export function MinistersTable({
 }: MinistersTableProps) {
   if (isLoading) {
     return (
-      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-        {Array.from({ length: 5 }).map((_, idx) => (
-          <div key={idx} className="flex items-center gap-4">
-            <Skeleton className="h-5 w-44" />
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="ml-auto h-8 w-24" />
-          </div>
-        ))}
-      </div>
+      <>
+        {/* Mobile Card Skeletons */}
+        <div className="grid gap-3 md:hidden">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="space-y-3 rounded-xl border border-border bg-card p-4"
+            >
+              <div className="flex items-start justify-between">
+                <div className="space-y-1.5">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-3 w-28" />
+                </div>
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+              <div className="space-y-2">
+                <Skeleton className="h-3.5 w-full" />
+                <Skeleton className="h-3.5 w-2/3" />
+              </div>
+              <div className="flex justify-end gap-2 border-t border-border pt-3">
+                <Skeleton className="h-8 w-16" />
+                <Skeleton className="h-8 w-16" />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Table Skeletons */}
+        <div className="hidden space-y-3 rounded-xl border border-border bg-card p-4 md:block">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="flex items-center gap-4 py-1">
+              <Skeleton className="h-5 w-44" />
+              <Skeleton className="h-5 w-24 rounded-full" />
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="ml-auto h-8 w-24" />
+            </div>
+          ))}
+        </div>
+      </>
     );
   }
 

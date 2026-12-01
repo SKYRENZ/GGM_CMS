@@ -1,6 +1,4 @@
-"use client";
-
-import { Eye, Pencil, Trash2, Users } from "lucide-react";
+import { Eye, Pencil, Phone, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -37,17 +35,39 @@ export function PeopleTable({
 }: PeopleTableProps) {
   if (isLoading) {
     return (
-      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-        {Array.from({ length: 5 }).map((_, idx) => (
-          <div key={idx} className="flex items-center gap-4">
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-5 w-12" />
-            <Skeleton className="h-5 w-16" />
-            <Skeleton className="hidden h-5 w-28 sm:block" />
-            <Skeleton className="ml-auto h-8 w-24" />
-          </div>
-        ))}
-      </div>
+      <>
+        {/* Mobile Card Skeletons */}
+        <div className="grid gap-2.5 md:hidden">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
+            >
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3.5 w-28" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+              <Skeleton className="h-8 w-16 rounded-lg" />
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Table Skeletons */}
+        <div className="hidden space-y-3 rounded-xl border border-border bg-card p-4 md:block">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="flex items-center gap-4 py-1">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-5 w-10" />
+              <Skeleton className="h-5 w-14" />
+              <Skeleton className="h-5 w-28" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+              <Skeleton className="h-5 w-24 rounded-full" />
+              <Skeleton className="ml-auto h-8 w-24" />
+            </div>
+          ))}
+        </div>
+      </>
     );
   }
 
@@ -68,79 +88,44 @@ export function PeopleTable({
 
   return (
     <>
-      {/* Mobile-first Card List */}
-      <div className="grid gap-3 md:hidden">
+      {/* Mobile Compact Cards */}
+      <div className="grid gap-2.5 md:hidden">
         {people.map((person) => (
           <div
             key={person.id}
-            className="rounded-xl border border-border bg-card p-4 shadow-xs"
+            className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h4 className="font-semibold leading-snug">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="truncate text-sm font-semibold leading-snug">
                   {person.full_name}
                 </h4>
-                <p className="text-xs text-muted-foreground">
-                  {person.age} yrs &bull; {person.gender}
+                <StatusBadge status={person.status} />
+              </div>
+
+              <p className="truncate text-xs text-muted-foreground">
+                {person.level}
+                {person.current_action_step
+                  ? ` • ${person.current_action_step}`
+                  : ""}
+              </p>
+
+              {person.mobile_number && (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Phone className="h-3 w-3 shrink-0" />
+                  <span>{person.mobile_number}</span>
                 </p>
-              </div>
-              <StatusBadge status={person.status} />
-            </div>
-
-            <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-              <div className="flex items-center justify-between">
-                <span>Level</span>
-                <LevelBadge level={person.level} />
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Current Action Step</span>
-                <ActionStepBadge step={person.current_action_step} />
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Mobile</span>
-                <span className="font-medium text-foreground">
-                  {person.mobile_number || "—"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Social Media</span>
-                <span className="max-w-[170px] truncate font-medium text-foreground">
-                  {person.social_media || "—"}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-border pt-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onView(person)}
-              >
-                <Eye className="h-3.5 w-3.5" />
-                View
-              </Button>
-              {canEditPerson(person) && (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onEdit(person)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => onDelete(person)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
-                  </Button>
-                </>
               )}
             </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => onView(person)}
+            >
+              View
+            </Button>
           </div>
         ))}
       </div>

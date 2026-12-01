@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +40,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  ListFooterControls,
+  ListScrollViewport,
+  useListSlice,
+} from "@/components/ui/list-container";
 import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
 import {
   ROLE_LABELS,
@@ -140,6 +146,9 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
       (u.full_name ?? "").toLowerCase().includes(search.trim().toLowerCase())
   );
 
+  const usersSlice = useListSlice(visibleUsers, `users-${tab}-${search}`);
+  const logsSlice = useListSlice(auditLogs, `audit-${tab}`);
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
@@ -201,47 +210,104 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
 
       {/* Content */}
       {isLoading ? (
-        <div className="flex items-center justify-center rounded-xl border border-border bg-card py-16 text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading...
+        <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div key={idx} className="flex items-center gap-4 py-1">
+              <Skeleton className="h-5 w-36" />
+              <Skeleton className="h-8 w-32" />
+              <Skeleton className="hidden h-8 w-32 sm:block" />
+              <Skeleton className="ml-auto h-8 w-20" />
+            </div>
+          ))}
         </div>
       ) : tab === "audit" ? (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-          {auditLogs.length === 0 ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              No audit log entries recorded yet.
+        <>
+          <ListScrollViewport
+            mode={logsSlice.mode}
+            hasMore={logsSlice.hasMore}
+            onLoadMore={logsSlice.loadMore}
+          >
+            <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+              {logsSlice.visibleItems.length === 0 ? (
+                <div className="py-12 text-center text-sm text-muted-foreground">
+                  No audit log entries recorded yet.
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Audit Cards */}
+                  <div className="divide-y divide-border md:hidden">
+                    {logsSlice.visibleItems.map((log) => (
+                      <div key={log.id} className="space-y-1.5 p-4 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant="outline">{log.action}</Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {new Date(log.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <p className="text-xs">
+                          By{" "}
+                          <span className="font-semibold">
+                            @{log.performed_by_username}
+                          </span>
+                          {log.target_username
+                            ? ` → @${log.target_username}`
+                            : ""}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Audit Table */}
+                  <div className="hidden md:block">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/40 hover:bg-muted/40">
+                          <TableHead>Action</TableHead>
+                          <TableHead>Performed By</TableHead>
+                          <TableHead>Target Account</TableHead>
+                          <TableHead>Timestamp</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {logsSlice.visibleItems.map((log) => (
+                          <TableRow key={log.id}>
+                            <TableCell>
+                              <Badge variant="outline">{log.action}</Badge>
+                            </TableCell>
+                            <TableCell className="font-medium">
+                              @{log.performed_by_username}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {log.target_username
+                                ? `@${log.target_username}`
+                                : "—"}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {new Date(log.created_at).toLocaleString()}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </>
+              )}
             </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead>Action</TableHead>
-                  <TableHead>Performed By</TableHead>
-                  <TableHead>Target Account</TableHead>
-                  <TableHead>Timestamp</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {auditLogs.map((log) => (
-                  <TableRow key={log.id}>
-                    <TableCell>
-                      <Badge variant="outline">{log.action}</Badge>
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      @{log.performed_by_username}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {log.target_username ? `@${log.target_username}` : "—"}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {new Date(log.created_at).toLocaleString()}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </div>
+          </ListScrollViewport>
+
+          <ListFooterControls
+            mode={logsSlice.mode}
+            pageSize={logsSlice.pageSize}
+            currentPage={logsSlice.currentPage}
+            totalPages={logsSlice.totalPages}
+            totalItems={logsSlice.totalItems}
+            visibleCount={logsSlice.visibleItems.length}
+            hasMore={logsSlice.hasMore}
+            onPageChange={logsSlice.setPage}
+            onPageSizeChange={logsSlice.setPageSize}
+            onLoadMore={logsSlice.loadMore}
+          />
+        </>
       ) : visibleUsers.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -257,20 +323,15 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead>User</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Assigned Cross Zone</TableHead>
-                <TableHead>Assigned Level</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visibleUsers.map((user) => {
+        <>
+          <ListScrollViewport
+            mode={usersSlice.mode}
+            hasMore={usersSlice.hasMore}
+            onLoadMore={usersSlice.loadMore}
+          >
+            {/* Mobile User Cards */}
+            <div className="grid gap-3 md:hidden">
+              {usersSlice.visibleItems.map((user) => {
                 const isSelf = user.id === currentAdminId;
                 const isBusy = busyId === user.id;
                 const badge = APPROVAL_BADGE[user.approval_status];
@@ -278,24 +339,23 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                   user.role === "level_pastor" || user.role === "level_head";
 
                 return (
-                  <TableRow key={user.id}>
-                    <TableCell className="font-medium">
+                  <div
+                    key={user.id}
+                    className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span>{user.full_name || user.username}</span>
-                          {isSelf && (
-                            <Badge variant="outline" className="text-[10px]">
-                              You
-                            </Badge>
-                          )}
-                        </div>
+                        <p className="font-semibold">
+                          {user.full_name || user.username}
+                        </p>
                         <p className="text-xs text-muted-foreground">
                           @{user.username}
                         </p>
                       </div>
-                    </TableCell>
+                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                    </div>
 
-                    <TableCell>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <Select
                         value={user.role}
                         disabled={isBusy || isSelf}
@@ -307,25 +367,18 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                           )
                         }
                       >
-                        <SelectTrigger className="h-8 w-[145px]">
+                        <SelectTrigger className="h-9">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
                           {USER_ROLES.map((r) => (
                             <SelectItem key={r} value={r}>
-                              <span className="inline-flex items-center gap-1.5">
-                                {r === "admin" && (
-                                  <Shield className="h-3 w-3 text-primary" />
-                                )}
-                                {ROLE_LABELS[r]}
-                              </span>
+                              {ROLE_LABELS[r]}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                    </TableCell>
 
-                    <TableCell>
                       <Select
                         value={user.assigned_cross_zone}
                         disabled={isBusy}
@@ -337,7 +390,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                           )
                         }
                       >
-                        <SelectTrigger className="h-8 w-[155px]">
+                        <SelectTrigger className="h-9">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -348,9 +401,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                           ))}
                         </SelectContent>
                       </Select>
-                    </TableCell>
 
-                    <TableCell>
                       <Select
                         value={user.assigned_level ?? "all"}
                         disabled={isBusy || !isLevelScoped}
@@ -365,7 +416,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                           )
                         }
                       >
-                        <SelectTrigger className="h-8 w-[140px]">
+                        <SelectTrigger className="h-9">
                           <SelectValue placeholder="All Levels" />
                         </SelectTrigger>
                         <SelectContent>
@@ -377,54 +428,231 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                           ))}
                         </SelectContent>
                       </Select>
-                    </TableCell>
+                    </div>
 
-                    <TableCell>
-                      <Badge variant={badge.variant}>{badge.label}</Badge>
-                    </TableCell>
+                    <div className="flex justify-end gap-2 border-t border-border pt-3">
+                      {user.approval_status !== "approved" && (
+                        <Button
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() =>
+                            handleUpdate(
+                              user.id,
+                              { approval_status: "approved" },
+                              `${user.username} has been approved.`
+                            )
+                          }
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" />
+                          )}
+                          Accept
+                        </Button>
+                      )}
+                      {user.approval_status !== "rejected" && !isSelf && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          disabled={isBusy}
+                          onClick={() => setDeclineTarget(user)}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Decline
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
-                    <TableCell className="text-right">
-                      <div className="inline-flex items-center justify-end gap-1.5">
-                        {user.approval_status !== "approved" && (
-                          <Button
-                            size="sm"
-                            disabled={isBusy}
-                            onClick={() =>
+            {/* Desktop User Table */}
+            <div className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-xs md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead>User</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Assigned Cross Zone</TableHead>
+                    <TableHead>Assigned Level</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {usersSlice.visibleItems.map((user) => {
+                    const isSelf = user.id === currentAdminId;
+                    const isBusy = busyId === user.id;
+                    const badge = APPROVAL_BADGE[user.approval_status];
+                    const isLevelScoped =
+                      user.role === "level_pastor" || user.role === "level_head";
+
+                    return (
+                      <TableRow key={user.id}>
+                        <TableCell className="font-medium">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span>{user.full_name || user.username}</span>
+                              {isSelf && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  You
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              @{user.username}
+                            </p>
+                          </div>
+                        </TableCell>
+
+                        <TableCell>
+                          <Select
+                            value={user.role}
+                            disabled={isBusy || isSelf}
+                            onValueChange={(val) =>
                               handleUpdate(
                                 user.id,
-                                { approval_status: "approved" },
-                                `${user.username} has been approved.`
+                                { role: val as UserRole },
+                                `Updated ${user.username}'s role to ${ROLE_LABELS[val as UserRole]}.`
                               )
                             }
                           >
-                            {isBusy ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Check className="h-3.5 w-3.5" />
-                            )}
-                            Accept
-                          </Button>
-                        )}
-                        {user.approval_status !== "rejected" && !isSelf && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            <SelectTrigger className="h-8 w-[145px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {USER_ROLES.map((r) => (
+                                <SelectItem key={r} value={r}>
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {r === "admin" && (
+                                      <Shield className="h-3 w-3 text-primary" />
+                                    )}
+                                    {ROLE_LABELS[r]}
+                                  </span>
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+
+                        <TableCell>
+                          <Select
+                            value={user.assigned_cross_zone}
                             disabled={isBusy}
-                            onClick={() => setDeclineTarget(user)}
+                            onValueChange={(val) =>
+                              handleUpdate(
+                                user.id,
+                                { assigned_cross_zone: val as CrossZone },
+                                `Assigned ${user.username} to ${val}.`
+                              )
+                            }
                           >
-                            <X className="h-3.5 w-3.5" />
-                            Decline
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
+                            <SelectTrigger className="h-8 w-[155px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {CROSS_ZONES.map((zone) => (
+                                <SelectItem key={zone} value={zone}>
+                                  {zone}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+
+                        <TableCell>
+                          <Select
+                            value={user.assigned_level ?? "all"}
+                            disabled={isBusy || !isLevelScoped}
+                            onValueChange={(val) =>
+                              handleUpdate(
+                                user.id,
+                                {
+                                  assigned_level:
+                                    val === "all" ? null : (val as Level),
+                                },
+                                `Updated ${user.username}'s assigned level.`
+                              )
+                            }
+                          >
+                            <SelectTrigger className="h-8 w-[140px]">
+                              <SelectValue placeholder="All Levels" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="all">All Levels</SelectItem>
+                              {LEVELS.map((lvl) => (
+                                <SelectItem key={lvl} value={lvl}>
+                                  {lvl}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+
+                        <TableCell>
+                          <Badge variant={badge.variant}>{badge.label}</Badge>
+                        </TableCell>
+
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {user.approval_status !== "approved" && (
+                              <Button
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleUpdate(
+                                    user.id,
+                                    { approval_status: "approved" },
+                                    `${user.username} has been approved.`
+                                  )
+                                }
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5" />
+                                )}
+                                Accept
+                              </Button>
+                            )}
+                            {user.approval_status !== "rejected" && !isSelf && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                disabled={isBusy}
+                                onClick={() => setDeclineTarget(user)}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                Decline
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </ListScrollViewport>
+
+          <ListFooterControls
+            mode={usersSlice.mode}
+            pageSize={usersSlice.pageSize}
+            currentPage={usersSlice.currentPage}
+            totalPages={usersSlice.totalPages}
+            totalItems={usersSlice.totalItems}
+            visibleCount={usersSlice.visibleItems.length}
+            hasMore={usersSlice.hasMore}
+            onPageChange={usersSlice.setPage}
+            onPageSizeChange={usersSlice.setPageSize}
+            onLoadMore={usersSlice.loadMore}
+          />
+        </>
       )}
 
       {/* Confirm Decline Dialog */}

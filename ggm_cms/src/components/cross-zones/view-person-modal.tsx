@@ -12,6 +12,7 @@ import {
   Plus,
   Route,
   StickyNote,
+  Trash2,
   User,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -57,6 +58,7 @@ interface ViewPersonModalProps {
   canEdit: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: (person: Person) => void;
+  onDelete?: (person: Person) => void;
   onJourneyUpdated?: () => void;
 }
 
@@ -83,6 +85,7 @@ export function ViewPersonModal({
   canEdit,
   onOpenChange,
   onEdit,
+  onDelete,
   onJourneyUpdated,
 }: ViewPersonModalProps) {
   const [activeTab, setActiveTab] = React.useState<ProfileTab>("details");
@@ -195,7 +198,7 @@ export function ViewPersonModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="inset-0 flex h-[100dvh] max-h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col rounded-none border-0 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[90dvh] sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:border sm:p-6">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -237,7 +240,7 @@ export function ViewPersonModal({
         </div>
 
         {/* Tab Content */}
-        <div className="max-h-[55vh] overflow-y-auto pr-1">
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1 sm:max-h-[55vh]">
           {activeTab === "details" && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -531,7 +534,21 @@ export function ViewPersonModal({
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="flex-row flex-wrap items-center justify-end gap-2 border-t border-border pt-3 sm:border-0 sm:pt-0">
+          {canEdit && onDelete && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => {
+                onOpenChange(false);
+                onDelete(person);
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete
+            </Button>
+          )}
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>
