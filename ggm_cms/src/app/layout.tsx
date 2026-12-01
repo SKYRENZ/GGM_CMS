@@ -18,6 +18,11 @@ export const metadata: Metadata = {
   title: "GGM CMS — Church Management System",
   description:
     "Modern church management system for evangelized communities and Cross Zones.",
+  icons: {
+    icon: "/images/ggm-logo.jpg",
+    shortcut: "/images/ggm-logo.jpg",
+    apple: "/images/ggm-logo.jpg",
+  },
 };
 
 export const viewport: Viewport = {
