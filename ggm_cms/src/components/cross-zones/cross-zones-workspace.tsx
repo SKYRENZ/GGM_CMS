@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, Lock, Plus, RotateCcw, Search } from "lucide-react";
+import {
+  AlertCircle,
+  BarChart3,
+  Lock,
+  Plus,
+  RotateCcw,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,10 +26,13 @@ import { PeopleTable } from "@/components/cross-zones/people-table";
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
 import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
 import { DeletePersonDialog } from "@/components/cross-zones/delete-person-dialog";
+import { MonthlyReportModal } from "@/components/cross-zones/monthly-report-modal";
 import {
+  ACTION_STEPS,
   CROSS_ZONES,
   LEVELS,
   STATUSES,
+  type ActionStep,
   type CrossZone,
   type Level,
   type Person,
@@ -74,6 +84,10 @@ export function CrossZonesWorkspace({
   const [statusFilter, setStatusFilter] = React.useState<PersonStatus | "all">(
     "all"
   );
+  const [actionStepFilter, setActionStepFilter] = React.useState<
+    ActionStep | "all"
+  >("all");
+  const [isReportOpen, setIsReportOpen] = React.useState(false);
 
   const [people, setPeople] = React.useState<Person[]>([]);
   const [counts, setCounts] =
@@ -106,6 +120,7 @@ export function CrossZonesWorkspace({
       search: debouncedSearch,
       level: levelFilter,
       status: statusFilter,
+      action_step: actionStepFilter,
     });
 
     if (!result.success || !result.data) {
@@ -119,7 +134,7 @@ export function CrossZonesWorkspace({
     setPeople(result.data.people);
     setCounts(result.data.counts);
     setIsLoading(false);
-  }, [selectedZone, debouncedSearch, levelFilter, statusFilter]);
+  }, [selectedZone, debouncedSearch, levelFilter, statusFilter, actionStepFilter]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -130,6 +145,7 @@ export function CrossZonesWorkspace({
         search: debouncedSearch,
         level: levelFilter,
         status: statusFilter,
+        action_step: actionStepFilter,
       });
 
       if (cancelled) return;
@@ -153,7 +169,7 @@ export function CrossZonesWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [selectedZone, debouncedSearch, levelFilter, statusFilter]);
+  }, [selectedZone, debouncedSearch, levelFilter, statusFilter, actionStepFilter]);
 
   function handleSelectZone(zone: CrossZone) {
     setSelectedZone(zone);
@@ -167,6 +183,7 @@ export function CrossZonesWorkspace({
     setDebouncedSearch("");
     setLevelFilter("all");
     setStatusFilter("all");
+    setActionStepFilter("all");
   }
 
   function handleOpenAdd() {
@@ -198,7 +215,8 @@ export function CrossZonesWorkspace({
   const hasActiveFilters =
     searchInput.trim().length > 0 ||
     levelFilter !== "all" ||
-    statusFilter !== "all";
+    statusFilter !== "all" ||
+    actionStepFilter !== "all";
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -240,17 +258,28 @@ export function CrossZonesWorkspace({
               </p>
             </div>
 
-            {canAddRecords ? (
-              <Button onClick={handleOpenAdd} className="w-full sm:w-auto">
-                <Plus className="h-4 w-4" />
-                Add Person
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsReportOpen(true)}
+                className="w-full sm:w-auto"
+              >
+                <BarChart3 className="h-4 w-4" />
+                Monthly Report
               </Button>
-            ) : (
-              <Badge variant="outline" className="gap-1.5 py-1.5 text-xs">
-                <Lock className="h-3.5 w-3.5" />
-                View only (Member)
-              </Badge>
-            )}
+              {canAddRecords ? (
+                <Button onClick={handleOpenAdd} className="w-full sm:w-auto">
+                  <Plus className="h-4 w-4" />
+                  Add Person
+                </Button>
+              ) : (
+                <Badge variant="outline" className="gap-1.5 py-1.5 text-xs">
+                  <Lock className="h-3.5 w-3.5" />
+                  View only (Member)
+                </Badge>
+              )}
+            </div>
           </div>
 
           {/* Search & Filters Bar */}
@@ -295,7 +324,7 @@ export function CrossZonesWorkspace({
                 }
               >
                 <SelectTrigger
-                  className="w-full sm:w-[170px]"
+                  className="w-full sm:w-[160px]"
                   aria-label="Filter by status"
                 >
                   <SelectValue placeholder="All Statuses" />
@@ -305,6 +334,28 @@ export function CrossZonesWorkspace({
                   {STATUSES.map((st) => (
                     <SelectItem key={st} value={st}>
                       {st}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={actionStepFilter}
+                onValueChange={(val) =>
+                  setActionStepFilter(val as ActionStep | "all")
+                }
+              >
+                <SelectTrigger
+                  className="col-span-2 w-full sm:col-span-1 sm:w-[180px]"
+                  aria-label="Filter by action step"
+                >
+                  <SelectValue placeholder="All Action Steps" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Action Steps</SelectItem>
+                  {ACTION_STEPS.map((step) => (
+                    <SelectItem key={step} value={step}>
+                      {step}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -363,8 +414,9 @@ export function CrossZonesWorkspace({
         onSuccess={loadPeople}
       />
 
-      {/* View Person Modal */}
+      {/* View Person / Journey Profile Modal */}
       <ViewPersonModal
+        key={viewingPerson?.id ?? "none"}
         person={viewingPerson}
         open={Boolean(viewingPerson)}
         canEdit={viewingPerson ? canEditPerson(viewingPerson) : false}
@@ -372,6 +424,15 @@ export function CrossZonesWorkspace({
           if (!open) setViewingPerson(null);
         }}
         onEdit={handleOpenEdit}
+        onJourneyUpdated={loadPeople}
+      />
+
+      {/* Dynamic Monthly Report Modal */}
+      <MonthlyReportModal
+        key={`${selectedZone}-${isReportOpen}`}
+        open={isReportOpen}
+        onOpenChange={setIsReportOpen}
+        defaultCrossZone={selectedZone}
       />
 
       {/* Delete Confirmation Dialog */}

@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import type { Level, PersonStatus } from "@/types/people";
+import type { ActionStep, Level, PersonStatus } from "@/types/people";
 
 const STATUS_VARIANTS: Record<PersonStatus, "info" | "warning"> = {
   Community: "info",
@@ -12,4 +12,13 @@ export function StatusBadge({ status }: { status: PersonStatus }) {
 
 export function LevelBadge({ level }: { level: Level }) {
   return <Badge variant="secondary">{level}</Badge>;
+}
+
+export function ActionStepBadge({ step }: { step: ActionStep | null }) {
+  if (!step) {
+    return (
+      <span className="text-xs text-muted-foreground">Not started</span>
+    );
+  }
+  return <Badge variant="outline">{step}</Badge>;
 }

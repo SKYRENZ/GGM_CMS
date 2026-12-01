@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { CROSS_ZONES, GENDERS, LEVELS, STATUSES } from "@/types/people";
+import {
+  ACTION_STEPS,
+  CROSS_ZONES,
+  GENDERS,
+  LEVELS,
+  STATUSES,
+} from "@/types/people";
 
 export const personFormSchema = z.object({
   full_name: z
@@ -38,6 +44,28 @@ export const personFormSchema = z.object({
   status: z.enum(STATUSES, {
     message: "Please select a status",
   }),
+  regular_attendee_date: z.string().trim().optional().or(z.literal("")),
+  salvation_shared_date: z.string().trim().optional().or(z.literal("")),
+  accepted_christ_date: z.string().trim().optional().or(z.literal("")),
+  current_action_step: z.enum(ACTION_STEPS).nullable().optional(),
 });
 
 export type PersonFormValues = z.infer<typeof personFormSchema>;
+
+export const actionStepFormSchema = z.object({
+  action_step: z.enum(ACTION_STEPS, {
+    message: "Please select an Action Step",
+  }),
+  action_date: z
+    .string()
+    .trim()
+    .min(1, "Action date is required"),
+  remarks: z
+    .string()
+    .trim()
+    .max(1000, "Remarks must be 1000 characters or less")
+    .optional()
+    .or(z.literal("")),
+});
+
+export type ActionStepFormValues = z.infer<typeof actionStepFormSchema>;

@@ -6,14 +6,30 @@ import { requireApprovedProfile } from "@/lib/auth/session";
 import { canEditPeopleRecord, canModifyRecords } from "@/lib/auth/permissions";
 import {
   createPerson,
+  createPersonActionStep,
   getCrossZoneCounts,
+  getMonthlyJourneyReport,
   getPeople,
+  getPersonActionSteps,
   getPersonById,
   softDeletePerson,
   updatePerson,
+  updatePersonActionStep,
 } from "@/lib/supabase/people";
-import { personFormSchema, type PersonFormValues } from "@/lib/validations/person";
-import type { CrossZone, PeopleFilterParams, Person } from "@/types/people";
+import {
+  actionStepFormSchema,
+  personFormSchema,
+  type ActionStepFormValues,
+  type PersonFormValues,
+} from "@/lib/validations/person";
+import type {
+  ActionStep,
+  CrossZone,
+  MonthlyJourneyReport,
+  PeopleFilterParams,
+  Person,
+  PersonActionStep,
+} from "@/types/people";
 
 export interface ActionResult<T = void> {
   success: boolean;
@@ -66,7 +82,8 @@ export async function createPersonAction(
     ) {
       return {
         success: false,
-        error: "You do not have permission to add records in this Cross Zone or Level.",
+        error:
+          "You do not have permission to add records in this Cross Zone or Level.",
       };
     }
 
@@ -170,5 +187,136 @@ export async function deletePersonAction(id: string): Promise<ActionResult> {
     const message =
       err instanceof Error ? err.message : "Failed to delete person.";
     return { success: false, error: message };
+  }
+}
+
+export async function fetchPersonActionStepsAction(
+  personId: string
+): Promise<ActionResult<PersonActionStep[]>> {
+  try {
+    await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const steps = await getPersonActionSteps(supabase, personId);
+    return { success: true, data: steps };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Unable to load journey history.",
+    };
+  }
+}
+
+export async function createPersonActionStepAction(
+  personId: string,
+  values: ActionStepFormValues
+): Promise<
+  ActionResult<{
+    step: PersonActionStep;
+    current_action_step: ActionStep | null;
+  }>
+> {
+  const parsed = actionStepFormSchema.safeParse(values);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid action step.",
+    };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "Members have read-only access and cannot add action steps.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const result = await createPersonActionStep(
+      supabase,
+      personId,
+      parsed.data,
+      profile.id
+    );
+    revalidatePath("/cross-zones");
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to add action step.",
+    };
+  }
+}
+
+export async function updatePersonActionStepAction(
+  stepId: string,
+  personId: string,
+  values: ActionStepFormValues
+): Promise<
+  ActionResult<{
+    step: PersonActionStep;
+    current_action_step: ActionStep | null;
+  }>
+> {
+  const parsed = actionStepFormSchema.safeParse(values);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid action step.",
+    };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "Members have read-only access and cannot edit action steps.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const result = await updatePersonActionStep(
+      supabase,
+      stepId,
+      personId,
+      parsed.data
+    );
+    revalidatePath("/cross-zones");
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to update action step.",
+    };
+  }
+}
+
+export async function fetchMonthlyJourneyReportAction(
+  year: number,
+  month: number,
+  crossZone: CrossZone | "all"
+): Promise<ActionResult<MonthlyJourneyReport>> {
+  try {
+    await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const report = await getMonthlyJourneyReport(
+      supabase,
+      year,
+      month,
+      crossZone
+    );
+    return { success: true, data: report };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to generate monthly report.",
+    };
   }
 }

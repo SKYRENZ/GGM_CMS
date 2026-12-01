@@ -9,6 +9,8 @@ import {
   LogOut,
   MapPin,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   ShieldCheck,
   Users,
@@ -31,14 +33,18 @@ interface SidebarContentProps {
   pathname: string;
   profile?: UserProfile | null;
   pendingUsersCount?: number;
+  collapsed?: boolean;
   onNavigate?: () => void;
+  onToggleCollapse?: () => void;
 }
 
 function SidebarContent({
   pathname,
   profile,
   pendingUsersCount = 0,
+  collapsed = false,
   onNavigate,
+  onToggleCollapse,
 }: SidebarContentProps) {
   const isAdmin = profile?.role === "admin";
 
@@ -82,28 +88,83 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col">
       {/* Brand with Galilean Gospel Mission Logo */}
-      <div className="flex h-16 items-center gap-3 border-b border-border px-4">
-        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-white p-0.5 shadow-xs">
-          <Image
-            src="/images/ggm-logo.jpg"
-            alt="Galilean Gospel Mission Inc."
-            width={40}
-            height={40}
-            className="h-full w-full object-contain"
-          />
-        </div>
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-bold tracking-tight">
-            GGM CMS
-          </span>
-          <span className="truncate text-[11px] text-muted-foreground">
-            Galilean Gospel Mission
-          </span>
-        </div>
+      <div
+        className={cn(
+          "flex h-16 items-center border-b border-border",
+          collapsed ? "justify-center px-2" : "justify-between gap-2 px-4"
+        )}
+      >
+        {!collapsed ? (
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-white p-0.5 shadow-xs">
+              <Image
+                src="/images/ggm-logo.jpg"
+                alt="Galilean Gospel Mission Inc."
+                width={40}
+                height={40}
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-sm font-bold tracking-tight">
+                GGM CMS
+              </span>
+              <span className="truncate text-[11px] text-muted-foreground">
+                Galilean Gospel Mission
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-border bg-white p-0.5 shadow-xs">
+            <Image
+              src="/images/ggm-logo.jpg"
+              alt="Galilean Gospel Mission Inc."
+              width={36}
+              height={36}
+              className="h-full w-full object-contain"
+            />
+          </div>
+        )}
+
+        {!collapsed && onToggleCollapse && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onToggleCollapse}
+            title="Collapse navigation"
+            aria-label="Collapse navigation"
+            className="hidden shrink-0 lg:inline-flex"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </Button>
+        )}
       </div>
 
+      {/* Expand button when collapsed */}
+      {collapsed && onToggleCollapse && (
+        <div className="flex justify-center border-b border-border py-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onToggleCollapse}
+            title="Expand navigation"
+            aria-label="Expand navigation"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
+
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 p-3" aria-label="Main Navigation">
+      <nav
+        className={cn(
+          "flex-1 space-y-1.5",
+          collapsed ? "p-2" : "p-3"
+        )}
+        aria-label="Main Navigation"
+      >
         {navItems.map((item) => {
           const isActive =
             item.href === "/"
@@ -116,8 +177,13 @@ function SidebarContent({
               key={item.href}
               href={item.href}
               onClick={onNavigate}
+              title={collapsed ? item.label : undefined}
+              aria-label={item.label}
               className={cn(
-                "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                "relative flex items-center rounded-lg text-sm font-medium transition-colors",
+                collapsed
+                  ? "mx-auto h-10 w-10 justify-center"
+                  : "justify-between px-3 py-2.5",
                 isActive
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -125,9 +191,9 @@ function SidebarContent({
             >
               <span className="flex items-center gap-3">
                 <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
+                {!collapsed && <span>{item.label}</span>}
               </span>
-              {item.badge > 0 && (
+              {!collapsed && item.badge > 0 && (
                 <span
                   className={cn(
                     "rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
@@ -139,14 +205,22 @@ function SidebarContent({
                   {item.badge}
                 </span>
               )}
+              {collapsed && item.badge > 0 && (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" />
+              )}
             </Link>
           );
         })}
       </nav>
 
       {/* Footer: Current User + Theme + Sign Out */}
-      <div className="space-y-3 border-t border-border p-4">
-        {profile && (
+      <div
+        className={cn(
+          "border-t border-border",
+          collapsed ? "flex flex-col items-center gap-2 p-2.5" : "space-y-3 p-4"
+        )}
+      >
+        {!collapsed && profile && (
           <div className="rounded-lg border border-border bg-muted/40 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-xs font-semibold">
@@ -171,20 +245,37 @@ function SidebarContent({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2">
-          <form action={logoutAction} className="flex-1">
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              className="w-full justify-start"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign Out
-            </Button>
-          </form>
-          <ThemeToggle />
-        </div>
+        {collapsed ? (
+          <>
+            <ThemeToggle />
+            <form action={logoutAction}>
+              <Button
+                type="submit"
+                variant="ghost"
+                size="icon"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <LogOut className="h-4 w-4" />
+              </Button>
+            </form>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <form action={logoutAction} className="flex-1">
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                className="w-full justify-start"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Sign Out
+              </Button>
+            </form>
+            <ThemeToggle />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -197,16 +288,24 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [collapsed, setCollapsed] = React.useState(false);
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:block">
+      {/* Desktop Sidebar (Expanded or Compact Icon Rail) */}
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r border-border bg-card transition-all duration-200 lg:block",
+          collapsed ? "w-16" : "w-64"
+        )}
+      >
         <div className="sticky top-0 h-screen">
           <SidebarContent
             pathname={pathname}
             profile={profile}
             pendingUsersCount={pendingUsersCount}
+            collapsed={collapsed}
+            onToggleCollapse={() => setCollapsed((prev) => !prev)}
           />
         </div>
       </aside>

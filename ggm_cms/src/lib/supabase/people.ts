@@ -1,18 +1,25 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  ACTION_STEPS,
   CROSS_ZONES,
+  type ActionStep,
   type CrossZone,
   type CreatePersonInput,
+  type MonthlyJourneyReport,
   type PeopleFilterParams,
   type Person,
+  type PersonActionStep,
   type UpdatePersonInput,
 } from "@/types/people";
 
 const PEOPLE_COLUMNS =
-  "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, deleted_at, created_at, updated_at";
+  "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
+
+const ACTION_STEP_COLUMNS =
+  "id, person_id, action_step, action_date, remarks, created_by, created_at, updated_at";
 
 /**
- * Fetch active (non-soft-deleted) people with optional Cross Zone, search, level, and status filters.
+ * Fetch active (non-soft-deleted) people with optional Cross Zone, search, level, status, and action step filters.
  */
 export async function getPeople(
   supabase: SupabaseClient,
@@ -36,6 +43,10 @@ export async function getPeople(
     query = query.eq("status", filters.status);
   }
 
+  if (filters.action_step && filters.action_step !== "all") {
+    query = query.eq("current_action_step", filters.action_step);
+  }
+
   if (filters.search && filters.search.trim().length > 0) {
     const term = filters.search.trim();
     query = query.or(
@@ -52,9 +63,6 @@ export async function getPeople(
   return (data ?? []) as Person[];
 }
 
-/**
- * Fetch a single active person by ID.
- */
 export async function getPersonById(
   supabase: SupabaseClient,
   id: string
@@ -74,9 +82,6 @@ export async function getPersonById(
   return data as Person;
 }
 
-/**
- * Get active people count per Cross Zone for navigation badges.
- */
 export async function getCrossZoneCounts(
   supabase: SupabaseClient
 ): Promise<Record<CrossZone, number>> {
@@ -103,9 +108,6 @@ export async function getCrossZoneCounts(
   return counts;
 }
 
-/**
- * Create a new person record.
- */
 export async function createPerson(
   supabase: SupabaseClient,
   input: CreatePersonInput
@@ -119,6 +121,10 @@ export async function createPerson(
     cross_zone: input.cross_zone,
     level: input.level,
     status: input.status,
+    regular_attendee_date: input.regular_attendee_date?.trim() || null,
+    salvation_shared_date: input.salvation_shared_date?.trim() || null,
+    accepted_christ_date: input.accepted_christ_date?.trim() || null,
+    current_action_step: input.current_action_step ?? null,
   };
 
   const { data, error } = await supabase
@@ -134,9 +140,6 @@ export async function createPerson(
   return data as Person;
 }
 
-/**
- * Update an existing person record.
- */
 export async function updatePerson(
   supabase: SupabaseClient,
   id: string,
@@ -156,6 +159,18 @@ export async function updatePerson(
   if (input.cross_zone !== undefined) payload.cross_zone = input.cross_zone;
   if (input.level !== undefined) payload.level = input.level;
   if (input.status !== undefined) payload.status = input.status;
+  if (input.regular_attendee_date !== undefined) {
+    payload.regular_attendee_date = input.regular_attendee_date?.trim() || null;
+  }
+  if (input.salvation_shared_date !== undefined) {
+    payload.salvation_shared_date = input.salvation_shared_date?.trim() || null;
+  }
+  if (input.accepted_christ_date !== undefined) {
+    payload.accepted_christ_date = input.accepted_christ_date?.trim() || null;
+  }
+  if (input.current_action_step !== undefined) {
+    payload.current_action_step = input.current_action_step ?? null;
+  }
 
   const { data, error } = await supabase
     .from("people")
@@ -172,9 +187,6 @@ export async function updatePerson(
   return data as Person;
 }
 
-/**
- * Soft-delete a person by setting deleted_at timestamp.
- */
 export async function softDeletePerson(
   supabase: SupabaseClient,
   id: string
@@ -188,4 +200,183 @@ export async function softDeletePerson(
   if (error) {
     throw new Error(`Failed to delete person: ${error.message}`);
   }
+}
+
+export async function getPersonActionSteps(
+  supabase: SupabaseClient,
+  personId: string
+): Promise<PersonActionStep[]> {
+  const { data, error } = await supabase
+    .from("person_action_steps")
+    .select(ACTION_STEP_COLUMNS)
+    .eq("person_id", personId)
+    .order("action_date", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to load journey history: ${error.message}`);
+  }
+
+  return (data ?? []) as PersonActionStep[];
+}
+
+async function syncCurrentActionStep(
+  supabase: SupabaseClient,
+  personId: string
+): Promise<ActionStep | null> {
+  const { data } = await supabase
+    .from("person_action_steps")
+    .select("action_step")
+    .eq("person_id", personId)
+    .order("action_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const latestStep = (data?.action_step as ActionStep | undefined) ?? null;
+
+  await supabase
+    .from("people")
+    .update({ current_action_step: latestStep })
+    .eq("id", personId);
+
+  return latestStep;
+}
+
+export async function createPersonActionStep(
+  supabase: SupabaseClient,
+  personId: string,
+  input: { action_step: ActionStep; action_date: string; remarks?: string },
+  createdBy: string
+): Promise<{ step: PersonActionStep; current_action_step: ActionStep | null }> {
+  const { data, error } = await supabase
+    .from("person_action_steps")
+    .insert({
+      person_id: personId,
+      action_step: input.action_step,
+      action_date: input.action_date,
+      remarks: input.remarks?.trim() || null,
+      created_by: createdBy,
+    })
+    .select(ACTION_STEP_COLUMNS)
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to add action step: ${error.message}`);
+  }
+
+  const current_action_step = await syncCurrentActionStep(supabase, personId);
+  return { step: data as PersonActionStep, current_action_step };
+}
+
+export async function updatePersonActionStep(
+  supabase: SupabaseClient,
+  stepId: string,
+  personId: string,
+  input: { action_step: ActionStep; action_date: string; remarks?: string }
+): Promise<{ step: PersonActionStep; current_action_step: ActionStep | null }> {
+  const { data, error } = await supabase
+    .from("person_action_steps")
+    .update({
+      action_step: input.action_step,
+      action_date: input.action_date,
+      remarks: input.remarks?.trim() || null,
+    })
+    .eq("id", stepId)
+    .eq("person_id", personId)
+    .select(ACTION_STEP_COLUMNS)
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to update action step: ${error.message}`);
+  }
+
+  const current_action_step = await syncCurrentActionStep(supabase, personId);
+  return { step: data as PersonActionStep, current_action_step };
+}
+
+/**
+ * Dynamically compute monthly journey & action step report for a given year/month.
+ */
+export async function getMonthlyJourneyReport(
+  supabase: SupabaseClient,
+  year: number,
+  month: number,
+  crossZone: CrossZone | "all" = "all"
+): Promise<MonthlyJourneyReport> {
+  const paddedMonth = String(month).padStart(2, "0");
+  const startDate = `${year}-${paddedMonth}-01`;
+  const lastDay = new Date(year, month, 0).getDate();
+  const endDate = `${year}-${paddedMonth}-${String(lastDay).padStart(2, "0")}`;
+
+  let peopleQuery = supabase
+    .from("people")
+    .select(
+      "id, regular_attendee_date, salvation_shared_date, accepted_christ_date"
+    )
+    .is("deleted_at", null);
+
+  if (crossZone !== "all") {
+    peopleQuery = peopleQuery.eq("cross_zone", crossZone);
+  }
+
+  const { data: peopleRows, error: peopleError } = await peopleQuery;
+  if (peopleError) {
+    throw new Error(`Failed to load milestone counts: ${peopleError.message}`);
+  }
+
+  const rows = peopleRows ?? [];
+  const inMonth = (d: string | null) =>
+    Boolean(d && d >= startDate && d <= endDate);
+
+  const salvation_shared_count = rows.filter((r) =>
+    inMonth(r.salvation_shared_date)
+  ).length;
+  const accepted_christ_count = rows.filter((r) =>
+    inMonth(r.accepted_christ_date)
+  ).length;
+  const regular_attendee_count = rows.filter((r) =>
+    inMonth(r.regular_attendee_date)
+  ).length;
+
+  const action_step_counts = Object.fromEntries(
+    ACTION_STEPS.map((s) => [s, 0])
+  ) as Record<ActionStep, number>;
+
+  const personIds = rows.map((r) => r.id);
+  if (personIds.length > 0) {
+    let stepsQuery = supabase
+      .from("person_action_steps")
+      .select("action_step, person_id")
+      .gte("action_date", startDate)
+      .lte("action_date", endDate);
+
+    if (crossZone !== "all") {
+      stepsQuery = stepsQuery.in("person_id", personIds);
+    }
+
+    const { data: stepRows, error: stepError } = await stepsQuery;
+    if (stepError) {
+      throw new Error(`Failed to load action step counts: ${stepError.message}`);
+    }
+
+    const activeIds = new Set(personIds);
+    for (const s of stepRows ?? []) {
+      if (!activeIds.has(s.person_id)) continue;
+      const step = s.action_step as ActionStep;
+      if (step in action_step_counts) {
+        action_step_counts[step] += 1;
+      }
+    }
+  }
+
+  return {
+    year,
+    month,
+    cross_zone: crossZone,
+    salvation_shared_count,
+    accepted_christ_count,
+    regular_attendee_count,
+    action_step_counts,
+  };
 }

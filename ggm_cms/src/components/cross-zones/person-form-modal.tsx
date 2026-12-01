@@ -22,10 +22,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  ACTION_STEPS,
   CROSS_ZONES,
   GENDERS,
   LEVELS,
   STATUSES,
+  type ActionStep,
   type CrossZone,
   type Person,
 } from "@/types/people";
@@ -65,6 +67,10 @@ function getInitialValues(
       cross_zone: person.cross_zone,
       level: person.level,
       status: person.status,
+      regular_attendee_date: person.regular_attendee_date ?? "",
+      salvation_shared_date: person.salvation_shared_date ?? "",
+      accepted_christ_date: person.accepted_christ_date ?? "",
+      current_action_step: person.current_action_step ?? null,
     };
   }
 
@@ -77,6 +83,10 @@ function getInitialValues(
     cross_zone: defaultCrossZone,
     level: defaultLevel ?? "Youth",
     status: "Community",
+    regular_attendee_date: "",
+    salvation_shared_date: "",
+    accepted_christ_date: "",
+    current_action_step: null,
   };
 }
 
@@ -363,6 +373,84 @@ export function PersonFormModal({
                 {errors.status && (
                   <p className="text-xs text-destructive">{errors.status}</p>
                 )}
+              </div>
+            </div>
+          </div>
+
+          {/* Discipleship Milestones */}
+          <div className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Discipleship Milestones (Optional)
+            </h4>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="regular_attendee_date">
+                  Regular Attendee Date
+                </Label>
+                <Input
+                  id="regular_attendee_date"
+                  type="date"
+                  value={values.regular_attendee_date ?? ""}
+                  onChange={(e) =>
+                    updateField("regular_attendee_date", e.target.value)
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="salvation_shared_date">
+                  Salvation Shared Date
+                </Label>
+                <Input
+                  id="salvation_shared_date"
+                  type="date"
+                  value={values.salvation_shared_date ?? ""}
+                  onChange={(e) =>
+                    updateField("salvation_shared_date", e.target.value)
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="accepted_christ_date">
+                  Accepted Christ Date
+                </Label>
+                <Input
+                  id="accepted_christ_date"
+                  type="date"
+                  value={values.accepted_christ_date ?? ""}
+                  onChange={(e) =>
+                    updateField("accepted_christ_date", e.target.value)
+                  }
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="current_action_step">
+                  Current Action Step
+                </Label>
+                <Select
+                  value={values.current_action_step ?? "none"}
+                  onValueChange={(val) =>
+                    updateField(
+                      "current_action_step",
+                      val === "none" ? null : (val as ActionStep)
+                    )
+                  }
+                >
+                  <SelectTrigger id="current_action_step">
+                    <SelectValue placeholder="Not started" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Not started</SelectItem>
+                    {ACTION_STEPS.map((step) => (
+                      <SelectItem key={step} value={step}>
+                        {step}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </div>

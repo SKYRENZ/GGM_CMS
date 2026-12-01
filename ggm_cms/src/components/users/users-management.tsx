@@ -15,6 +15,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -62,6 +72,8 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
   const [auditLogs, setAuditLogs] = React.useState<AuditLog[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [declineTarget, setDeclineTarget] =
+    React.useState<UserProfile | null>(null);
   const [tab, setTab] = React.useState<"pending" | "all" | "audit">("pending");
   const [search, setSearch] = React.useState("");
 
@@ -399,13 +411,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                             variant="outline"
                             className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                             disabled={isBusy}
-                            onClick={() =>
-                              handleUpdate(
-                                user.id,
-                                { approval_status: "rejected" },
-                                `${user.username} has been declined.`
-                              )
-                            }
+                            onClick={() => setDeclineTarget(user)}
                           >
                             <X className="h-3.5 w-3.5" />
                             Decline
@@ -420,6 +426,48 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
           </Table>
         </div>
       )}
+
+      {/* Confirm Decline Dialog */}
+      <AlertDialog
+        open={Boolean(declineTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeclineTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Decline User Access?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to decline{" "}
+              <span className="font-semibold text-foreground">
+                {declineTarget?.full_name || declineTarget?.username}
+              </span>
+              ? They will not be able to access GGM CMS unless approved later.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={Boolean(busyId)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={Boolean(busyId)}
+              onClick={async (e) => {
+                e.preventDefault();
+                if (!declineTarget) return;
+                const target = declineTarget;
+                await handleUpdate(
+                  target.id,
+                  { approval_status: "rejected" },
+                  `${target.username} has been declined.`
+                );
+                setDeclineTarget(null);
+              }}
+            >
+              Decline
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

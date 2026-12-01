@@ -11,7 +11,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { LevelBadge, StatusBadge } from "@/components/cross-zones/status-badge";
+import {
+  ActionStepBadge,
+  LevelBadge,
+  StatusBadge,
+} from "@/components/cross-zones/status-badge";
 import type { Person } from "@/types/people";
 
 interface PeopleTableProps {
@@ -89,6 +93,10 @@ export function PeopleTable({
                 <LevelBadge level={person.level} />
               </div>
               <div className="flex items-center justify-between">
+                <span>Current Action Step</span>
+                <ActionStepBadge step={person.current_action_step} />
+              </div>
+              <div className="flex items-center justify-between">
                 <span>Mobile</span>
                 <span className="font-medium text-foreground">
                   {person.mobile_number || "—"}
@@ -149,6 +157,7 @@ export function PeopleTable({
               <TableHead>Social Media</TableHead>
               <TableHead>Level</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Current Action Step</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -169,6 +178,9 @@ export function PeopleTable({
                 </TableCell>
                 <TableCell>
                   <StatusBadge status={person.status} />
+                </TableCell>
+                <TableCell>
+                  <ActionStepBadge step={person.current_action_step} />
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="inline-flex items-center justify-end gap-1">
