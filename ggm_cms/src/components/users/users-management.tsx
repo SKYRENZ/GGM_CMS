@@ -1,0 +1,425 @@
+"use client";
+
+import * as React from "react";
+import {
+  Check,
+  History,
+  Loader2,
+  Search,
+  Shield,
+  Users,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
+import {
+  ROLE_LABELS,
+  USER_ROLES,
+  type ApprovalStatus,
+  type AuditLog,
+  type UserProfile,
+  type UserRole,
+} from "@/types/auth";
+import {
+  fetchAuditLogsAction,
+  fetchUsersAction,
+  updateUserAccessAction,
+} from "@/app/(dashboard)/users/actions";
+
+interface UsersManagementProps {
+  currentAdminId: string;
+}
+
+const APPROVAL_BADGE: Record<
+  ApprovalStatus,
+  { label: string; variant: "warning" | "success" | "destructive" }
+> = {
+  pending: { label: "Pending", variant: "warning" },
+  approved: { label: "Approved", variant: "success" },
+  rejected: { label: "Declined", variant: "destructive" },
+};
+
+export function UsersManagement({ currentAdminId }: UsersManagementProps) {
+  const [users, setUsers] = React.useState<UserProfile[]>([]);
+  const [auditLogs, setAuditLogs] = React.useState<AuditLog[]>([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [tab, setTab] = React.useState<"pending" | "all" | "audit">("pending");
+  const [search, setSearch] = React.useState("");
+
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      const [usersRes, logsRes] = await Promise.all([
+        fetchUsersAction(),
+        fetchAuditLogsAction(),
+      ]);
+      if (cancelled) return;
+      if (!usersRes.success || !usersRes.data) {
+        toast.error(usersRes.error ?? "Failed to load users.");
+      } else {
+        setUsers(usersRes.data);
+      }
+      if (logsRes.success && logsRes.data) {
+        setAuditLogs(logsRes.data);
+      }
+      setIsLoading(false);
+    }
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleUpdate(
+    userId: string,
+    patch: {
+      approval_status?: ApprovalStatus;
+      role?: UserRole;
+      assigned_cross_zone?: CrossZone;
+      assigned_level?: Level | null;
+    },
+    successMessage: string
+  ) {
+    setBusyId(userId);
+    try {
+      const result = await updateUserAccessAction({ userId, ...patch });
+      if (!result.success || !result.data) {
+        toast.error(result.error ?? "Update failed.");
+        return;
+      }
+      setUsers((prev) =>
+        prev.map((u) => (u.id === userId ? result.data! : u))
+      );
+      toast.success(successMessage);
+      const logsRes = await fetchAuditLogsAction();
+      if (logsRes.success && logsRes.data) {
+        setAuditLogs(logsRes.data);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const pendingUsers = users.filter((u) => u.approval_status === "pending");
+  const visibleUsers = (tab === "pending" ? pendingUsers : users).filter(
+    (u) =>
+      u.username.toLowerCase().includes(search.trim().toLowerCase()) ||
+      (u.full_name ?? "").toLowerCase().includes(search.trim().toLowerCase())
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          User Management
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Review worker registrations, assign roles &amp; ministry scopes, and
+          inspect account audit logs.
+        </p>
+      </div>
+
+      {/* Tabs + Search */}
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={tab === "pending" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setTab("pending")}
+          >
+            Pending Requests
+            <span className="ml-1.5 rounded-full bg-background/20 px-1.5 py-0.5 text-xs tabular-nums">
+              {pendingUsers.length}
+            </span>
+          </Button>
+          <Button
+            variant={tab === "all" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setTab("all")}
+          >
+            All Users
+            <span className="ml-1.5 rounded-full bg-background/20 px-1.5 py-0.5 text-xs tabular-nums">
+              {users.length}
+            </span>
+          </Button>
+          <Button
+            variant={tab === "audit" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setTab("audit")}
+          >
+            <History className="h-3.5 w-3.5" />
+            Audit Logs
+          </Button>
+        </div>
+
+        {tab !== "audit" && (
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search name or username..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Content */}
+      {isLoading ? (
+        <div className="flex items-center justify-center rounded-xl border border-border bg-card py-16 text-sm text-muted-foreground">
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          Loading...
+        </div>
+      ) : tab === "audit" ? (
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+          {auditLogs.length === 0 ? (
+            <div className="py-12 text-center text-sm text-muted-foreground">
+              No audit log entries recorded yet.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead>Action</TableHead>
+                  <TableHead>Performed By</TableHead>
+                  <TableHead>Target Account</TableHead>
+                  <TableHead>Timestamp</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {auditLogs.map((log) => (
+                  <TableRow key={log.id}>
+                    <TableCell>
+                      <Badge variant="outline">{log.action}</Badge>
+                    </TableCell>
+                    <TableCell className="font-medium">
+                      @{log.performed_by_username}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {log.target_username ? `@${log.target_username}` : "—"}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {new Date(log.created_at).toLocaleString()}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      ) : visibleUsers.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <Users className="h-6 w-6" />
+          </div>
+          <h3 className="mt-4 text-base font-semibold">
+            {tab === "pending" ? "No pending requests" : "No users found"}
+          </h3>
+          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+            {tab === "pending"
+              ? "All worker registrations have been reviewed."
+              : "Try adjusting your search query."}
+          </p>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead>User</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Assigned Cross Zone</TableHead>
+                <TableHead>Assigned Level</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleUsers.map((user) => {
+                const isSelf = user.id === currentAdminId;
+                const isBusy = busyId === user.id;
+                const badge = APPROVAL_BADGE[user.approval_status];
+                const isLevelScoped =
+                  user.role === "level_pastor" || user.role === "level_head";
+
+                return (
+                  <TableRow key={user.id}>
+                    <TableCell className="font-medium">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span>{user.full_name || user.username}</span>
+                          {isSelf && (
+                            <Badge variant="outline" className="text-[10px]">
+                              You
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          @{user.username}
+                        </p>
+                      </div>
+                    </TableCell>
+
+                    <TableCell>
+                      <Select
+                        value={user.role}
+                        disabled={isBusy || isSelf}
+                        onValueChange={(val) =>
+                          handleUpdate(
+                            user.id,
+                            { role: val as UserRole },
+                            `Updated ${user.username}'s role to ${ROLE_LABELS[val as UserRole]}.`
+                          )
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-[145px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {USER_ROLES.map((r) => (
+                            <SelectItem key={r} value={r}>
+                              <span className="inline-flex items-center gap-1.5">
+                                {r === "admin" && (
+                                  <Shield className="h-3 w-3 text-primary" />
+                                )}
+                                {ROLE_LABELS[r]}
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+
+                    <TableCell>
+                      <Select
+                        value={user.assigned_cross_zone}
+                        disabled={isBusy}
+                        onValueChange={(val) =>
+                          handleUpdate(
+                            user.id,
+                            { assigned_cross_zone: val as CrossZone },
+                            `Assigned ${user.username} to ${val}.`
+                          )
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-[155px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CROSS_ZONES.map((zone) => (
+                            <SelectItem key={zone} value={zone}>
+                              {zone}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+
+                    <TableCell>
+                      <Select
+                        value={user.assigned_level ?? "all"}
+                        disabled={isBusy || !isLevelScoped}
+                        onValueChange={(val) =>
+                          handleUpdate(
+                            user.id,
+                            {
+                              assigned_level:
+                                val === "all" ? null : (val as Level),
+                            },
+                            `Updated ${user.username}'s assigned level.`
+                          )
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-[140px]">
+                          <SelectValue placeholder="All Levels" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All Levels</SelectItem>
+                          {LEVELS.map((lvl) => (
+                            <SelectItem key={lvl} value={lvl}>
+                              {lvl}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+
+                    <TableCell>
+                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                    </TableCell>
+
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {user.approval_status !== "approved" && (
+                          <Button
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleUpdate(
+                                user.id,
+                                { approval_status: "approved" },
+                                `${user.username} has been approved.`
+                              )
+                            }
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" />
+                            )}
+                            Accept
+                          </Button>
+                        )}
+                        {user.approval_status !== "rejected" && !isSelf && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleUpdate(
+                                user.id,
+                                { approval_status: "rejected" },
+                                `${user.username} has been declined.`
+                              )
+                            }
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            Decline
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  );
+}

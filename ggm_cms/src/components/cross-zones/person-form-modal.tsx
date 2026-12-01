@@ -1,0 +1,388 @@
+"use client";
+
+import * as React from "react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  CROSS_ZONES,
+  GENDERS,
+  LEVELS,
+  STATUSES,
+  type CrossZone,
+  type Person,
+} from "@/types/people";
+import {
+  personFormSchema,
+  type PersonFormValues,
+} from "@/lib/validations/person";
+import {
+  createPersonAction,
+  updatePersonAction,
+} from "@/app/(dashboard)/cross-zones/actions";
+
+interface PersonFormModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  defaultCrossZone: CrossZone;
+  defaultLevel?: PersonFormValues["level"] | null;
+  lockLevel?: boolean;
+  person?: Person | null;
+  onSuccess: () => void;
+}
+
+type FieldErrors = Partial<Record<keyof PersonFormValues, string>>;
+
+function getInitialValues(
+  person: Person | null | undefined,
+  defaultCrossZone: CrossZone,
+  defaultLevel?: PersonFormValues["level"] | null
+): PersonFormValues {
+  if (person) {
+    return {
+      full_name: person.full_name,
+      age: person.age,
+      gender: person.gender,
+      mobile_number: person.mobile_number ?? "",
+      social_media: person.social_media ?? "",
+      cross_zone: person.cross_zone,
+      level: person.level,
+      status: person.status,
+    };
+  }
+
+  return {
+    full_name: "",
+    age: "" as unknown as number,
+    gender: "Male",
+    mobile_number: "",
+    social_media: "",
+    cross_zone: defaultCrossZone,
+    level: defaultLevel ?? "Youth",
+    status: "Community",
+  };
+}
+
+export function PersonFormModal({
+  open,
+  onOpenChange,
+  defaultCrossZone,
+  defaultLevel,
+  lockLevel = false,
+  person,
+  onSuccess,
+}: PersonFormModalProps) {
+  const isEditing = Boolean(person);
+  const [values, setValues] = React.useState<PersonFormValues>(() =>
+    getInitialValues(person, defaultCrossZone, defaultLevel)
+  );
+  const [errors, setErrors] = React.useState<FieldErrors>({});
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+
+  function updateField<K extends keyof PersonFormValues>(
+    key: K,
+    value: PersonFormValues[K]
+  ) {
+    setValues((prev) => ({ ...prev, [key]: value }));
+    if (errors[key]) {
+      setErrors((prev) => ({ ...prev, [key]: undefined }));
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+
+    const parsed = personFormSchema.safeParse(values);
+    if (!parsed.success) {
+      const nextErrors: FieldErrors = {};
+      for (const issue of parsed.error.issues) {
+        const field = issue.path[0] as keyof PersonFormValues | undefined;
+        if (field && !nextErrors[field]) {
+          nextErrors[field] = issue.message;
+        }
+      }
+      setErrors(nextErrors);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const result = isEditing && person
+        ? await updatePersonAction(person.id, parsed.data)
+        : await createPersonAction(parsed.data);
+
+      if (!result.success) {
+        toast.error(result.error ?? "Something went wrong.");
+        return;
+      }
+
+      toast.success(
+        isEditing
+          ? `${parsed.data.full_name} has been updated.`
+          : `${parsed.data.full_name} has been added to ${parsed.data.cross_zone}.`
+      );
+      onOpenChange(false);
+      onSuccess();
+    } catch {
+      toast.error("An unexpected error occurred. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>
+            {isEditing ? "Edit Person" : "Add New Person"}
+          </DialogTitle>
+          <DialogDescription>
+            {isEditing
+              ? "Update this person's personal, contact, and ministry details."
+              : "Register a new person into a Cross Zone community."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          {/* Personal Information */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Personal Information
+            </h4>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="full_name">
+                Full Name <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="full_name"
+                placeholder="e.g. Juan Dela Cruz"
+                value={values.full_name}
+                onChange={(e) => updateField("full_name", e.target.value)}
+                aria-invalid={Boolean(errors.full_name)}
+              />
+              {errors.full_name && (
+                <p className="text-xs text-destructive">{errors.full_name}</p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="age">
+                  Age <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="age"
+                  type="number"
+                  min={0}
+                  max={150}
+                  placeholder="e.g. 24"
+                  value={values.age === ("" as unknown as number) ? "" : values.age}
+                  onChange={(e) =>
+                    updateField(
+                      "age",
+                      e.target.value as unknown as number
+                    )
+                  }
+                  aria-invalid={Boolean(errors.age)}
+                />
+                {errors.age && (
+                  <p className="text-xs text-destructive">{errors.age}</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="gender">
+                  Gender <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={values.gender}
+                  onValueChange={(val) =>
+                    updateField("gender", val as PersonFormValues["gender"])
+                  }
+                >
+                  <SelectTrigger id="gender">
+                    <SelectValue placeholder="Select gender" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {GENDERS.map((g) => (
+                      <SelectItem key={g} value={g}>
+                        {g}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.gender && (
+                  <p className="text-xs text-destructive">{errors.gender}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Contact Information */}
+          <div className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Contact Information
+            </h4>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="mobile_number">Mobile Number</Label>
+                <Input
+                  id="mobile_number"
+                  type="tel"
+                  placeholder="e.g. 0917 123 4567"
+                  value={values.mobile_number ?? ""}
+                  onChange={(e) => updateField("mobile_number", e.target.value)}
+                />
+                {errors.mobile_number && (
+                  <p className="text-xs text-destructive">
+                    {errors.mobile_number}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="social_media">Social Media (Optional)</Label>
+                <Input
+                  id="social_media"
+                  placeholder="e.g. fb.com/juandelacruz"
+                  value={values.social_media ?? ""}
+                  onChange={(e) => updateField("social_media", e.target.value)}
+                />
+                {errors.social_media && (
+                  <p className="text-xs text-destructive">
+                    {errors.social_media}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Ministry Information */}
+          <div className="space-y-3 border-t border-border pt-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Ministry Information
+            </h4>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="cross_zone">
+                  Cross Zone <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={values.cross_zone}
+                  onValueChange={(val) =>
+                    updateField("cross_zone", val as CrossZone)
+                  }
+                >
+                  <SelectTrigger id="cross_zone">
+                    <SelectValue placeholder="Select zone" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CROSS_ZONES.map((zone) => (
+                      <SelectItem key={zone} value={zone}>
+                        {zone}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.cross_zone && (
+                  <p className="text-xs text-destructive">
+                    {errors.cross_zone}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="level">
+                  Level <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={values.level}
+                  disabled={lockLevel}
+                  onValueChange={(val) =>
+                    updateField("level", val as PersonFormValues["level"])
+                  }
+                >
+                  <SelectTrigger id="level">
+                    <SelectValue placeholder="Select level" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LEVELS.map((lvl) => (
+                      <SelectItem key={lvl} value={lvl}>
+                        {lvl}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.level && (
+                  <p className="text-xs text-destructive">{errors.level}</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="status">
+                  Status <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={values.status}
+                  onValueChange={(val) =>
+                    updateField("status", val as PersonFormValues["status"])
+                  }
+                >
+                  <SelectTrigger id="status">
+                    <SelectValue placeholder="Select status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STATUSES.map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {st}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.status && (
+                  <p className="text-xs text-destructive">{errors.status}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isEditing ? "Save Changes" : "Add Person"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

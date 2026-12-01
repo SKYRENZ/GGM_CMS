@@ -1,0 +1,274 @@
+"use client";
+
+import * as React from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Menu,
+  Settings,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { logoutAction } from "@/app/(auth)/actions";
+import { ROLE_LABELS, type UserProfile } from "@/types/auth";
+
+interface DashboardShellProps {
+  children: React.ReactNode;
+  profile?: UserProfile | null;
+  pendingUsersCount?: number;
+}
+
+interface SidebarContentProps {
+  pathname: string;
+  profile?: UserProfile | null;
+  pendingUsersCount?: number;
+  onNavigate?: () => void;
+}
+
+function SidebarContent({
+  pathname,
+  profile,
+  pendingUsersCount = 0,
+  onNavigate,
+}: SidebarContentProps) {
+  const isAdmin = profile?.role === "admin";
+
+  const navItems = [
+    {
+      label: "Dashboard",
+      href: "/",
+      icon: LayoutDashboard,
+      badge: 0,
+    },
+    {
+      label: "Cross Zones",
+      href: "/cross-zones",
+      icon: MapPin,
+      badge: 0,
+    },
+    {
+      label: "Ministers",
+      href: "/ministers",
+      icon: ShieldCheck,
+      badge: 0,
+    },
+    ...(isAdmin
+      ? [
+          {
+            label: "Users",
+            href: "/users",
+            icon: Users,
+            badge: pendingUsersCount,
+          },
+        ]
+      : []),
+    {
+      label: "Settings",
+      href: "/settings",
+      icon: Settings,
+      badge: 0,
+    },
+  ];
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Brand with Galilean Gospel Mission Logo */}
+      <div className="flex h-16 items-center gap-3 border-b border-border px-4">
+        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-white p-0.5 shadow-xs">
+          <Image
+            src="/images/ggm-logo.jpg"
+            alt="Galilean Gospel Mission Inc."
+            width={40}
+            height={40}
+            className="h-full w-full object-contain"
+          />
+        </div>
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate text-sm font-bold tracking-tight">
+            GGM CMS
+          </span>
+          <span className="truncate text-[11px] text-muted-foreground">
+            Galilean Gospel Mission
+          </span>
+        </div>
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 space-y-1 p-3" aria-label="Main Navigation">
+        {navItems.map((item) => {
+          const isActive =
+            item.href === "/"
+              ? pathname === "/"
+              : pathname.startsWith(item.href);
+          const Icon = item.icon;
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={onNavigate}
+              className={cn(
+                "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              )}
+            >
+              <span className="flex items-center gap-3">
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </span>
+              {item.badge > 0 && (
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
+                    isActive
+                      ? "bg-primary-foreground/20 text-primary-foreground"
+                      : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                  )}
+                >
+                  {item.badge}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* Footer: Current User + Theme + Sign Out */}
+      <div className="space-y-3 border-t border-border p-4">
+        {profile && (
+          <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-semibold">
+                {profile.username}
+              </span>
+              <Badge
+                variant={profile.role === "admin" ? "default" : "secondary"}
+                className="px-1.5 py-0 text-[10px]"
+              >
+                {ROLE_LABELS[profile.role]}
+              </Badge>
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+              {profile.role === "admin" || profile.role === "pastor"
+                ? "All Cross Zones & Levels"
+                : profile.role === "member"
+                ? "Read-only access"
+                : profile.assigned_level
+                ? `Level: ${profile.assigned_level}`
+                : `Zone: ${profile.assigned_cross_zone}`}
+            </p>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          <form action={logoutAction} className="flex-1">
+            <Button
+              type="submit"
+              variant="outline"
+              size="sm"
+              className="w-full justify-start"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign Out
+            </Button>
+          </form>
+          <ThemeToggle />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function DashboardShell({
+  children,
+  profile,
+  pendingUsersCount = 0,
+}: DashboardShellProps) {
+  const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+
+  return (
+    <div className="flex min-h-screen bg-background text-foreground">
+      {/* Desktop Sidebar */}
+      <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:block">
+        <div className="sticky top-0 h-screen">
+          <SidebarContent
+            pathname={pathname}
+            profile={profile}
+            pendingUsersCount={pendingUsersCount}
+          />
+        </div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="fixed inset-y-0 left-0 z-50 w-64 border-r border-border bg-card shadow-xl">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute right-2 top-3.5"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+            <SidebarContent
+              pathname={pathname}
+              profile={profile}
+              pendingUsersCount={pendingUsersCount}
+              onNavigate={() => setMobileOpen(false)}
+            />
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile Top Bar */}
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur-xs lg:hidden">
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+            <div className="flex items-center gap-2">
+              <div className="h-7 w-7 overflow-hidden rounded-md border border-border bg-white p-0.5">
+                <Image
+                  src="/images/ggm-logo.jpg"
+                  alt="GGM CMS"
+                  width={28}
+                  height={28}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <span className="text-sm font-bold">GGM CMS</span>
+            </div>
+          </div>
+          <ThemeToggle />
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+      </div>
+    </div>
+  );
+}

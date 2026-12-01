@@ -1,0 +1,96 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { PROFILE_SELECT_COLUMNS } from "@/lib/auth/session";
+import type { UserProfile, UserRole } from "@/types/auth";
+import type { CrossZone, Level } from "@/types/people";
+
+export interface MinisterFilterParams {
+  search?: string;
+  cross_zone?: CrossZone | "all";
+  level?: Level | "all";
+  role?: UserRole | "all";
+}
+
+export interface MinisterSummaryStats {
+  total: number;
+  active: number;
+  inactive: number;
+}
+
+export async function getMinisterAccounts(
+  supabase: SupabaseClient,
+  filters: MinisterFilterParams = {}
+): Promise<UserProfile[]> {
+  let query = supabase
+    .from("profiles")
+    .select(PROFILE_SELECT_COLUMNS)
+    .eq("approval_status", "approved")
+    .order("created_at", { ascending: false });
+
+  if (filters.cross_zone && filters.cross_zone !== "all") {
+    query = query.eq("assigned_cross_zone", filters.cross_zone);
+  }
+
+  if (filters.level && filters.level !== "all") {
+    query = query.eq("assigned_level", filters.level);
+  }
+
+  if (filters.role && filters.role !== "all") {
+    query = query.eq("role", filters.role);
+  }
+
+  if (filters.search && filters.search.trim().length > 0) {
+    const term = filters.search.trim();
+    query = query.or(
+      `full_name.ilike.%${term}%,username.ilike.%${term}%,mobile_number.ilike.%${term}%,position_title.ilike.%${term}%`
+    );
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    throw new Error(`Failed to load ministers: ${error.message}`);
+  }
+
+  return (data ?? []) as UserProfile[];
+}
+
+export async function getMinisterAccountById(
+  supabase: SupabaseClient,
+  id: string
+): Promise<UserProfile | null> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(PROFILE_SELECT_COLUMNS)
+    .eq("id", id)
+    .single();
+
+  if (error) {
+    if (error.code === "PGRST116") return null;
+    throw new Error(`Failed to fetch account: ${error.message}`);
+  }
+
+  return data as UserProfile;
+}
+
+export async function getMinisterSummaryStats(
+  supabase: SupabaseClient
+): Promise<MinisterSummaryStats> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("status")
+    .eq("approval_status", "approved");
+
+  if (error) {
+    throw new Error(`Failed to load minister summary: ${error.message}`);
+  }
+
+  const rows = data ?? [];
+  const active = rows.filter((r) => r.status === "Active").length;
+  const inactive = rows.filter((r) => r.status === "Inactive").length;
+
+  return {
+    total: rows.length,
+    active,
+    inactive,
+  };
+}

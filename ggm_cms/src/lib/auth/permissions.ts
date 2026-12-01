@@ -1,0 +1,78 @@
+import type { UserProfile, UserRole } from "@/types/auth";
+import type { CrossZone, Level } from "@/types/people";
+
+export const DEFAULT_TEMP_PASSWORD = "ILOVEJESUS";
+
+const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
+  admin: ["admin", "pastor", "level_pastor", "level_head", "leader", "member"],
+  pastor: ["level_pastor", "level_head", "leader", "member"],
+  level_pastor: ["leader", "member"],
+  level_head: ["leader", "member"],
+  leader: ["member"],
+  member: [],
+};
+
+/**
+ * Returns the roles the given actor role is allowed to create or assign.
+ */
+export function getCreatableRoles(actorRole: UserRole): UserRole[] {
+  return [...CREATABLE_ROLES_MAP[actorRole]];
+}
+
+export function canCreateAccountWithRole(
+  actorRole: UserRole,
+  targetRole: UserRole
+): boolean {
+  return CREATABLE_ROLES_MAP[actorRole].includes(targetRole);
+}
+
+/**
+ * Only Admin, Pastor, Level Pastor, Level Head, and Leader can create/edit/delete Cross Zone people.
+ * Member has read-only access.
+ */
+export function canModifyRecords(role: UserRole): boolean {
+  return role !== "member";
+}
+
+export function isFullAccessRole(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
+
+export function canEditPeopleRecord(
+  profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">,
+  _targetZone: CrossZone,
+  _targetLevel: Level
+): boolean {
+  void _targetZone;
+  void _targetLevel;
+  return profile.role !== "member";
+}
+
+export function canManageAccount(
+  actor: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">,
+  target: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">
+): boolean {
+  if (actor.role === "admin") return true;
+  if (!canCreateAccountWithRole(actor.role, target.role)) return false;
+
+  if (actor.role === "pastor") return true;
+  if (actor.role === "level_pastor" || actor.role === "level_head") {
+    return (
+      !actor.assigned_level ||
+      !target.assigned_level ||
+      actor.assigned_level === target.assigned_level
+    );
+  }
+  if (actor.role === "leader") {
+    return actor.assigned_cross_zone === target.assigned_cross_zone;
+  }
+  return false;
+}
+
+export function canManageUsers(role: UserRole): boolean {
+  return role === "admin";
+}
+
+export function canViewAuditLogs(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
