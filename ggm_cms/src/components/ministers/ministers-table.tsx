@@ -35,27 +35,17 @@ export function MinistersTable({
     return (
       <>
         {/* Mobile Card Skeletons */}
-        <div className="grid gap-3 md:hidden">
+        <div className="grid gap-2.5 md:hidden">
           {Array.from({ length: 4 }).map((_, idx) => (
             <div
               key={idx}
-              className="space-y-3 rounded-xl border border-border bg-card p-4"
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5"
             >
-              <div className="flex items-start justify-between">
-                <div className="space-y-1.5">
-                  <Skeleton className="h-4 w-36" />
-                  <Skeleton className="h-3 w-28" />
-                </div>
-                <Skeleton className="h-5 w-16 rounded-full" />
-              </div>
               <div className="space-y-2">
-                <Skeleton className="h-3.5 w-full" />
-                <Skeleton className="h-3.5 w-2/3" />
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3.5 w-28" />
               </div>
-              <div className="flex justify-end gap-2 border-t border-border pt-3">
-                <Skeleton className="h-8 w-16" />
-                <Skeleton className="h-8 w-16" />
-              </div>
+              <Skeleton className="h-8 w-16 rounded-lg" />
             </div>
           ))}
         </div>
@@ -93,81 +83,41 @@ export function MinistersTable({
 
   return (
     <>
-      {/* Mobile-first Card List */}
-      <div className="grid gap-3 md:hidden">
+      {/* Mobile Compact Cards */}
+      <div className="grid gap-2.5 md:hidden">
         {ministers.map((minister) => {
-          const editable = canEditMinister(minister);
           const isActive = minister.status === "Active";
           const displayName = minister.full_name || minister.username;
 
           return (
             <div
               key={minister.id}
-              className="rounded-xl border border-border bg-card p-4 shadow-xs"
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h4 className="font-semibold leading-snug">{displayName}</h4>
-                  <p className="text-xs text-muted-foreground">
-                    @{minister.username} &bull; {ROLE_LABELS[minister.role]}
-                  </p>
-                </div>
-                <Badge variant={isActive ? "success" : "secondary"}>
-                  {minister.status}
-                </Badge>
-              </div>
-
-              <div className="mt-3 space-y-1 text-xs text-muted-foreground">
-                <div className="flex items-center justify-between">
-                  <span>Cross Zone</span>
-                  <span className="font-medium text-foreground">
-                    {minister.assigned_cross_zone}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Level</span>
-                  <Badge variant="secondary">
-                    {minister.assigned_level || "All / None"}
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="truncate text-sm font-semibold leading-snug">
+                    {displayName}
+                  </h4>
+                  <Badge variant={isActive ? "success" : "secondary"}>
+                    {minister.status}
                   </Badge>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>Mobile</span>
-                  <span className="font-medium text-foreground">
-                    {minister.mobile_number || "—"}
-                  </span>
-                </div>
+
+                <p className="truncate text-xs text-muted-foreground">
+                  {ROLE_LABELS[minister.role]} &bull;{" "}
+                  {minister.assigned_level || "All Levels"}
+                </p>
               </div>
 
-              <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-border pt-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onView(minister)}
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  View
-                </Button>
-                {editable && (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onEdit(minister)}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onToggleStatus(minister)}
-                    >
-                      <Power className="h-3.5 w-3.5" />
-                      {isActive ? "Deactivate" : "Activate"}
-                    </Button>
-                  </>
-                )}
-              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={() => onView(minister)}
+              >
+                View
+              </Button>
             </div>
           );
         })}

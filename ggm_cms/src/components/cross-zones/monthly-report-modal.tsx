@@ -97,12 +97,12 @@ export function MonthlyReportModal({
         </DialogHeader>
 
         {/* Period & Scope Selectors */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="grid grid-cols-3 gap-2">
           <Select
             value={String(month)}
             onValueChange={(v) => setMonth(Number(v))}
           >
-            <SelectTrigger>
+            <SelectTrigger className="h-8 px-2.5 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -118,7 +118,7 @@ export function MonthlyReportModal({
             value={String(year)}
             onValueChange={(v) => setYear(Number(v))}
           >
-            <SelectTrigger>
+            <SelectTrigger className="h-8 px-2.5 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -134,11 +134,11 @@ export function MonthlyReportModal({
             value={zone}
             onValueChange={(v) => setZone(v as CrossZone | "all")}
           >
-            <SelectTrigger>
+            <SelectTrigger className="h-8 px-2.5 text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Cross Zones</SelectItem>
+              <SelectItem value="all">All Zones</SelectItem>
               {CROSS_ZONES.map((z) => (
                 <SelectItem key={z} value={z}>
                   {z}
@@ -154,34 +154,34 @@ export function MonthlyReportModal({
             Generating report...
           </div>
         ) : (
-          <div className="space-y-4 max-h-[55vh] overflow-y-auto pr-1">
+          <div className="space-y-4 max-h-[60dvh] overflow-y-auto pr-1">
             {/* Milestones */}
             <div className="space-y-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Ministry Milestones
               </h4>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div className="rounded-lg border border-border bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-lg border border-border bg-muted/30 p-2.5">
+                  <p className="text-[11px] leading-tight text-muted-foreground">
                     Nabahagian ng Salvation
                   </p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums">
+                  <p className="mt-1 text-xl font-bold tabular-nums sm:text-2xl">
                     {report.salvation_shared_count}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">
+                <div className="rounded-lg border border-border bg-muted/30 p-2.5">
+                  <p className="text-[11px] leading-tight text-muted-foreground">
                     Nag Accept kay Christ
                   </p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums">
+                  <p className="mt-1 text-xl font-bold tabular-nums sm:text-2xl">
                     {report.accepted_christ_count}
                   </p>
                 </div>
-                <div className="rounded-lg border border-border bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">
+                <div className="rounded-lg border border-border bg-muted/30 p-2.5">
+                  <p className="text-[11px] leading-tight text-muted-foreground">
                     Regular Attendee
                   </p>
-                  <p className="mt-1 text-2xl font-bold tabular-nums">
+                  <p className="mt-1 text-xl font-bold tabular-nums sm:text-2xl">
                     {report.regular_attendee_count}
                   </p>
                 </div>

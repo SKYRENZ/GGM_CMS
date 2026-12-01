@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PROFILE_SELECT_COLUMNS } from "@/lib/auth/session";
-import type { UserProfile, UserRole } from "@/types/auth";
+import type { AccountStatus, UserProfile, UserRole } from "@/types/auth";
 import type { CrossZone, Level } from "@/types/people";
 
 export interface MinisterFilterParams {
@@ -8,6 +8,7 @@ export interface MinisterFilterParams {
   cross_zone?: CrossZone | "all";
   level?: Level | "all";
   role?: UserRole | "all";
+  status?: AccountStatus | "all";
 }
 
 export interface MinisterSummaryStats {
@@ -36,6 +37,10 @@ export async function getMinisterAccounts(
 
   if (filters.role && filters.role !== "all") {
     query = query.eq("role", filters.role);
+  }
+
+  if (filters.status && filters.status !== "all") {
+    query = query.eq("status", filters.status);
   }
 
   if (filters.search && filters.search.trim().length > 0) {

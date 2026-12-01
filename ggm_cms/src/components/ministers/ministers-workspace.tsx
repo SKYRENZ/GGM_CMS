@@ -7,15 +7,18 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   UserCheck,
   UserMinus,
   Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -34,8 +37,10 @@ import {
 } from "@/components/ui/list-container";
 import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
 import {
+  ACCOUNT_STATUSES,
   ROLE_LABELS,
   USER_ROLES,
+  type AccountStatus,
   type UserProfile,
   type UserRole,
 } from "@/types/auth";
@@ -56,6 +61,18 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
   const [zoneFilter, setZoneFilter] = React.useState<CrossZone | "all">("all");
   const [levelFilter, setLevelFilter] = React.useState<Level | "all">("all");
   const [roleFilter, setRoleFilter] = React.useState<UserRole | "all">("all");
+  const [statusFilter, setStatusFilter] = React.useState<AccountStatus | "all">(
+    "all"
+  );
+
+  // Mobile Filter Bottom Sheet draft states
+  const [isFilterSheetOpen, setIsFilterSheetOpen] = React.useState(false);
+  const [draftZone, setDraftZone] = React.useState<CrossZone | "all">("all");
+  const [draftLevel, setDraftLevel] = React.useState<Level | "all">("all");
+  const [draftRole, setDraftRole] = React.useState<UserRole | "all">("all");
+  const [draftStatus, setDraftStatus] = React.useState<AccountStatus | "all">(
+    "all"
+  );
 
   const [ministers, setMinisters] = React.useState<UserProfile[]>([]);
   const [stats, setStats] = React.useState<MinisterSummaryStats>({
@@ -88,6 +105,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
       cross_zone: zoneFilter,
       level: levelFilter,
       role: roleFilter,
+      status: statusFilter,
     });
 
     if (!result.success || !result.data) {
@@ -102,7 +120,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
     setMinisters(result.data.ministers);
     setStats(result.data.stats);
     setIsLoading(false);
-  }, [debouncedSearch, zoneFilter, levelFilter, roleFilter]);
+  }, [debouncedSearch, zoneFilter, levelFilter, roleFilter, statusFilter]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -113,6 +131,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
         cross_zone: zoneFilter,
         level: levelFilter,
         role: roleFilter,
+        status: statusFilter,
       });
 
       if (cancelled) return;
@@ -135,7 +154,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, zoneFilter, levelFilter, roleFilter]);
+  }, [debouncedSearch, zoneFilter, levelFilter, roleFilter, statusFilter]);
 
   const canCreateAny = getCreatableRoles(actorProfile.role).length > 0;
   const canEditMinister = React.useCallback(
@@ -143,15 +162,18 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
     [actorProfile]
   );
 
+  const activeSheetFilterCount =
+    (zoneFilter !== "all" ? 1 : 0) +
+    (levelFilter !== "all" ? 1 : 0) +
+    (roleFilter !== "all" ? 1 : 0) +
+    (statusFilter !== "all" ? 1 : 0);
+
   const hasActiveFilters =
-    searchInput.trim().length > 0 ||
-    zoneFilter !== "all" ||
-    levelFilter !== "all" ||
-    roleFilter !== "all";
+    searchInput.trim().length > 0 || activeSheetFilterCount > 0;
 
   const listSlice = useListSlice(
     ministers,
-    `${debouncedSearch}-${zoneFilter}-${levelFilter}-${roleFilter}`
+    `${debouncedSearch}-${zoneFilter}-${levelFilter}-${roleFilter}-${statusFilter}`
   );
 
   function handleResetFilters() {
@@ -160,17 +182,56 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
     setZoneFilter("all");
     setLevelFilter("all");
     setRoleFilter("all");
+    setStatusFilter("all");
+  }
+
+  function openMobileFilterSheet() {
+    setDraftZone(zoneFilter);
+    setDraftLevel(levelFilter);
+    setDraftRole(roleFilter);
+    setDraftStatus(statusFilter);
+    setIsFilterSheetOpen(true);
+  }
+
+  function applyMobileFilters() {
+    setZoneFilter(draftZone);
+    setLevelFilter(draftLevel);
+    setRoleFilter(draftRole);
+    setStatusFilter(draftStatus);
+    setIsFilterSheetOpen(false);
+  }
+
+  function clearMobileFilters() {
+    setDraftZone("all");
+    setDraftLevel("all");
+    setDraftRole("all");
+    setDraftStatus("all");
+    setZoneFilter("all");
+    setLevelFilter("all");
+    setRoleFilter("all");
+    setStatusFilter("all");
+    setIsFilterSheetOpen(false);
+  }
+
+  function handleOpenAdd() {
+    setEditingMinister(null);
+    setIsFormOpen(true);
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="mx-auto max-w-7xl space-y-4 pb-20 sm:space-y-6 sm:pb-0">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Ministers &amp; Workers
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-xl font-bold tracking-tight sm:text-3xl">
+              Ministers &amp; Workers
+            </h1>
+            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums sm:hidden">
+              {ministers.length}
+            </span>
+          </div>
+          <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
             Manage church ministers, leaders, and system accounts with role and
             ministry assignments.
           </p>
@@ -178,11 +239,8 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
 
         {canCreateAny ? (
           <Button
-            onClick={() => {
-              setEditingMinister(null);
-              setIsFormOpen(true);
-            }}
-            className="w-full sm:w-auto"
+            onClick={handleOpenAdd}
+            className="hidden sm:inline-flex"
           >
             <Plus className="h-4 w-4" />
             Add Minister / Account
@@ -195,8 +253,8 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
         )}
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/* Summary Cards (Desktop / Tablet only) */}
+      <div className="hidden gap-4 sm:grid sm:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -238,8 +296,38 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
         </Card>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs lg:flex-row lg:items-center">
+      {/* Mobile Search + Single Filter Button */}
+      <div className="flex items-center gap-2 md:hidden">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            placeholder="Search ministers..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="pl-9"
+            aria-label="Search ministers"
+          />
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          onClick={openMobileFilterSheet}
+          className="shrink-0 gap-1.5"
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          <span>Filter</span>
+          {activeSheetFilterCount > 0 && (
+            <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-foreground">
+              {activeSheetFilterCount}
+            </span>
+          )}
+        </Button>
+      </div>
+
+      {/* Desktop Filters */}
+      <div className="hidden flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs md:flex lg:flex-row lg:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -251,12 +339,12 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:flex lg:items-center">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Select
             value={zoneFilter}
             onValueChange={(val) => setZoneFilter(val as CrossZone | "all")}
           >
-            <SelectTrigger className="w-full lg:w-[160px]">
+            <SelectTrigger className="w-[155px]">
               <SelectValue placeholder="All Zones" />
             </SelectTrigger>
             <SelectContent>
@@ -273,7 +361,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
             value={levelFilter}
             onValueChange={(val) => setLevelFilter(val as Level | "all")}
           >
-            <SelectTrigger className="w-full lg:w-[150px]">
+            <SelectTrigger className="w-[140px]">
               <SelectValue placeholder="All Levels" />
             </SelectTrigger>
             <SelectContent>
@@ -290,7 +378,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
             value={roleFilter}
             onValueChange={(val) => setRoleFilter(val as UserRole | "all")}
           >
-            <SelectTrigger className="w-full lg:w-[150px]">
+            <SelectTrigger className="w-[145px]">
               <SelectValue placeholder="All Roles" />
             </SelectTrigger>
             <SelectContent>
@@ -298,6 +386,25 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
               {USER_ROLES.map((r) => (
                 <SelectItem key={r} value={r}>
                   {ROLE_LABELS[r]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={statusFilter}
+            onValueChange={(val) =>
+              setStatusFilter(val as AccountStatus | "all")
+            }
+          >
+            <SelectTrigger className="w-[130px]">
+              <SelectValue placeholder="All Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              {ACCOUNT_STATUSES.map((st) => (
+                <SelectItem key={st} value={st}>
+                  {st}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -328,7 +435,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
         </div>
       )}
 
-      {/* Table */}
+      {/* Table / Compact Cards */}
       <ListScrollViewport
         mode={listSlice.mode}
         hasMore={listSlice.hasMore}
@@ -362,6 +469,147 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
         />
       )}
 
+      {/* Mobile Filter Bottom Sheet */}
+      {isFilterSheetOpen && (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setIsFilterSheetOpen(false)}
+          />
+          <div className="fixed inset-x-0 bottom-0 z-50 rounded-t-2xl border-t border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-semibold">Filters</h3>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setIsFilterSheetOpen(false)}
+                aria-label="Close filters"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="space-y-3.5">
+              <div className="space-y-1.5">
+                <Label htmlFor="m-filter-zone">Cross Zone</Label>
+                <Select
+                  value={draftZone}
+                  onValueChange={(val) =>
+                    setDraftZone(val as CrossZone | "all")
+                  }
+                >
+                  <SelectTrigger id="m-filter-zone">
+                    <SelectValue placeholder="All Cross Zones" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Cross Zones</SelectItem>
+                    {CROSS_ZONES.map((z) => (
+                      <SelectItem key={z} value={z}>
+                        {z}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="m-filter-level">Level</Label>
+                <Select
+                  value={draftLevel}
+                  onValueChange={(val) => setDraftLevel(val as Level | "all")}
+                >
+                  <SelectTrigger id="m-filter-level">
+                    <SelectValue placeholder="All Levels" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Levels</SelectItem>
+                    {LEVELS.map((lvl) => (
+                      <SelectItem key={lvl} value={lvl}>
+                        {lvl}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="m-filter-role">Role</Label>
+                  <Select
+                    value={draftRole}
+                    onValueChange={(val) =>
+                      setDraftRole(val as UserRole | "all")
+                    }
+                  >
+                    <SelectTrigger id="m-filter-role">
+                      <SelectValue placeholder="All Roles" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Roles</SelectItem>
+                      {USER_ROLES.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {ROLE_LABELS[r]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="m-filter-status">Status</Label>
+                  <Select
+                    value={draftStatus}
+                    onValueChange={(val) =>
+                      setDraftStatus(val as AccountStatus | "all")
+                    }
+                  >
+                    <SelectTrigger id="m-filter-status">
+                      <SelectValue placeholder="All Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Status</SelectItem>
+                      {ACCOUNT_STATUSES.map((st) => (
+                        <SelectItem key={st} value={st}>
+                          {st}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={clearMobileFilters}
+                >
+                  Clear Filters
+                </Button>
+                <Button type="button" onClick={applyMobileFilters}>
+                  Apply Filters
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Floating Action Button (Add Minister) */}
+      {canCreateAny && (
+        <Button
+          type="button"
+          onClick={handleOpenAdd}
+          size="icon"
+          aria-label="Add Minister"
+          title="Add Minister"
+          className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] right-5 z-40 h-14 w-14 rounded-full shadow-lg sm:hidden"
+        >
+          <Plus className="h-6 w-6" />
+        </Button>
+      )}
+
       {/* Modals */}
       <MinisterFormModal
         key={`${editingMinister?.id ?? "new"}-${isFormOpen}`}
@@ -378,6 +626,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
       />
 
       <ViewMinisterModal
+        key={viewingMinister?.id ?? "none"}
         minister={viewingMinister}
         open={Boolean(viewingMinister)}
         canEdit={viewingMinister ? canEditMinister(viewingMinister) : false}
@@ -388,6 +637,7 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
           setEditingMinister(m);
           setIsFormOpen(true);
         }}
+        onToggleStatus={(m) => setStatusMinister(m)}
       />
 
       <ToggleMinisterStatusDialog
