@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { DashboardShell } from "@/components/layout/sidebar";
+import { DashboardShellSkeleton } from "@/components/layout/dashboard-skeleton";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { Skeleton } from "@/components/ui/skeleton";
 
 async function AuthenticatedShell({
   children,
@@ -36,13 +36,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center p-8">
-          <Skeleton className="h-12 w-48" />
-        </div>
-      }
-    >
+    <Suspense fallback={<DashboardShellSkeleton />}>
       <AuthenticatedShell>{children}</AuthenticatedShell>
     </Suspense>
   );

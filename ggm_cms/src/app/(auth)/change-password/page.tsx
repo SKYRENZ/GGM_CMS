@@ -18,7 +18,7 @@ async function ChangePasswordContent() {
   }
 
   if (!profile.must_change_password) {
-    redirect("/cross-zones");
+    redirect("/");
   }
 
   return <ChangePasswordForm username={profile.username} />;

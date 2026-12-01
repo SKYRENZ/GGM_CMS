@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import Link from "next/link";
 import { ArrowRight, MapPin, ShieldCheck, Users } from "lucide-react";
 import { DashboardShell } from "@/components/layout/sidebar";
+import { DashboardShellSkeleton } from "@/components/layout/dashboard-skeleton";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,7 +12,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { CROSS_ZONES } from "@/types/people";
 import { ROLE_LABELS } from "@/types/auth";
 import { requireApprovedProfile } from "@/lib/auth/session";
@@ -153,13 +153,7 @@ async function DashboardContent() {
 
 export default function DashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center p-8">
-          <Skeleton className="h-12 w-48" />
-        </div>
-      }
-    >
+    <Suspense fallback={<DashboardShellSkeleton />}>
       <DashboardContent />
     </Suspense>
   );

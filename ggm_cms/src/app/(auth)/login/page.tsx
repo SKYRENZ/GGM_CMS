@@ -45,7 +45,7 @@ export default function LoginPage() {
       }
 
       toast.success("Signed in successfully.");
-      router.push(result.redirectTo ?? "/cross-zones");
+      router.push(result.redirectTo ?? "/");
       router.refresh();
     } catch {
       setError("An unexpected error occurred. Please try again.");

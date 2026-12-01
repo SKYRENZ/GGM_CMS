@@ -83,7 +83,7 @@ export async function loginAction(
       return { success: true, redirectTo: "/change-password" };
     }
 
-    return { success: true, redirectTo: "/cross-zones" };
+    return { success: true, redirectTo: "/" };
   } catch {
     return {
       success: false,
@@ -226,7 +226,7 @@ export async function changePasswordAction(values: {
       details: { reason: "First login password change" },
     });
 
-    return { success: true, redirectTo: "/cross-zones" };
+    return { success: true, redirectTo: "/" };
   } catch {
     return {
       success: false,

@@ -26,7 +26,7 @@ async function PendingContent() {
   }
 
   if (profile.approval_status === "approved" && profile.status === "Active") {
-    redirect(profile.must_change_password ? "/change-password" : "/cross-zones");
+    redirect(profile.must_change_password ? "/change-password" : "/");
   }
 
   const isRejected =

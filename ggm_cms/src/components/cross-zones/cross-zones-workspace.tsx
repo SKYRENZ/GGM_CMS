@@ -82,9 +82,7 @@ export function CrossZonesWorkspace({
   const searchParams = useSearchParams();
   const initialZone = resolveInitialZone(
     searchParams.get("zone"),
-    userRole === "admin" || userRole === "pastor"
-      ? CROSS_ZONES[0]
-      : assignedCrossZone
+    assignedCrossZone
   );
 
   const [selectedZone, setSelectedZone] =
