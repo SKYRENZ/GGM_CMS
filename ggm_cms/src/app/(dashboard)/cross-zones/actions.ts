@@ -14,7 +14,7 @@ import {
   createPersonActionStep,
   getCrossZoneCounts,
   getMonthlyJourneyReport,
-  getPeople,
+  getPeoplePaginated,
   getPersonActionSteps,
   getPersonById,
   softDeletePerson,
@@ -44,15 +44,32 @@ export interface ActionResult<T = void> {
 
 export async function fetchPeopleAction(
   filters: PeopleFilterParams
-): Promise<ActionResult<{ people: Person[]; counts: Record<CrossZone, number> }>> {
+): Promise<
+  ActionResult<{
+    people: Person[];
+    totalCount: number;
+    limit: number;
+    offset: number;
+    counts: Record<CrossZone, number>;
+  }>
+> {
   try {
     await requireApprovedProfile();
     const supabase = await createServerSupabaseClient();
-    const [people, counts] = await Promise.all([
-      getPeople(supabase, filters),
+    const [paginated, counts] = await Promise.all([
+      getPeoplePaginated(supabase, filters),
       getCrossZoneCounts(supabase),
     ]);
-    return { success: true, data: { people, counts } };
+    return {
+      success: true,
+      data: {
+        people: paginated.people,
+        totalCount: paginated.totalCount,
+        limit: paginated.limit,
+        offset: paginated.offset,
+        counts,
+      },
+    };
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Unable to load Cross Zone records.";

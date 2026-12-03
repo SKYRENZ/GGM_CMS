@@ -1,3 +1,4 @@
+import { compareLevels } from "@/types/people";
 import type { ReportPersonRow } from "@/types/reports";
 
 export interface ExportColumnOptions {
@@ -31,7 +32,13 @@ function buildExportRows(
       r.action_date ??
       r.created_at);
 
-  return rows.map((row) => ({
+  const sortedRows = [...rows].sort(
+    (a, b) =>
+      compareLevels(a.level, b.level) ||
+      a.full_name.localeCompare(b.full_name)
+  );
+
+  return sortedRows.map((row) => ({
     Name: row.full_name,
     "Cross Zone": row.cross_zone,
     Level: row.level,

@@ -4,11 +4,13 @@ import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS } from "@/lib/cache/tags";
 import {
   ACTION_STEPS,
+  compareLevels,
   CROSS_ZONES,
   type ActionStep,
   type CrossZone,
   type CreatePersonInput,
   type MonthlyJourneyReport,
+  type PaginatedPeopleResult,
   type PeopleFilterParams,
   type Person,
   type PersonActionStep,
@@ -21,6 +23,83 @@ const PEOPLE_COLUMNS =
 const ACTION_STEP_COLUMNS =
   "id, person_id, action_step, action_date, remarks, created_by, created_at, updated_at";
 
+function applyPeopleFilters<T>(query: T, filters: PeopleFilterParams): T {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let q = query as any;
+  if (filters.cross_zone) {
+    q = q.eq("cross_zone", filters.cross_zone);
+  }
+  if (filters.level && filters.level !== "all") {
+    q = q.eq("level", filters.level);
+  }
+  if (filters.status && filters.status !== "all") {
+    q = q.eq("status", filters.status);
+  }
+  if (filters.action_step && filters.action_step !== "all") {
+    q = q.eq("current_action_step", filters.action_step);
+  }
+  if (filters.search && filters.search.trim().length > 0) {
+    const term = filters.search.trim();
+    q = q.or(
+      `full_name.ilike.%${term}%,mobile_number.ilike.%${term}%,social_media.ilike.%${term}%`
+    );
+  }
+  return q as T;
+}
+
+/**
+ * Fetch active (non-soft-deleted) people with server-side pagination and
+ * custom ministry level hierarchy sorting (Adult -> Young Adult -> Singles -> Youth -> Bridging -> Kids).
+ */
+export async function getPeoplePaginated(
+  supabase: SupabaseClient,
+  filters: PeopleFilterParams = {}
+): Promise<PaginatedPeopleResult> {
+  const limit = Math.min(Math.max(filters.limit ?? 10, 1), 100);
+  const offset = Math.max(filters.offset ?? 0, 0);
+
+  let query = applyPeopleFilters(
+    supabase
+      .from("people")
+      .select(PEOPLE_COLUMNS, { count: "exact" })
+      .is("deleted_at", null),
+    filters
+  );
+
+  query = query
+    .order("level_sort_order", { ascending: true })
+    .order("full_name", { ascending: true })
+    .range(offset, offset + limit - 1);
+
+  const { data, count, error } = await query;
+
+  if (error) {
+    // Graceful fallback if migration 019 has not been applied yet
+    if (error.message.includes("level_sort_order")) {
+      const fallback = await getPeople(supabase, filters);
+      const sorted = [...fallback].sort(
+        (a, b) =>
+          compareLevels(a.level, b.level) ||
+          a.full_name.localeCompare(b.full_name)
+      );
+      return {
+        people: sorted.slice(offset, offset + limit),
+        totalCount: sorted.length,
+        limit,
+        offset,
+      };
+    }
+    throw new Error(`Failed to load people: ${error.message}`);
+  }
+
+  return {
+    people: (data ?? []) as Person[],
+    totalCount: count ?? 0,
+    limit,
+    offset,
+  };
+}
+
 /**
  * Fetch active (non-soft-deleted) people with optional Cross Zone, search, level, status, and action step filters.
  */
@@ -28,34 +107,14 @@ export async function getPeople(
   supabase: SupabaseClient,
   filters: PeopleFilterParams = {}
 ): Promise<Person[]> {
-  let query = supabase
-    .from("people")
-    .select(PEOPLE_COLUMNS)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false });
-
-  if (filters.cross_zone) {
-    query = query.eq("cross_zone", filters.cross_zone);
-  }
-
-  if (filters.level && filters.level !== "all") {
-    query = query.eq("level", filters.level);
-  }
-
-  if (filters.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
-  }
-
-  if (filters.action_step && filters.action_step !== "all") {
-    query = query.eq("current_action_step", filters.action_step);
-  }
-
-  if (filters.search && filters.search.trim().length > 0) {
-    const term = filters.search.trim();
-    query = query.or(
-      `full_name.ilike.%${term}%,mobile_number.ilike.%${term}%,social_media.ilike.%${term}%`
-    );
-  }
+  const query = applyPeopleFilters(
+    supabase
+      .from("people")
+      .select(PEOPLE_COLUMNS)
+      .is("deleted_at", null)
+      .order("full_name", { ascending: true }),
+    filters
+  );
 
   const { data, error } = await query;
 
@@ -63,7 +122,11 @@ export async function getPeople(
     throw new Error(`Failed to load people: ${error.message}`);
   }
 
-  return (data ?? []) as Person[];
+  return ((data ?? []) as Person[]).sort(
+    (a, b) =>
+      compareLevels(a.level, b.level) ||
+      a.full_name.localeCompare(b.full_name)
+  );
 }
 
 export async function getPersonById(

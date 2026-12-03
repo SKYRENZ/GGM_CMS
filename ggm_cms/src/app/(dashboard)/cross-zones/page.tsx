@@ -4,7 +4,7 @@ import { CrossZonesWorkspace } from "@/components/cross-zones/cross-zones-worksp
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { getCrossZoneCounts, getPeople } from "@/lib/supabase/people";
+import { getCrossZoneCounts, getPeoplePaginated } from "@/lib/supabase/people";
 import { CROSS_ZONES, type CrossZone } from "@/types/people";
 
 function CrossZonesFallback() {
@@ -41,8 +41,12 @@ async function CrossZonesContent({
       ? (zoneParam as CrossZone)
       : profile.assigned_cross_zone;
 
-  const [initialPeople, initialCounts] = await Promise.all([
-    getPeople(supabase, { cross_zone: initialZone }),
+  const [initialPage, initialCounts] = await Promise.all([
+    getPeoplePaginated(supabase, {
+      cross_zone: initialZone,
+      limit: 10,
+      offset: 0,
+    }),
     getCrossZoneCounts(supabase),
   ]);
 
@@ -52,7 +56,8 @@ async function CrossZonesContent({
       assignedCrossZone={profile.assigned_cross_zone}
       assignedLevel={profile.assigned_level}
       initialZone={initialZone}
-      initialPeople={initialPeople}
+      initialPeople={initialPage.people}
+      initialTotalCount={initialPage.totalCount}
       initialCounts={initialCounts}
     />
   );

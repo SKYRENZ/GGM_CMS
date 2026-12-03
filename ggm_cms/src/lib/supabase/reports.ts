@@ -7,6 +7,7 @@ import { CACHE_TAGS } from "@/lib/cache/tags";
 import type { UserProfile } from "@/types/auth";
 import {
   ACTION_STEPS,
+  compareLevels,
   CROSS_ZONES,
   LEVELS,
   type ActionStep,
@@ -868,5 +869,9 @@ export async function getReportDrilldownRows(
     });
   }
 
-  return [...peopleRows, ...memberRows];
+  return [...peopleRows, ...memberRows].sort(
+    (a, b) =>
+      compareLevels(a.level, b.level) ||
+      a.full_name.localeCompare(b.full_name)
+  );
 }

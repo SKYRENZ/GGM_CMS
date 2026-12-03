@@ -36,8 +36,12 @@ import { DeletePersonDialog } from "@/components/cross-zones/delete-person-dialo
 import {
   ListFooterControls,
   ListScrollViewport,
-  useListSlice,
 } from "@/components/ui/list-container";
+import {
+  useListPreferences,
+  type ListDisplayMode,
+  type PageSizeOption,
+} from "@/hooks/use-list-preferences";
 import {
   ACTION_STEPS,
   LEVELS,
@@ -62,6 +66,7 @@ interface CrossZonesWorkspaceProps {
   assignedLevel: Level | null;
   initialZone: CrossZone;
   initialPeople: Person[];
+  initialTotalCount: number;
   initialCounts: Record<CrossZone, number>;
 }
 
@@ -71,6 +76,7 @@ export function CrossZonesWorkspace({
   assignedLevel,
   initialZone,
   initialPeople,
+  initialTotalCount,
   initialCounts,
 }: CrossZonesWorkspaceProps) {
   const router = useRouter();
@@ -101,10 +107,14 @@ export function CrossZonesWorkspace({
   // Mobile More Actions menu
   const [isMoreMenuOpen, setIsMoreMenuOpen] = React.useState(false);
 
+  const { preferences, updatePreferences } = useListPreferences();
+  const [currentPage, setCurrentPage] = React.useState(1);
   const [people, setPeople] = React.useState<Person[]>(initialPeople);
+  const [totalCount, setTotalCount] = React.useState<number>(initialTotalCount);
   const [counts, setCounts] =
     React.useState<Record<CrossZone, number>>(initialCounts);
   const [isLoading, setIsLoading] = React.useState(false);
+  const [isLoadingMore, setIsLoadingMore] = React.useState(false);
   const hasSkippedInitialFetch = React.useRef(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
@@ -119,9 +129,15 @@ export function CrossZonesWorkspace({
   React.useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput);
+      setCurrentPage(1);
     }, 250);
     return () => clearTimeout(timer);
   }, [searchInput]);
+
+  const effectiveLimit =
+    preferences.mode === "infinite" ? 10 : preferences.pageSize;
+  const effectiveOffset =
+    preferences.mode === "infinite" ? 0 : (currentPage - 1) * preferences.pageSize;
 
   const loadPeople = React.useCallback(async () => {
     setIsLoading(true);
@@ -133,6 +149,8 @@ export function CrossZonesWorkspace({
       level: levelFilter,
       status: statusFilter,
       action_step: actionStepFilter,
+      limit: effectiveLimit,
+      offset: effectiveOffset,
     });
 
     if (!result.success || !result.data) {
@@ -144,9 +162,18 @@ export function CrossZonesWorkspace({
     }
 
     setPeople(result.data.people);
+    setTotalCount(result.data.totalCount);
     setCounts(result.data.counts);
     setIsLoading(false);
-  }, [selectedZone, debouncedSearch, levelFilter, statusFilter, actionStepFilter]);
+  }, [
+    selectedZone,
+    debouncedSearch,
+    levelFilter,
+    statusFilter,
+    actionStepFilter,
+    effectiveLimit,
+    effectiveOffset,
+  ]);
 
   React.useEffect(() => {
     if (!hasSkippedInitialFetch.current) {
@@ -157,12 +184,15 @@ export function CrossZonesWorkspace({
     let cancelled = false;
 
     async function run() {
+      setIsLoading(true);
       const result = await fetchPeopleAction({
         cross_zone: selectedZone,
         search: debouncedSearch,
         level: levelFilter,
         status: statusFilter,
         action_step: actionStepFilter,
+        limit: effectiveLimit,
+        offset: effectiveOffset,
       });
 
       if (cancelled) return;
@@ -177,6 +207,7 @@ export function CrossZonesWorkspace({
 
       setErrorMessage(null);
       setPeople(result.data.people);
+      setTotalCount(result.data.totalCount);
       setCounts(result.data.counts);
       setIsLoading(false);
     }
@@ -186,10 +217,63 @@ export function CrossZonesWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [selectedZone, debouncedSearch, levelFilter, statusFilter, actionStepFilter]);
+  }, [
+    selectedZone,
+    debouncedSearch,
+    levelFilter,
+    statusFilter,
+    actionStepFilter,
+    effectiveLimit,
+    effectiveOffset,
+  ]);
+
+  const hasMoreInfinite =
+    preferences.mode === "infinite" && people.length < totalCount;
+
+  const handleLoadMore = React.useCallback(async () => {
+    if (isLoadingMore || isLoading || !hasMoreInfinite) return;
+    setIsLoadingMore(true);
+
+    const result = await fetchPeopleAction({
+      cross_zone: selectedZone,
+      search: debouncedSearch,
+      level: levelFilter,
+      status: statusFilter,
+      action_step: actionStepFilter,
+      limit: 10,
+      offset: people.length,
+    });
+
+    if (!result.success || !result.data) {
+      toast.error(result.error ?? "Failed to load more records.");
+      setIsLoadingMore(false);
+      return;
+    }
+
+    const nextBatch = result.data.people;
+    setPeople((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const uniqueNew = nextBatch.filter((p) => !existingIds.has(p.id));
+      return [...prev, ...uniqueNew];
+    });
+    setTotalCount(result.data.totalCount);
+    setCounts(result.data.counts);
+    setIsLoadingMore(false);
+  }, [
+    isLoadingMore,
+    isLoading,
+    hasMoreInfinite,
+    selectedZone,
+    debouncedSearch,
+    levelFilter,
+    statusFilter,
+    actionStepFilter,
+    people.length,
+  ]);
 
   function handleSelectZone(zone: CrossZone) {
     setSelectedZone(zone);
+    setCurrentPage(1);
     const params = new URLSearchParams(searchParams.toString());
     params.set("zone", zone);
     router.replace(`/cross-zones?${params.toString()}`, { scroll: false });
@@ -201,6 +285,18 @@ export function CrossZonesWorkspace({
     setLevelFilter("all");
     setStatusFilter("all");
     setActionStepFilter("all");
+    setCurrentPage(1);
+  }
+
+  function handleModeChange(nextMode: ListDisplayMode) {
+    if (nextMode === preferences.mode) return;
+    updatePreferences({ mode: nextMode });
+    setCurrentPage(1);
+  }
+
+  function handlePageSizeChange(nextSize: PageSizeOption) {
+    updatePreferences({ pageSize: nextSize });
+    setCurrentPage(1);
   }
 
   function openMobileFilterSheet() {
@@ -260,10 +356,8 @@ export function CrossZonesWorkspace({
   const hasActiveFilters =
     searchInput.trim().length > 0 || activeSheetFilterCount > 0;
 
-  const listSlice = useListSlice(
-    people,
-    `${selectedZone}-${debouncedSearch}-${levelFilter}-${statusFilter}-${actionStepFilter}`
-  );
+  const totalPages = Math.max(1, Math.ceil(totalCount / preferences.pageSize));
+  const safePage = Math.min(currentPage, totalPages);
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 pb-20 sm:space-y-6 sm:pb-0">
@@ -279,7 +373,7 @@ export function CrossZonesWorkspace({
               {selectedZone}
             </span>
             <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
-              {people.length}
+              {totalCount}
             </span>
           </div>
         </div>
@@ -355,7 +449,7 @@ export function CrossZonesWorkspace({
                   {selectedZone}
                 </h2>
                 <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary tabular-nums">
-                  {people.length} {people.length === 1 ? "person" : "people"}
+                  {totalCount} {totalCount === 1 ? "person" : "people"}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-muted-foreground">
@@ -506,6 +600,61 @@ export function CrossZonesWorkspace({
                   Reset
                 </Button>
               )}
+
+              {/* View Mode Switcher: Pagination vs Infinite Scroll */}
+              <div className="ml-auto inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handleModeChange("pagination")}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    preferences.mode === "pagination"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Pagination
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeChange("infinite")}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    preferences.mode === "infinite"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Infinite Scroll
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile View Mode Switcher */}
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <span className="text-xs text-muted-foreground">View mode</span>
+            <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => handleModeChange("pagination")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  preferences.mode === "pagination"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Pagination
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeChange("infinite")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  preferences.mode === "infinite"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Infinite Scroll
+              </button>
             </div>
           </div>
 
@@ -522,12 +671,12 @@ export function CrossZonesWorkspace({
 
           {/* People Responsive List / Table */}
           <ListScrollViewport
-            mode={listSlice.mode}
-            hasMore={listSlice.hasMore}
-            onLoadMore={listSlice.loadMore}
+            mode={preferences.mode}
+            hasMore={hasMoreInfinite}
+            onLoadMore={handleLoadMore}
           >
             <PeopleTable
-              people={listSlice.visibleItems}
+              people={people}
               isLoading={isLoading}
               canEditPerson={canEditPerson}
               onView={(person) => setViewingPerson(person)}
@@ -538,16 +687,18 @@ export function CrossZonesWorkspace({
 
           {!isLoading && (
             <ListFooterControls
-              mode={listSlice.mode}
-              pageSize={listSlice.pageSize}
-              currentPage={listSlice.currentPage}
-              totalPages={listSlice.totalPages}
-              totalItems={listSlice.totalItems}
-              visibleCount={listSlice.visibleItems.length}
-              hasMore={listSlice.hasMore}
-              onPageChange={listSlice.setPage}
-              onPageSizeChange={listSlice.setPageSize}
-              onLoadMore={listSlice.loadMore}
+              mode={preferences.mode}
+              pageSize={preferences.pageSize}
+              currentPage={safePage}
+              totalPages={totalPages}
+              totalItems={totalCount}
+              visibleCount={people.length}
+              hasMore={hasMoreInfinite}
+              onPageChange={(next) =>
+                setCurrentPage(Math.max(1, Math.min(next, totalPages)))
+              }
+              onPageSizeChange={handlePageSizeChange}
+              onLoadMore={handleLoadMore}
             />
           )}
         </section>

@@ -34,6 +34,19 @@ export const PeopleTable = React.memo(function PeopleTable({
   onEdit,
   onDelete,
 }: PeopleTableProps) {
+  const levelGroups = React.useMemo(() => {
+    const groups: Array<{ level: Person["level"]; items: Person[] }> = [];
+    for (const person of people) {
+      const last = groups[groups.length - 1];
+      if (last && last.level === person.level) {
+        last.items.push(person);
+      } else {
+        groups.push({ level: person.level, items: [person] });
+      }
+    }
+    return groups;
+  }, [people]);
+
   if (isLoading) {
     return (
       <>
@@ -89,49 +102,63 @@ export const PeopleTable = React.memo(function PeopleTable({
 
   return (
     <>
-      {/* Mobile Compact Cards */}
-      <div className="grid gap-2.5 md:hidden">
-        {people.map((person) => (
-          <div
-            key={person.id}
-            className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs"
-          >
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h4 className="truncate text-sm font-semibold leading-snug">
-                  {person.full_name}
-                </h4>
-                <StatusBadge status={person.status} />
-              </div>
-
-              <p className="truncate text-xs text-muted-foreground">
-                {person.level}
-                {person.current_action_step
-                  ? ` • ${person.current_action_step}`
-                  : ""}
-              </p>
-
-              {person.mobile_number && (
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Phone className="h-3 w-3 shrink-0" />
-                  <span>{person.mobile_number}</span>
-                </p>
-              )}
+      {/* Mobile Compact Cards (Grouped by Level) */}
+      <div className="space-y-4 md:hidden">
+        {levelGroups.map((group) => (
+          <div key={group.level} className="space-y-2">
+            <div className="flex items-center justify-between border-b border-border pb-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                {group.level}
+              </span>
+              <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                {group.items.length}
+              </span>
             </div>
+            <div className="grid gap-2.5">
+              {group.items.map((person) => (
+                <div
+                  key={person.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 shadow-xs"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="truncate text-sm font-semibold leading-snug">
+                        {person.full_name}
+                      </h4>
+                      <StatusBadge status={person.status} />
+                    </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={() => onView(person)}
-            >
-              View
-            </Button>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {person.level}
+                      {person.current_action_step
+                        ? ` • ${person.current_action_step}`
+                        : ""}
+                    </p>
+
+                    {person.mobile_number && (
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Phone className="h-3 w-3 shrink-0" />
+                        <span>{person.mobile_number}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => onView(person)}
+                  >
+                    View
+                  </Button>
+                </div>
+              ))}
+            </div>
           </div>
         ))}
       </div>
 
-      {/* Desktop / Tablet Responsive Table */}
+      {/* Desktop / Tablet Responsive Table (Grouped by Level) */}
       <div className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-xs md:block">
         <Table>
           <TableHeader>
@@ -148,63 +175,80 @@ export const PeopleTable = React.memo(function PeopleTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {people.map((person) => (
-              <TableRow key={person.id}>
-                <TableCell className="font-medium">{person.full_name}</TableCell>
-                <TableCell className="tabular-nums">{person.age}</TableCell>
-                <TableCell>{person.gender}</TableCell>
-                <TableCell className="text-muted-foreground">
-                  {person.mobile_number || "—"}
-                </TableCell>
-                <TableCell className="max-w-[160px] truncate text-muted-foreground">
-                  {person.social_media || "—"}
-                </TableCell>
-                <TableCell>
-                  <LevelBadge level={person.level} />
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={person.status} />
-                </TableCell>
-                <TableCell>
-                  <ActionStepBadge step={person.current_action_step} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="inline-flex items-center justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => onView(person)}
-                      title="View details"
-                      aria-label={`View ${person.full_name}`}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </Button>
-                    {canEditPerson(person) && (
-                      <>
+            {levelGroups.map((group) => (
+              <React.Fragment key={group.level}>
+                <TableRow className="bg-muted/30 hover:bg-muted/30">
+                  <TableCell
+                    colSpan={9}
+                    className="py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                  >
+                    {group.level}{" "}
+                    <span className="ml-1.5 rounded-full bg-background px-2 py-0.5 text-[11px] font-medium text-foreground tabular-nums">
+                      {group.items.length}
+                    </span>
+                  </TableCell>
+                </TableRow>
+                {group.items.map((person) => (
+                  <TableRow key={person.id}>
+                    <TableCell className="font-medium">
+                      {person.full_name}
+                    </TableCell>
+                    <TableCell className="tabular-nums">{person.age}</TableCell>
+                    <TableCell>{person.gender}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {person.mobile_number || "—"}
+                    </TableCell>
+                    <TableCell className="max-w-[160px] truncate text-muted-foreground">
+                      {person.social_media || "—"}
+                    </TableCell>
+                    <TableCell>
+                      <LevelBadge level={person.level} />
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge status={person.status} />
+                    </TableCell>
+                    <TableCell>
+                      <ActionStepBadge step={person.current_action_step} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
                         <Button
                           variant="ghost"
                           size="icon"
-                          onClick={() => onEdit(person)}
-                          title="Edit person"
-                          aria-label={`Edit ${person.full_name}`}
+                          onClick={() => onView(person)}
+                          title="View details"
+                          aria-label={`View ${person.full_name}`}
                         >
-                          <Pencil className="h-4 w-4" />
+                          <Eye className="h-4 w-4" />
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => onDelete(person)}
-                          title="Delete person"
-                          aria-label={`Delete ${person.full_name}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </TableCell>
-              </TableRow>
+                        {canEditPerson(person) && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => onEdit(person)}
+                              title="Edit person"
+                              aria-label={`Edit ${person.full_name}`}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => onDelete(person)}
+                              title="Delete person"
+                              aria-label={`Delete ${person.full_name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </React.Fragment>
             ))}
           </TableBody>
         </Table>

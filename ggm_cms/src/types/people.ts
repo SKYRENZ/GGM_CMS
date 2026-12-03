@@ -17,14 +17,31 @@ export const GENDERS = ["Male", "Female"] as const;
 export type Gender = (typeof GENDERS)[number];
 
 export const LEVELS = [
-  "Kids",
-  "Bridging",
-  "Youth",
-  "Young Adult",
   "Adult",
+  "Young Adult",
   "Singles",
+  "Youth",
+  "Bridging",
+  "Kids",
 ] as const;
 export type Level = (typeof LEVELS)[number];
+
+export const LEVEL_SORT_ORDER: Record<Level, number> = {
+  Adult: 1,
+  "Young Adult": 2,
+  Singles: 3,
+  Youth: 4,
+  Bridging: 5,
+  Kids: 6,
+};
+
+export function getLevelSortOrder(level: string): number {
+  return LEVEL_SORT_ORDER[level as Level] ?? 99;
+}
+
+export function compareLevels(a: string, b: string): number {
+  return getLevelSortOrder(a) - getLevelSortOrder(b);
+}
 
 export const STATUSES = ["Community", "Person of Peace", "Member"] as const;
 export type PersonStatus = (typeof STATUSES)[number];
@@ -83,6 +100,15 @@ export interface PeopleFilterParams {
   level?: Level | "all";
   status?: PersonStatus | "all";
   action_step?: ActionStep | "all";
+  limit?: number;
+  offset?: number;
+}
+
+export interface PaginatedPeopleResult {
+  people: Person[];
+  totalCount: number;
+  limit: number;
+  offset: number;
 }
 
 export interface PersonActionStep {
