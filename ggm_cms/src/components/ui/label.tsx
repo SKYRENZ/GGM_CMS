@@ -19,4 +19,12 @@ const Label = React.forwardRef<
 ));
 Label.displayName = LabelPrimitive.Root.displayName;
 
-export { Label };
+function RequiredTag() {
+  return (
+    <span className="ml-1.5 inline-flex items-center rounded-md border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
+      Required
+    </span>
+  );
+}
+
+export { Label, RequiredTag };

@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredTag } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -252,7 +252,7 @@ export function PersonFormModal({
 
                 <div className="space-y-1.5">
                   <Label htmlFor="full_name">
-                    Full Name <span className="text-destructive">*</span>
+                    Full Name <RequiredTag />
                   </Label>
                   <Input
                     id="full_name"
@@ -271,7 +271,7 @@ export function PersonFormModal({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="age">
-                      Age <span className="text-destructive">*</span>
+                      Age <RequiredTag />
                     </Label>
                     <Input
                       id="age"
@@ -296,7 +296,7 @@ export function PersonFormModal({
 
                   <div className="space-y-1.5">
                     <Label htmlFor="gender">
-                      Gender <span className="text-destructive">*</span>
+                      Gender <RequiredTag />
                     </Label>
                     <Select
                       value={values.gender}
@@ -400,7 +400,7 @@ export function PersonFormModal({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="cross_zone">
-                      Cross Zone <span className="text-destructive">*</span>
+                      Cross Zone <RequiredTag />
                     </Label>
                     <Select
                       value={values.cross_zone}
@@ -428,7 +428,7 @@ export function PersonFormModal({
 
                   <div className="space-y-1.5">
                     <Label htmlFor="level">
-                      Level <span className="text-destructive">*</span>
+                      Level <RequiredTag />
                     </Label>
                     <Select
                       value={values.level}
@@ -455,7 +455,7 @@ export function PersonFormModal({
 
                   <div className="space-y-1.5">
                     <Label htmlFor="status">
-                      Status <span className="text-destructive">*</span>
+                      Status <RequiredTag />
                     </Label>
                     <Select
                       value={values.status}

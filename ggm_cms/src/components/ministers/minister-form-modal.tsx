@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Label, RequiredTag } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -219,7 +219,7 @@ export function MinisterFormModal({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="m-full-name">
-                  Full Name <span className="text-destructive">*</span>
+                  Full Name <RequiredTag />
                 </Label>
                 <Input
                   id="m-full-name"
@@ -234,7 +234,7 @@ export function MinisterFormModal({
 
               <div className="space-y-1.5">
                 <Label htmlFor="m-username">
-                  Username <span className="text-destructive">*</span>
+                  Username <RequiredTag />
                 </Label>
                 <Input
                   id="m-username"
@@ -272,7 +272,7 @@ export function MinisterFormModal({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="m-mobile">
-                  Mobile Number <span className="text-destructive">*</span>
+                  Mobile Number <RequiredTag />
                 </Label>
                 <Input
                   id="m-mobile"
@@ -290,7 +290,7 @@ export function MinisterFormModal({
 
               <div className="space-y-1.5">
                 <Label htmlFor="m-social">
-                  Social Media <span className="text-destructive">*</span>
+                  Social Media <RequiredTag />
                 </Label>
                 <Input
                   id="m-social"
@@ -316,7 +316,7 @@ export function MinisterFormModal({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
                 <Label htmlFor="m-role">
-                  Role <span className="text-destructive">*</span>
+                  Role <RequiredTag />
                 </Label>
                 <Select
                   value={values.role}
@@ -337,7 +337,7 @@ export function MinisterFormModal({
 
               <div className="space-y-1.5">
                 <Label htmlFor="m-zone">
-                  Assigned Cross Zone <span className="text-destructive">*</span>
+                  Assigned Cross Zone <RequiredTag />
                 </Label>
                 <Select
                   value={values.assigned_cross_zone}
