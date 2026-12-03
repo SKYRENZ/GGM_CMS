@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canEditPeopleRecord, canModifyRecords } from "@/lib/auth/permissions";
+import { recordAuditLog } from "@/lib/supabase/audit";
+import {
+  invalidatePeopleCaches,
+  queueMaterializedViewRefresh,
+} from "@/lib/cache/tags";
 import {
   createPerson,
   createPersonActionStep,
@@ -89,6 +94,23 @@ export async function createPersonAction(
 
     const supabase = await createServerSupabaseClient();
     const person = await createPerson(supabase, parsed.data);
+    await recordAuditLog(supabase, {
+      action: "Person Created",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: person.full_name,
+      details: {
+        person_id: person.id,
+        cross_zone: person.cross_zone,
+        level: person.level,
+        status: person.status,
+      },
+    });
+    queueMaterializedViewRefresh(supabase, "people");
+    invalidatePeopleCaches({
+      crossZone: person.cross_zone,
+      level: person.level,
+    });
     revalidatePath("/cross-zones");
     return { success: true, data: person };
   } catch (err) {
@@ -143,6 +165,23 @@ export async function updatePersonAction(
     }
 
     const person = await updatePerson(supabase, id, parsed.data);
+    await recordAuditLog(supabase, {
+      action: "Person Updated",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: person.full_name,
+      details: {
+        person_id: person.id,
+        cross_zone: person.cross_zone,
+        level: person.level,
+        status: person.status,
+      },
+    });
+    queueMaterializedViewRefresh(supabase, "people");
+    invalidatePeopleCaches({
+      crossZone: person.cross_zone,
+      level: person.level,
+    });
     revalidatePath("/cross-zones");
     return { success: true, data: person };
   } catch (err) {
@@ -181,6 +220,23 @@ export async function deletePersonAction(id: string): Promise<ActionResult> {
     }
 
     await softDeletePerson(supabase, id);
+    await recordAuditLog(supabase, {
+      action: "Person Deleted",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: existing.full_name,
+      details: {
+        person_id: existing.id,
+        cross_zone: existing.cross_zone,
+        level: existing.level,
+        status: existing.status,
+      },
+    });
+    queueMaterializedViewRefresh(supabase, "people");
+    invalidatePeopleCaches({
+      crossZone: existing.cross_zone,
+      level: existing.level,
+    });
     revalidatePath("/cross-zones");
     return { success: true };
   } catch (err) {
@@ -234,12 +290,15 @@ export async function createPersonActionStepAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const result = await createPersonActionStep(
-      supabase,
-      personId,
-      parsed.data,
-      profile.id
-    );
+    const [result, person] = await Promise.all([
+      createPersonActionStep(supabase, personId, parsed.data, profile.id),
+      getPersonById(supabase, personId),
+    ]);
+    queueMaterializedViewRefresh(supabase, "action_steps");
+    invalidatePeopleCaches({
+      crossZone: person?.cross_zone ?? null,
+      level: person?.level ?? null,
+    });
     revalidatePath("/cross-zones");
     return { success: true, data: result };
   } catch (err) {
@@ -278,12 +337,15 @@ export async function updatePersonActionStepAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const result = await updatePersonActionStep(
-      supabase,
-      stepId,
-      personId,
-      parsed.data
-    );
+    const [result, person] = await Promise.all([
+      updatePersonActionStep(supabase, stepId, personId, parsed.data),
+      getPersonById(supabase, personId),
+    ]);
+    queueMaterializedViewRefresh(supabase, "action_steps");
+    invalidatePeopleCaches({
+      crossZone: person?.cross_zone ?? null,
+      level: person?.level ?? null,
+    });
     revalidatePath("/cross-zones");
     return { success: true, data: result };
   } catch (err) {

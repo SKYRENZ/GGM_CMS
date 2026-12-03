@@ -1,5 +1,9 @@
+import { cache } from "react";
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canViewReports, getReportScope } from "@/lib/auth/permissions";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { CACHE_TAGS } from "@/lib/cache/tags";
 import type { UserProfile } from "@/types/auth";
 import {
   ACTION_STEPS,
@@ -16,7 +20,9 @@ import type {
   MonthlyGrowthPoint,
   ReportFilters,
   ReportPersonRow,
+  ReportsChartsStageData,
   ReportsDashboardData,
+  ReportsSummaryStageData,
 } from "@/types/reports";
 
 function matchesPeriod(
@@ -48,28 +54,90 @@ function formatMonthLabel(sortKey: string): string {
   return date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
 }
 
-export async function getReportsDashboardData(
+interface RpcReportPayload {
+  summary: ReportsDashboardData["summary"];
+  by_cross_zone: CrossZoneChartPoint[];
+  by_level: LevelChartPoint[];
+  monthly_growth: MonthlyGrowthPoint[];
+}
+
+async function querySummaryAndCharts(
   supabase: SupabaseClient,
-  profile: UserProfile,
-  rawFilters: ReportFilters
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters,
+  scopeLabel: string,
+  lockedCrossZone: CrossZone | null,
+  lockedLevel: Level | null
 ): Promise<ReportsDashboardData> {
-  if (!canViewReports(profile.role)) {
-    throw new Error("You do not have permission to view Reports.");
+  const { month, year, status, action_step } = filters;
+
+  // 1. Try fast database-side aggregation RPC first
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
+    "get_reports_summary_and_charts",
+    {
+      p_month: month === "all" ? null : month,
+      p_year: year === "all" ? null : year,
+      p_cross_zone: effectiveZone === "all" ? null : effectiveZone,
+      p_level: effectiveLevel === "all" ? null : effectiveLevel,
+      p_status: status === "all" ? null : status,
+      p_action_step: action_step === "all" ? null : action_step,
+    }
+  );
+
+  if (
+    !rpcError &&
+    rpcData &&
+    typeof rpcData === "object" &&
+    "summary" in rpcData &&
+    rpcData.summary
+  ) {
+    const payload = rpcData as RpcReportPayload;
+    const s = payload.summary;
+    const zoneMap = new Map(
+      (payload.by_cross_zone ?? []).map((z) => [z.cross_zone, z.count])
+    );
+    const levelMap = new Map(
+      (payload.by_level ?? []).map((l) => [l.level, l.count])
+    );
+
+    const byCrossZone: CrossZoneChartPoint[] = CROSS_ZONES.map((z) => ({
+      cross_zone: z,
+      count: zoneMap.get(z) ?? 0,
+    })).filter((item) => effectiveZone === "all" || item.cross_zone === effectiveZone);
+
+    const byLevel: LevelChartPoint[] = LEVELS.map((l) => ({
+      level: l,
+      count: levelMap.get(l) ?? 0,
+    })).filter((item) => effectiveLevel === "all" || item.level === effectiveLevel);
+
+    return {
+      summary: {
+        total_people: s.total_people ?? 0,
+        communities: s.communities ?? 0,
+        persons_of_peace: s.persons_of_peace ?? 0,
+        members: s.members ?? 0,
+        regular_attendees: s.regular_attendees ?? 0,
+        salvation_shared: s.salvation_shared ?? 0,
+        accepted_christ: s.accepted_christ ?? 0,
+        action_steps: (s.action_steps ?? {}) as Record<ActionStep, number>,
+      },
+      charts: {
+        byCrossZone,
+        byLevel,
+        monthlyGrowth: payload.monthly_growth ?? [],
+      },
+      appliedScope: { lockedCrossZone, lockedLevel, scopeLabel },
+    };
   }
 
-  const scope = getReportScope(profile);
-  const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
-  const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
-  const { month, year, status, action_step } = rawFilters;
-
-  // 1. Fetch active people scoped by Cross Zone & Level
+  // 2. Fallback: minimal-column parallel queries if RPC migration is not yet applied
   let peopleQuery = supabase
     .from("people")
     .select(
-      "id, full_name, cross_zone, level, status, current_action_step, regular_attendee_date, salvation_shared_date, accepted_christ_date, created_at"
+      "id, cross_zone, level, status, current_action_step, regular_attendee_date, salvation_shared_date, accepted_christ_date, created_at"
     )
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false });
+    .is("deleted_at", null);
 
   if (effectiveZone !== "all") {
     peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
@@ -77,25 +145,37 @@ export async function getReportsDashboardData(
   if (effectiveLevel !== "all") {
     peopleQuery = peopleQuery.eq("level", effectiveLevel);
   }
+  if (status !== "all") {
+    peopleQuery = peopleQuery.eq("status", status);
+  }
+  if (action_step !== "all") {
+    peopleQuery = peopleQuery.eq("current_action_step", action_step);
+  }
 
-  // 2. Fetch approved active members/ministers scoped by Cross Zone & Level
-  let membersQuery = supabase
-    .from("profiles")
-    .select(
-      "id, full_name, username, assigned_cross_zone, assigned_level, date_joined_ministry, created_at"
-    )
-    .eq("approval_status", "approved")
-    .eq("status", "Active")
-    .order("created_at", { ascending: false });
+  const includeMembers =
+    (status === "all" || status === "Member") && action_step === "all";
 
-  if (effectiveZone !== "all") {
+  let membersQuery = includeMembers
+    ? supabase
+        .from("profiles")
+        .select(
+          "id, assigned_cross_zone, assigned_level, date_joined_ministry, created_at"
+        )
+        .eq("approval_status", "approved")
+        .eq("status", "Active")
+    : null;
+
+  if (membersQuery && effectiveZone !== "all") {
     membersQuery = membersQuery.eq("assigned_cross_zone", effectiveZone);
   }
-  if (effectiveLevel !== "all") {
+  if (membersQuery && effectiveLevel !== "all") {
     membersQuery = membersQuery.eq("assigned_level", effectiveLevel);
   }
 
-  const [peopleRes, membersRes] = await Promise.all([peopleQuery, membersQuery]);
+  const [peopleRes, membersRes] = await Promise.all([
+    peopleQuery,
+    membersQuery ?? Promise.resolve({ data: [], error: null }),
+  ]);
 
   if (peopleRes.error) {
     throw new Error(`Failed to load people data: ${peopleRes.error.message}`);
@@ -108,196 +188,84 @@ export async function getReportsDashboardData(
 
   const rawPeople = peopleRes.data ?? [];
   const rawMembers = membersRes.data ?? [];
-
-  // 3. Fetch action steps for these people so period filtering on action steps is accurate
-  const personIds = rawPeople.map((p) => p.id as string);
-  const actionStepsByPerson = new Map<
-    string,
-    Array<{ action_step: ActionStep; action_date: string }>
-  >();
-
-  if (personIds.length > 0) {
-    const { data: stepRows, error: stepError } = await supabase
-      .from("person_action_steps")
-      .select("person_id, action_step, action_date")
-      .in("person_id", personIds)
-      .order("action_date", { ascending: false });
-
-    if (stepError) {
-      throw new Error(
-        `Failed to load action step records: ${stepError.message}`
-      );
-    }
-
-    for (const row of stepRows ?? []) {
-      const pid = row.person_id as string;
-      const list = actionStepsByPerson.get(pid) ?? [];
-      list.push({
-        action_step: row.action_step as ActionStep,
-        action_date: row.action_date as string,
-      });
-      actionStepsByPerson.set(pid, list);
-    }
-  }
-
-  // Map raw records to unified ReportPersonRow
-  const allPersonRows: ReportPersonRow[] = rawPeople.map((p) => ({
-    id: p.id as string,
-    full_name: p.full_name as string,
-    cross_zone: p.cross_zone as CrossZone,
-    level: p.level as Level,
-    status: p.status as PersonStatus,
-    current_action_step: (p.current_action_step as ActionStep | null) ?? null,
-    regular_attendee_date: (p.regular_attendee_date as string | null) ?? null,
-    salvation_shared_date: (p.salvation_shared_date as string | null) ?? null,
-    accepted_christ_date: (p.accepted_christ_date as string | null) ?? null,
-    action_date:
-      actionStepsByPerson.get(p.id as string)?.[0]?.action_date ?? null,
-    created_at: p.created_at as string,
-  }));
-
-  const allMemberRows: ReportPersonRow[] = rawMembers.map((m) => ({
-    id: `member-${m.id as string}`,
-    full_name: ((m.full_name as string | null) || (m.username as string)) ?? "",
-    cross_zone: m.assigned_cross_zone as CrossZone,
-    level: (m.assigned_level as Level | null) ?? "Unassigned",
-    status: "Member",
-    current_action_step: null,
-    regular_attendee_date: null,
-    salvation_shared_date: null,
-    accepted_christ_date: null,
-    action_date: null,
-    created_at:
-      (m.date_joined_ministry as string | null) ?? (m.created_at as string),
-  }));
-
-  // Apply Status & Action Step filters (period-independent base for Monthly Growth chart)
-  const matchesStatusAndStep = (row: ReportPersonRow): boolean => {
-    if (status !== "all" && row.status !== status) return false;
-    if (action_step !== "all" && row.current_action_step !== action_step) {
-      return false;
-    }
-    return true;
-  };
-
-  const baseCombined = [...allPersonRows, ...allMemberRows].filter(
-    matchesStatusAndStep
-  );
-
-  // Apply Month/Year filter for primary population
   const isAllTime = year === "all" && month === "all";
 
-  const filteredCombined = baseCombined.filter((row) =>
-    isAllTime ? true : matchesPeriod(row.created_at, year, month)
+  const baseCombined = [
+    ...rawPeople.map((p) => ({
+      cross_zone: p.cross_zone as CrossZone,
+      level: p.level as string,
+      status: p.status as PersonStatus | "Member",
+      created_at: p.created_at as string,
+    })),
+    ...rawMembers.map((m) => ({
+      cross_zone: m.assigned_cross_zone as CrossZone,
+      level: (m.assigned_level as string | null) ?? "Unassigned",
+      status: "Member" as const,
+      created_at:
+        (m.date_joined_ministry as string | null) ?? (m.created_at as string),
+    })),
+  ];
+
+  const filteredCombined = baseCombined.filter((r) =>
+    isAllTime ? true : matchesPeriod(r.created_at, year, month)
   );
 
-  const communitiesRows = filteredCombined.filter(
-    (r) => r.status === "Community"
-  );
-  const popRows = filteredCombined.filter(
-    (r) => r.status === "Person of Peace"
-  );
-  const memberRows = filteredCombined.filter((r) => r.status === "Member");
-
-  // Ministry Journey Reports (filtered by Month, Year, Cross Zone, Level, Status, Action Step)
-  const basePeopleMatchingFilters = allPersonRows.filter(matchesStatusAndStep);
-
-  const regularAttendeeRows = basePeopleMatchingFilters.filter((r) =>
-    matchesPeriod(r.regular_attendee_date, year, month)
-  );
-  const salvationSharedRows = basePeopleMatchingFilters.filter((r) =>
-    matchesPeriod(r.salvation_shared_date, year, month)
-  );
-  const acceptedChristRows = basePeopleMatchingFilters.filter((r) =>
-    matchesPeriod(r.accepted_christ_date, year, month)
-  );
-
-  // Action Step Reports
   const actionStepCounts = Object.fromEntries(
-    ACTION_STEPS.map((step) => [step, 0])
+    ACTION_STEPS.map((s) => [s, 0])
   ) as Record<ActionStep, number>;
-  const metricRecords: Record<string, ReportPersonRow[]> = {
-    total_people: filteredCombined,
-    communities: communitiesRows,
-    persons_of_peace: popRows,
-    members: memberRows,
-    regular_attendees: regularAttendeeRows,
-    salvation_shared: salvationSharedRows,
-    accepted_christ: acceptedChristRows,
-  };
 
-  for (const step of ACTION_STEPS) {
-    if (action_step !== "all" && action_step !== step) {
-      metricRecords[`action_step:${step}`] = [];
-      actionStepCounts[step] = 0;
-      continue;
-    }
-
-    const matchingRows: ReportPersonRow[] = [];
-    for (const person of basePeopleMatchingFilters) {
-      if (isAllTime) {
-        if (person.current_action_step === step) {
-          matchingRows.push(person);
-        }
-      } else {
-        const steps = actionStepsByPerson.get(person.id) ?? [];
-        const matchedStep = steps.find(
-          (s) =>
-            s.action_step === step &&
-            matchesPeriod(s.action_date, year, month)
-        );
-        if (matchedStep) {
-          matchingRows.push({
-            ...person,
-            action_date: matchedStep.action_date,
-          });
-        }
+  if (isAllTime) {
+    for (const p of rawPeople) {
+      const step = p.current_action_step as ActionStep | null;
+      if (step && step in actionStepCounts) {
+        actionStepCounts[step] += 1;
       }
     }
+  } else if (rawPeople.length > 0) {
+    const personIds = rawPeople.map((p) => p.id as string);
+    let stepQuery = supabase
+      .from("person_action_steps")
+      .select("person_id, action_step, action_date")
+      .in("person_id", personIds);
 
-    metricRecords[`action_step:${step}`] = matchingRows;
-    actionStepCounts[step] = matchingRows.length;
+    if (action_step !== "all") {
+      stepQuery = stepQuery.eq("action_step", action_step);
+    }
+
+    const { data: stepRows } = await stepQuery;
+    const seenPerStep = new Map<ActionStep, Set<string>>();
+    for (const row of stepRows ?? []) {
+      if (!matchesPeriod(row.action_date as string, year, month)) continue;
+      const step = row.action_step as ActionStep;
+      const set = seenPerStep.get(step) ?? new Set<string>();
+      set.add(row.person_id as string);
+      seenPerStep.set(step, set);
+    }
+    for (const [step, set] of seenPerStep.entries()) {
+      if (step in actionStepCounts) actionStepCounts[step] = set.size;
+    }
   }
 
-  // Charts
-  // 1. People by Cross Zone
   const zoneCounts = Object.fromEntries(
     CROSS_ZONES.map((z) => [z, 0])
   ) as Record<CrossZone, number>;
-  for (const row of filteredCombined) {
-    if (row.cross_zone in zoneCounts) {
-      zoneCounts[row.cross_zone] += 1;
-    }
-  }
-  const byCrossZone: CrossZoneChartPoint[] = CROSS_ZONES.map((z) => ({
-    cross_zone: z,
-    count: zoneCounts[z],
-  })).filter((item) => effectiveZone === "all" || item.cross_zone === effectiveZone);
-
-  // 2. People by Level
   const levelCounts: Record<string, number> = Object.fromEntries(
     LEVELS.map((l) => [l, 0])
   );
+
   for (const row of filteredCombined) {
+    if (row.cross_zone in zoneCounts) zoneCounts[row.cross_zone] += 1;
     if (row.level !== "Unassigned") {
       levelCounts[row.level] = (levelCounts[row.level] ?? 0) + 1;
     }
   }
-  const byLevel: LevelChartPoint[] = LEVELS.map((l) => ({
-    level: l,
-    count: levelCounts[l] ?? 0,
-  })).filter((item) => effectiveLevel === "all" || item.level === effectiveLevel);
 
-  // 3. Ministry Growth Trend (uses baseCombined so the trend line shows multi-month growth)
   const monthlyMap = new Map<
     string,
     { communities: number; persons_of_peace: number; members: number }
   >();
   for (const row of baseCombined) {
-    if (year !== "all") {
-      const y = Number(row.created_at.slice(0, 4));
-      if (y !== year) continue;
-    }
+    if (year !== "all" && Number(row.created_at.slice(0, 4)) !== year) continue;
     const key = getYearMonthKey(row.created_at);
     if (!key) continue;
     const bucket = monthlyMap.get(key) ?? {
@@ -307,37 +275,598 @@ export async function getReportsDashboardData(
     };
     if (row.status === "Community") bucket.communities += 1;
     else if (row.status === "Person of Peace") bucket.persons_of_peace += 1;
-    else if (row.status === "Member") bucket.members += 1;
+    else bucket.members += 1;
     monthlyMap.set(key, bucket);
   }
-
-  const monthlyGrowth: MonthlyGrowthPoint[] = Array.from(monthlyMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(-12)
-    .map(([sortKey, counts]) => ({
-      sortKey,
-      month: formatMonthLabel(sortKey),
-      ...counts,
-    }));
 
   return {
     summary: {
       total_people: filteredCombined.length,
-      communities: communitiesRows.length,
-      persons_of_peace: popRows.length,
-      members: memberRows.length,
-      regular_attendees: regularAttendeeRows.length,
-      salvation_shared: salvationSharedRows.length,
-      accepted_christ: acceptedChristRows.length,
+      communities: filteredCombined.filter((r) => r.status === "Community")
+        .length,
+      persons_of_peace: filteredCombined.filter(
+        (r) => r.status === "Person of Peace"
+      ).length,
+      members: filteredCombined.filter((r) => r.status === "Member").length,
+      regular_attendees: rawPeople.filter((p) =>
+        matchesPeriod(p.regular_attendee_date as string | null, year, month)
+      ).length,
+      salvation_shared: rawPeople.filter((p) =>
+        matchesPeriod(p.salvation_shared_date as string | null, year, month)
+      ).length,
+      accepted_christ: rawPeople.filter((p) =>
+        matchesPeriod(p.accepted_christ_date as string | null, year, month)
+      ).length,
       action_steps: actionStepCounts,
     },
     charts: {
-      byCrossZone,
-      byLevel,
-      monthlyGrowth,
+      byCrossZone: CROSS_ZONES.map((z) => ({
+        cross_zone: z,
+        count: zoneCounts[z],
+      })).filter(
+        (item) => effectiveZone === "all" || item.cross_zone === effectiveZone
+      ),
+      byLevel: LEVELS.map((l) => ({
+        level: l,
+        count: levelCounts[l] ?? 0,
+      })).filter(
+        (item) => effectiveLevel === "all" || item.level === effectiveLevel
+      ),
+      monthlyGrowth: Array.from(monthlyMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(-12)
+        .map(([sortKey, counts]) => ({
+          sortKey,
+          month: formatMonthLabel(sortKey),
+          ...counts,
+        })),
     },
-    records: filteredCombined,
-    metricRecords,
-    appliedScope: scope,
+    appliedScope: { lockedCrossZone, lockedLevel, scopeLabel },
   };
+}
+
+async function tryQuerySummaryFromViews(
+  supabase: SupabaseClient,
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters
+): Promise<ReportsSummaryStageData["summary"] | null> {
+  const { month, year, status, action_step } = filters;
+  const isUnfiltered =
+    effectiveZone === "all" &&
+    effectiveLevel === "all" &&
+    status === "all" &&
+    action_step === "all";
+
+  if (!isUnfiltered) return null;
+
+  // All-time church-wide summary: read directly from views + mv_action_step_totals
+  if (month === "all" && year === "all") {
+    const [peopleRes, milestoneRes, stepRes] = await Promise.all([
+      supabase.from("v_people_summary").select("*").maybeSingle(),
+      supabase.from("v_milestone_summary").select("*").maybeSingle(),
+      supabase.from("mv_action_step_totals").select("action_step, total_people"),
+    ]);
+
+    if (
+      peopleRes.error ||
+      milestoneRes.error ||
+      stepRes.error ||
+      !peopleRes.data ||
+      !milestoneRes.data
+    ) {
+      return null;
+    }
+
+    const actionSteps = Object.fromEntries(
+      ACTION_STEPS.map((s) => [s, 0])
+    ) as Record<ActionStep, number>;
+    for (const row of stepRes.data ?? []) {
+      const step = row.action_step as ActionStep;
+      if (step in actionSteps) {
+        actionSteps[step] = (row.total_people as number) ?? 0;
+      }
+    }
+
+    return {
+      total_people: (peopleRes.data.total_people as number) ?? 0,
+      communities: (peopleRes.data.communities as number) ?? 0,
+      persons_of_peace: (peopleRes.data.persons_of_peace as number) ?? 0,
+      members: (peopleRes.data.members as number) ?? 0,
+      regular_attendees: (milestoneRes.data.regular_attendees as number) ?? 0,
+      salvation_shared: (milestoneRes.data.salvation_shared as number) ?? 0,
+      accepted_christ: (milestoneRes.data.accepted_christ as number) ?? 0,
+      action_steps: actionSteps,
+    };
+  }
+
+  return null;
+}
+
+async function tryQueryChartsFromMVs(
+  supabase: SupabaseClient,
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters
+): Promise<ReportsChartsStageData | null> {
+  const { month, year, status, action_step } = filters;
+  const canUseMVs =
+    month === "all" &&
+    year === "all" &&
+    status === "all" &&
+    action_step === "all";
+
+  if (!canUseMVs) return null;
+
+  const [zoneRes, levelRes, growthRes] = await Promise.all([
+    effectiveZone === "all"
+      ? supabase
+          .from("mv_cross_zone_totals")
+          .select("cross_zone, total_people")
+      : supabase
+          .from("mv_cross_zone_totals")
+          .select("cross_zone, total_people")
+          .eq("cross_zone", effectiveZone),
+    effectiveLevel === "all"
+      ? supabase.from("mv_level_totals").select("level, total_people")
+      : supabase
+          .from("mv_level_totals")
+          .select("level, total_people")
+          .eq("level", effectiveLevel),
+    effectiveZone === "all" && effectiveLevel === "all"
+      ? supabase
+          .from("mv_monthly_growth")
+          .select(
+            "sort_key, month_label, communities, persons_of_peace, members"
+          )
+          .order("sort_key", { ascending: false })
+          .limit(12)
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+
+  if (zoneRes.error || levelRes.error || growthRes.error) {
+    return null;
+  }
+
+  // If scoped by zone or level, monthly growth still needs scoped RPC/query
+  if (effectiveZone !== "all" || effectiveLevel !== "all") {
+    return null;
+  }
+
+  const zoneMap = new Map(
+    (zoneRes.data ?? []).map((z) => [
+      z.cross_zone as CrossZone,
+      (z.total_people as number) ?? 0,
+    ])
+  );
+  const levelMap = new Map(
+    (levelRes.data ?? []).map((l) => [
+      l.level as string,
+      (l.total_people as number) ?? 0,
+    ])
+  );
+
+  return {
+    byCrossZone: CROSS_ZONES.map((z) => ({
+      cross_zone: z,
+      count: zoneMap.get(z) ?? 0,
+    })),
+    byLevel: LEVELS.map((l) => ({
+      level: l,
+      count: levelMap.get(l) ?? 0,
+    })),
+    monthlyGrowth: (growthRes.data ?? [])
+      .slice()
+      .sort((a, b) =>
+        String(a.sort_key).localeCompare(String(b.sort_key))
+      )
+      .map((g) => ({
+        sortKey: g.sort_key as string,
+        month: g.month_label as string,
+        communities: (g.communities as number) ?? 0,
+        persons_of_peace: (g.persons_of_peace as number) ?? 0,
+        members: (g.members as number) ?? 0,
+      })),
+  };
+}
+
+async function getCachedSummaryStage(
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters,
+  scopeLabel: string,
+  lockedCrossZone: CrossZone | null,
+  lockedLevel: Level | null
+): Promise<ReportsSummaryStageData | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll, CACHE_TAGS.reportsSummary);
+  if (effectiveZone !== "all") {
+    cacheTag(CACHE_TAGS.reportsZone(effectiveZone));
+  }
+  if (effectiveLevel !== "all") {
+    cacheTag(CACHE_TAGS.reportsLevel(effectiveLevel));
+  }
+  // Stage 1 Summary refreshes every 60 seconds
+  cacheLife({ stale: 30, revalidate: 60, expire: 300 });
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  const viewSummary = await tryQuerySummaryFromViews(
+    adminClient,
+    effectiveZone,
+    effectiveLevel,
+    filters
+  );
+  if (viewSummary) {
+    return {
+      summary: viewSummary,
+      appliedScope: { lockedCrossZone, lockedLevel, scopeLabel },
+    };
+  }
+
+  const full = await querySummaryAndCharts(
+    adminClient,
+    effectiveZone,
+    effectiveLevel,
+    filters,
+    scopeLabel,
+    lockedCrossZone,
+    lockedLevel
+  );
+  return { summary: full.summary, appliedScope: full.appliedScope };
+}
+
+async function getCachedChartsStage(
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters,
+  scopeLabel: string,
+  lockedCrossZone: CrossZone | null,
+  lockedLevel: Level | null
+): Promise<ReportsChartsStageData | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll, CACHE_TAGS.reportsCharts);
+  if (effectiveZone !== "all") {
+    cacheTag(CACHE_TAGS.reportsZone(effectiveZone));
+  }
+  if (effectiveLevel !== "all") {
+    cacheTag(CACHE_TAGS.reportsLevel(effectiveLevel));
+  }
+  // Stage 2 Charts refresh every 5 minutes
+  cacheLife({ stale: 60, revalidate: 300, expire: 900 });
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  const mvCharts = await tryQueryChartsFromMVs(
+    adminClient,
+    effectiveZone,
+    effectiveLevel,
+    filters
+  );
+  if (mvCharts) return mvCharts;
+
+  const full = await querySummaryAndCharts(
+    adminClient,
+    effectiveZone,
+    effectiveLevel,
+    filters,
+    scopeLabel,
+    lockedCrossZone,
+    lockedLevel
+  );
+  return full.charts;
+}
+
+export const getReportsSummaryStage = cache(
+  async (
+    supabase: SupabaseClient,
+    profile: UserProfile,
+    rawFilters: ReportFilters
+  ): Promise<ReportsSummaryStageData> => {
+    if (!canViewReports(profile.role)) {
+      throw new Error("You do not have permission to view Reports.");
+    }
+
+    const scope = getReportScope(profile);
+    const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
+    const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+    const normalizedFilters: ReportFilters = {
+      ...rawFilters,
+      cross_zone: effectiveZone,
+      level: effectiveLevel,
+    };
+
+    const cached = await getCachedSummaryStage(
+      effectiveZone,
+      effectiveLevel,
+      normalizedFilters,
+      scope.scopeLabel,
+      scope.lockedCrossZone,
+      scope.lockedLevel
+    );
+    if (cached !== null) return cached;
+
+    const viewSummary = await tryQuerySummaryFromViews(
+      supabase,
+      effectiveZone,
+      effectiveLevel,
+      normalizedFilters
+    );
+    if (viewSummary) {
+      return {
+        summary: viewSummary,
+        appliedScope: {
+          lockedCrossZone: scope.lockedCrossZone,
+          lockedLevel: scope.lockedLevel,
+          scopeLabel: scope.scopeLabel,
+        },
+      };
+    }
+
+    const full = await querySummaryAndCharts(
+      supabase,
+      effectiveZone,
+      effectiveLevel,
+      normalizedFilters,
+      scope.scopeLabel,
+      scope.lockedCrossZone,
+      scope.lockedLevel
+    );
+    return { summary: full.summary, appliedScope: full.appliedScope };
+  }
+);
+
+export const getReportsChartsStage = cache(
+  async (
+    supabase: SupabaseClient,
+    profile: UserProfile,
+    rawFilters: ReportFilters
+  ): Promise<ReportsChartsStageData> => {
+    if (!canViewReports(profile.role)) {
+      throw new Error("You do not have permission to view Reports.");
+    }
+
+    const scope = getReportScope(profile);
+    const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
+    const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+    const normalizedFilters: ReportFilters = {
+      ...rawFilters,
+      cross_zone: effectiveZone,
+      level: effectiveLevel,
+    };
+
+    const cached = await getCachedChartsStage(
+      effectiveZone,
+      effectiveLevel,
+      normalizedFilters,
+      scope.scopeLabel,
+      scope.lockedCrossZone,
+      scope.lockedLevel
+    );
+    if (cached !== null) return cached;
+
+    const mvCharts = await tryQueryChartsFromMVs(
+      supabase,
+      effectiveZone,
+      effectiveLevel,
+      normalizedFilters
+    );
+    if (mvCharts) return mvCharts;
+
+    const full = await querySummaryAndCharts(
+      supabase,
+      effectiveZone,
+      effectiveLevel,
+      normalizedFilters,
+      scope.scopeLabel,
+      scope.lockedCrossZone,
+      scope.lockedLevel
+    );
+    return full.charts;
+  }
+);
+
+export async function getReportsDashboardData(
+  supabase: SupabaseClient,
+  profile: UserProfile,
+  rawFilters: ReportFilters
+): Promise<ReportsDashboardData> {
+  const [summaryStage, charts] = await Promise.all([
+    getReportsSummaryStage(supabase, profile, rawFilters),
+    getReportsChartsStage(supabase, profile, rawFilters),
+  ]);
+  return {
+    summary: summaryStage.summary,
+    charts,
+    appliedScope: summaryStage.appliedScope,
+  };
+}
+
+/**
+ * Progressive on-demand loader for Drill-Down & Exports.
+ * Never preloaded on initial page render.
+ */
+export async function getReportDrilldownRows(
+  supabase: SupabaseClient,
+  profile: UserProfile,
+  rawFilters: ReportFilters,
+  metricKey: string
+): Promise<ReportPersonRow[]> {
+  if (!canViewReports(profile.role)) {
+    throw new Error("You do not have permission to view Reports.");
+  }
+
+  const scope = getReportScope(profile);
+  const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
+  const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+  const { month, year, status, action_step } = rawFilters;
+  const isAllTime = year === "all" && month === "all";
+
+  const isActionStepMetric = metricKey.startsWith("action_step:");
+  const targetActionStep = isActionStepMetric
+    ? (metricKey.slice("action_step:".length) as ActionStep)
+    : null;
+
+  const needsPeople = metricKey !== "members";
+  const needsMembers =
+    (metricKey === "total_people" || metricKey === "members") &&
+    (status === "all" || status === "Member") &&
+    action_step === "all";
+
+  let peopleQuery = needsPeople
+    ? supabase
+        .from("people")
+        .select(
+          "id, full_name, cross_zone, level, status, current_action_step, regular_attendee_date, salvation_shared_date, accepted_christ_date, created_at"
+        )
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+    : null;
+
+  if (peopleQuery) {
+    if (effectiveZone !== "all") {
+      peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
+    }
+    if (effectiveLevel !== "all") {
+      peopleQuery = peopleQuery.eq("level", effectiveLevel);
+    }
+    if (metricKey === "communities") {
+      peopleQuery = peopleQuery.eq("status", "Community");
+    } else if (metricKey === "persons_of_peace") {
+      peopleQuery = peopleQuery.eq("status", "Person of Peace");
+    } else if (status !== "all" && status !== "Member") {
+      peopleQuery = peopleQuery.eq("status", status);
+    }
+    if (action_step !== "all") {
+      peopleQuery = peopleQuery.eq("current_action_step", action_step);
+    }
+    if (targetActionStep && isAllTime) {
+      peopleQuery = peopleQuery.eq("current_action_step", targetActionStep);
+    }
+    if (metricKey === "regular_attendees") {
+      peopleQuery = peopleQuery.not("regular_attendee_date", "is", null);
+    } else if (metricKey === "salvation_shared") {
+      peopleQuery = peopleQuery.not("salvation_shared_date", "is", null);
+    } else if (metricKey === "accepted_christ") {
+      peopleQuery = peopleQuery.not("accepted_christ_date", "is", null);
+    }
+  }
+
+  let membersQuery = needsMembers
+    ? supabase
+        .from("profiles")
+        .select(
+          "id, full_name, username, assigned_cross_zone, assigned_level, date_joined_ministry, created_at"
+        )
+        .eq("approval_status", "approved")
+        .eq("status", "Active")
+        .order("created_at", { ascending: false })
+    : null;
+
+  if (membersQuery) {
+    if (effectiveZone !== "all") {
+      membersQuery = membersQuery.eq("assigned_cross_zone", effectiveZone);
+    }
+    if (effectiveLevel !== "all") {
+      membersQuery = membersQuery.eq("assigned_level", effectiveLevel);
+    }
+  }
+
+  const [peopleRes, membersRes] = await Promise.all([
+    peopleQuery ?? Promise.resolve({ data: [], error: null }),
+    membersQuery ?? Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (peopleRes.error) {
+    throw new Error(`Failed to load records: ${peopleRes.error.message}`);
+  }
+  if (membersRes.error) {
+    throw new Error(`Failed to load members: ${membersRes.error.message}`);
+  }
+
+  const rawPeople = peopleRes.data ?? [];
+  const rawMembers = membersRes.data ?? [];
+
+  // Fetch action dates only when needed for an action step drill-down
+  const actionDateByPerson = new Map<string, string>();
+  if (targetActionStep && rawPeople.length > 0) {
+    const personIds = rawPeople.map((p) => p.id as string);
+    const { data: stepRows } = await supabase
+      .from("person_action_steps")
+      .select("person_id, action_date")
+      .in("person_id", personIds)
+      .eq("action_step", targetActionStep)
+      .order("action_date", { ascending: false });
+
+    for (const s of stepRows ?? []) {
+      const pid = s.person_id as string;
+      const d = s.action_date as string;
+      if (!isAllTime && !matchesPeriod(d, year, month)) continue;
+      if (!actionDateByPerson.has(pid)) {
+        actionDateByPerson.set(pid, d);
+      }
+    }
+  }
+
+  const peopleRows: ReportPersonRow[] = [];
+  for (const p of rawPeople) {
+    const id = p.id as string;
+    if (metricKey === "regular_attendees") {
+      if (!matchesPeriod(p.regular_attendee_date as string | null, year, month)) {
+        continue;
+      }
+    } else if (metricKey === "salvation_shared") {
+      if (!matchesPeriod(p.salvation_shared_date as string | null, year, month)) {
+        continue;
+      }
+    } else if (metricKey === "accepted_christ") {
+      if (!matchesPeriod(p.accepted_christ_date as string | null, year, month)) {
+        continue;
+      }
+    } else if (targetActionStep) {
+      if (action_step !== "all" && action_step !== targetActionStep) continue;
+      if (!isAllTime && !actionDateByPerson.has(id)) continue;
+    } else if (!isAllTime) {
+      if (!matchesPeriod(p.created_at as string, year, month)) continue;
+    }
+
+    peopleRows.push({
+      id,
+      full_name: p.full_name as string,
+      cross_zone: p.cross_zone as CrossZone,
+      level: p.level as Level,
+      status: p.status as PersonStatus,
+      current_action_step: (p.current_action_step as ActionStep | null) ?? null,
+      regular_attendee_date: (p.regular_attendee_date as string | null) ?? null,
+      salvation_shared_date: (p.salvation_shared_date as string | null) ?? null,
+      accepted_christ_date: (p.accepted_christ_date as string | null) ?? null,
+      action_date: actionDateByPerson.get(id) ?? null,
+      created_at: p.created_at as string,
+    });
+  }
+
+  const memberRows: ReportPersonRow[] = [];
+  for (const m of rawMembers) {
+    const createdAt =
+      (m.date_joined_ministry as string | null) ?? (m.created_at as string);
+    if (!isAllTime && !matchesPeriod(createdAt, year, month)) continue;
+
+    memberRows.push({
+      id: `member-${m.id as string}`,
+      full_name: ((m.full_name as string | null) || (m.username as string)) ?? "",
+      cross_zone: m.assigned_cross_zone as CrossZone,
+      level: (m.assigned_level as Level | null) ?? "Unassigned",
+      status: "Member",
+      current_action_step: null,
+      regular_attendee_date: null,
+      salvation_shared_date: null,
+      accepted_christ_date: null,
+      action_date: null,
+      created_at: createdAt,
+    });
+  }
+
+  return [...peopleRows, ...memberRows];
 }

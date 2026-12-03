@@ -1,4 +1,7 @@
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { CACHE_TAGS } from "@/lib/cache/tags";
 
 export interface RecentActivityItem {
   id: string;
@@ -7,9 +10,9 @@ export interface RecentActivityItem {
   timestamp: string;
 }
 
-export async function getRecentMinistryActivity(
+async function queryRecentMinistryActivity(
   supabase: SupabaseClient,
-  limit = 4
+  limit: number
 ): Promise<RecentActivityItem[]> {
   const [stepsRes, peopleRes] = await Promise.all([
     supabase
@@ -64,4 +67,25 @@ export async function getRecentMinistryActivity(
         new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     )
     .slice(0, limit);
+}
+
+async function getCachedRecentActivity(
+  limit: number
+): Promise<RecentActivityItem[] | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.dashboardActivity);
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+  return queryRecentMinistryActivity(adminClient, limit);
+}
+
+export async function getRecentMinistryActivity(
+  supabase: SupabaseClient,
+  limit = 4
+): Promise<RecentActivityItem[]> {
+  const cached = await getCachedRecentActivity(limit);
+  if (cached !== null) return cached;
+  return queryRecentMinistryActivity(supabase, limit);
 }

@@ -56,27 +56,27 @@ export default function LoginPage() {
 
   return (
     <Card className="border-border shadow-md">
-      <CardHeader className="items-center space-y-3 text-center">
-        <div className="overflow-hidden rounded-2xl border border-border bg-white p-2 shadow-xs">
+      <CardHeader className="items-center space-y-2 p-4 pb-2 text-center sm:space-y-2.5 sm:p-6 sm:pb-3">
+        <div className="overflow-hidden rounded-xl border border-border bg-white p-1.5 shadow-xs sm:rounded-2xl sm:p-2">
           <Image
             src="/images/ggm-logo.jpg"
             alt="Galilean Gospel Mission Inc. 1990"
             width={112}
             height={112}
-            className="h-24 w-24 object-contain"
+            className="h-14 w-14 object-contain sm:h-20 sm:w-20"
             priority
           />
         </div>
-        <div className="space-y-1">
-          <CardTitle className="text-xl">GGM CMS Sign In</CardTitle>
-          <CardDescription>
+        <div className="space-y-0.5 sm:space-y-1">
+          <CardTitle className="text-lg sm:text-xl">GGM CMS Sign In</CardTitle>
+          <CardDescription className="text-xs sm:text-sm">
             Sign in with your church worker username and password
           </CardDescription>
         </div>
       </CardHeader>
 
-      <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      <CardContent className="p-4 pt-2 sm:p-6 sm:pt-3">
+        <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4" noValidate>
           {error && (
             <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
               {error}
@@ -117,7 +117,7 @@ export default function LoginPage() {
           </Button>
         </form>
 
-        <p className="mt-5 text-center text-xs text-muted-foreground">
+        <p className="mt-3.5 text-center text-xs text-muted-foreground sm:mt-4">
           Need an account?{" "}
           <Link
             href="/register"

@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { Eye, Pencil, Power, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ interface MinistersTableProps {
   onToggleStatus: (minister: UserProfile) => void;
 }
 
-export function MinistersTable({
+export const MinistersTable = React.memo(function MinistersTable({
   ministers,
   isLoading,
   canEditMinister,
@@ -226,4 +227,4 @@ export function MinistersTable({
       </div>
     </>
   );
-}
+});

@@ -7,6 +7,10 @@ import {
   requireAdminProfile,
 } from "@/lib/auth/session";
 import { recordAuditLog } from "@/lib/supabase/audit";
+import {
+  invalidateProfileCaches,
+  queueMaterializedViewRefresh,
+} from "@/lib/cache/tags";
 import type {
   ApprovalStatus,
   AuditLog,
@@ -182,6 +186,11 @@ export async function updateUserAccessAction(input: {
       });
     }
 
+    queueMaterializedViewRefresh(supabase, "profiles");
+    invalidateProfileCaches({
+      crossZone: target.assigned_cross_zone,
+      level: target.assigned_level,
+    });
     revalidatePath("/users");
     revalidatePath("/cross-zones");
     revalidatePath("/ministers");

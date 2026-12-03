@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import {
   ChevronDown,
   ChevronRight,
@@ -17,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -24,13 +26,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ReportsCharts } from "@/components/reports/reports-charts";
 import {
-  ReportDrilldownDialog,
   printReportRows,
   type DrilldownConfig,
 } from "@/components/reports/report-drilldown-dialog";
-import { fetchReportsDashboardAction } from "@/app/(dashboard)/reports/actions";
+import {
+  fetchReportDrilldownAction,
+  fetchReportsChartsAction,
+  fetchReportsSummaryAction,
+} from "@/app/(dashboard)/reports/actions";
 import { exportReportToCsv, exportReportToExcel } from "@/lib/reports/export";
 import {
   ACTION_STEPS,
@@ -44,8 +48,32 @@ import type {
   ReportFilters,
   ReportPersonRow,
   ReportStatusFilter,
-  ReportsDashboardData,
+  ReportsChartsStageData,
+  ReportsSummaryStageData,
 } from "@/types/reports";
+
+const ReportsCharts = dynamic(
+  () =>
+    import("@/components/reports/reports-charts").then((m) => m.ReportsCharts),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Skeleton className="hidden h-[280px] w-full md:block" />
+        <Skeleton className="h-[250px] w-full" />
+        <Skeleton className="h-[250px] w-full lg:col-span-2" />
+      </div>
+    ),
+  }
+);
+
+const ReportDrilldownDialog = dynamic(
+  () =>
+    import("@/components/reports/report-drilldown-dialog").then(
+      (m) => m.ReportDrilldownDialog
+    ),
+  { ssr: false }
+);
 
 const MONTHS = [
   { value: 1, label: "January" },
@@ -63,7 +91,7 @@ const MONTHS = [
 ];
 
 interface ReportsWorkspaceProps {
-  initialData: ReportsDashboardData;
+  initialSummary: ReportsSummaryStageData;
   initialFilters: ReportFilters;
 }
 
@@ -78,43 +106,103 @@ function getDefaultDateValue(row: ReportPersonRow): string | null {
 }
 
 export function ReportsWorkspace({
-  initialData,
+  initialSummary,
   initialFilters,
 }: ReportsWorkspaceProps) {
   const currentYear = new Date().getFullYear();
-  const years = [currentYear - 2, currentYear - 1, currentYear, currentYear + 1];
+  const years = React.useMemo(
+    () => [currentYear - 2, currentYear - 1, currentYear, currentYear + 1],
+    [currentYear]
+  );
 
-  const [data, setData] = React.useState<ReportsDashboardData>(initialData);
+  const [data, setData] = React.useState<ReportsSummaryStageData>(initialSummary);
+  const [charts, setCharts] = React.useState<ReportsChartsStageData | null>(
+    null
+  );
+  const [isChartsLoading, setIsChartsLoading] = React.useState(true);
   const [filters, setFilters] = React.useState<ReportFilters>(initialFilters);
   const [isLoading, setIsLoading] = React.useState(false);
 
-  // Header More Actions dropdown
+  // Header More Actions dropdown & on-demand export state
   const [isActionsOpen, setIsActionsOpen] = React.useState(false);
+  const [isExporting, setIsExporting] = React.useState(false);
 
   // Filter Panel (Desktop) & Bottom Sheet (Mobile)
   const [isFilterOpen, setIsFilterOpen] = React.useState(false);
   const [draftFilters, setDraftFilters] =
     React.useState<ReportFilters>(initialFilters);
 
-  // Drill-down dialog
+  // Progressive Drill-down state (Stage 3: loaded on demand when a card/row is clicked)
   const [drilldown, setDrilldown] = React.useState<DrilldownConfig | null>(null);
+  const [drilldownRows, setDrilldownRows] = React.useState<ReportPersonRow[]>(
+    []
+  );
+  const [isDrilldownLoading, setIsDrilldownLoading] = React.useState(false);
 
   const lockedCrossZone = data.appliedScope.lockedCrossZone;
   const lockedLevel = data.appliedScope.lockedLevel;
   const scopeLabel = data.appliedScope.scopeLabel;
 
+  // Stage 2: Load Charts progressively after Stage 1 Summary renders
+  React.useEffect(() => {
+    let cancelled = false;
+    async function loadInitialCharts() {
+      setIsChartsLoading(true);
+      const res = await fetchReportsChartsAction(initialFilters);
+      if (cancelled) return;
+      setIsChartsLoading(false);
+      if (res.success && res.data) {
+        setCharts(res.data);
+      }
+    }
+    loadInitialCharts();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialFilters]);
+
   const applyFilters = React.useCallback(async (next: ReportFilters) => {
     setFilters(next);
     setIsLoading(true);
-    const res = await fetchReportsDashboardAction(next);
-    setIsLoading(false);
+    setIsChartsLoading(true);
 
-    if (!res.success || !res.data) {
-      toast.error(res.error ?? "Failed to load reports.");
-      return;
-    }
-    setData(res.data);
+    // Stage 1 Summary first, Stage 2 Charts in parallel
+    const summaryPromise = fetchReportsSummaryAction(next).then((res) => {
+      setIsLoading(false);
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to load report summary.");
+        return;
+      }
+      setData(res.data);
+    });
+
+    const chartsPromise = fetchReportsChartsAction(next).then((res) => {
+      setIsChartsLoading(false);
+      if (res.success && res.data) {
+        setCharts(res.data);
+      }
+    });
+
+    await Promise.all([summaryPromise, chartsPromise]);
   }, []);
+
+  const openDrilldown = React.useCallback(
+    async (config: DrilldownConfig) => {
+      setDrilldown(config);
+      setDrilldownRows([]);
+      setIsDrilldownLoading(true);
+
+      const res = await fetchReportDrilldownAction(filters, config.metricKey);
+      setIsDrilldownLoading(false);
+
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to load matching records.");
+        return;
+      }
+      setDrilldownRows(res.data);
+    },
+    [filters]
+  );
 
   const filterSummary = React.useMemo(() => {
     const parts: string[] = [];
@@ -132,6 +220,39 @@ export function ReportsWorkspace({
     return parts.join(" • ");
   }, [filters]);
 
+  const handleBulkAction = React.useCallback(
+    async (mode: "csv" | "excel" | "print") => {
+      setIsActionsOpen(false);
+      setIsExporting(true);
+      const res = await fetchReportDrilldownAction(filters, "total_people");
+      setIsExporting(false);
+
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to export report records.");
+        return;
+      }
+
+      if (mode === "csv") {
+        exportReportToCsv(res.data, "ggm-ministry-report");
+      } else if (mode === "excel") {
+        await exportReportToExcel(
+          res.data,
+          "ggm-ministry-report",
+          "Ministry Report"
+        );
+      } else {
+        printReportRows(
+          "Ministry Report",
+          filterSummary,
+          res.data,
+          "Date",
+          getDefaultDateValue
+        );
+      }
+    },
+    [filters, filterSummary]
+  );
+
   const activeSecondaryFilterCount = React.useMemo(() => {
     let count = 0;
     if (!lockedCrossZone && filters.cross_zone !== "all") count += 1;
@@ -141,60 +262,61 @@ export function ReportsWorkspace({
     return count;
   }, [filters, lockedCrossZone, lockedLevel]);
 
-  const summaryCards: Array<{
-    key: string;
-    label: string;
-    value: number;
-    dateLabel: string;
-    getDateValue: (r: ReportPersonRow) => string | null;
-  }> = [
-    {
-      key: "total_people",
-      label: "Total People",
-      value: data.summary.total_people,
-      dateLabel: "Date",
-      getDateValue: getDefaultDateValue,
-    },
-    {
-      key: "communities",
-      label: "Communities",
-      value: data.summary.communities,
-      dateLabel: "Date Added",
-      getDateValue: (r) => r.created_at,
-    },
-    {
-      key: "persons_of_peace",
-      label: "Persons of Peace",
-      value: data.summary.persons_of_peace,
-      dateLabel: "Date Added",
-      getDateValue: (r) => r.created_at,
-    },
-    {
-      key: "members",
-      label: "Members",
-      value: data.summary.members,
-      dateLabel: "Date Joined",
-      getDateValue: (r) => r.created_at,
-    },
-    {
-      key: "salvation_shared",
-      label: "Salvation Shared",
-      value: data.summary.salvation_shared,
-      dateLabel: "Date Salvation Shared",
-      getDateValue: (r) => r.salvation_shared_date,
-    },
-    {
-      key: "accepted_christ",
-      label: "Accepted Christ",
-      value: data.summary.accepted_christ,
-      dateLabel: "Date Accepted Christ",
-      getDateValue: (r) => r.accepted_christ_date,
-    },
-  ];
-
-  const drilldownRows = drilldown
-    ? data.metricRecords[drilldown.metricKey] ?? []
-    : [];
+  const summaryCards = React.useMemo<
+    Array<{
+      key: string;
+      label: string;
+      value: number;
+      dateLabel: string;
+      getDateValue: (r: ReportPersonRow) => string | null;
+    }>
+  >(
+    () => [
+      {
+        key: "total_people",
+        label: "Total People",
+        value: data?.summary?.total_people ?? 0,
+        dateLabel: "Date",
+        getDateValue: getDefaultDateValue,
+      },
+      {
+        key: "communities",
+        label: "Communities",
+        value: data?.summary?.communities ?? 0,
+        dateLabel: "Date Added",
+        getDateValue: (r) => r.created_at,
+      },
+      {
+        key: "persons_of_peace",
+        label: "Persons of Peace",
+        value: data?.summary?.persons_of_peace ?? 0,
+        dateLabel: "Date Added",
+        getDateValue: (r) => r.created_at,
+      },
+      {
+        key: "members",
+        label: "Members",
+        value: data?.summary?.members ?? 0,
+        dateLabel: "Date Joined",
+        getDateValue: (r) => r.created_at,
+      },
+      {
+        key: "salvation_shared",
+        label: "Salvation Shared",
+        value: data?.summary?.salvation_shared ?? 0,
+        dateLabel: "Date Salvation Shared",
+        getDateValue: (r) => r.salvation_shared_date,
+      },
+      {
+        key: "accepted_christ",
+        label: "Accepted Christ",
+        value: data?.summary?.accepted_christ ?? 0,
+        dateLabel: "Date Accepted Christ",
+        getDateValue: (r) => r.accepted_christ_date,
+      },
+    ],
+    [data.summary]
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -205,7 +327,7 @@ export function ReportsWorkspace({
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
               Reports
             </h1>
-            {isLoading && (
+            {(isLoading || isExporting) && (
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             )}
           </div>
@@ -224,6 +346,7 @@ export function ReportsWorkspace({
             variant="outline"
             size="sm"
             className="gap-1.5"
+            disabled={isExporting}
             onClick={() => setIsActionsOpen((prev) => !prev)}
           >
             More Actions
@@ -239,10 +362,7 @@ export function ReportsWorkspace({
               <div className="absolute right-0 top-10 z-40 w-44 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsActionsOpen(false);
-                    exportReportToCsv(data.records, "ggm-ministry-report");
-                  }}
+                  onClick={() => handleBulkAction("csv")}
                   className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent cursor-pointer"
                 >
                   <Download className="h-4 w-4 text-muted-foreground" />
@@ -250,14 +370,7 @@ export function ReportsWorkspace({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsActionsOpen(false);
-                    exportReportToExcel(
-                      data.records,
-                      "ggm-ministry-report",
-                      "Ministry Report"
-                    );
-                  }}
+                  onClick={() => handleBulkAction("excel")}
                   className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent cursor-pointer"
                 >
                   <FileSpreadsheet className="h-4 w-4 text-muted-foreground" />
@@ -265,16 +378,7 @@ export function ReportsWorkspace({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsActionsOpen(false);
-                    printReportRows(
-                      "Ministry Report",
-                      filterSummary,
-                      data.records,
-                      "Date",
-                      getDefaultDateValue
-                    );
-                  }}
+                  onClick={() => handleBulkAction("print")}
                   className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent cursor-pointer"
                 >
                   <Printer className="h-4 w-4 text-muted-foreground" />
@@ -364,7 +468,7 @@ export function ReportsWorkspace({
               key={card.key}
               type="button"
               onClick={() =>
-                setDrilldown({
+                openDrilldown({
                   metricKey: card.key,
                   title: card.label,
                   dateLabel: card.dateLabel,
@@ -387,12 +491,20 @@ export function ReportsWorkspace({
         </div>
       </section>
 
-      {/* Visual Insights (Max 3 charts: People by Cross Zone, People by Level, Ministry Growth Trend) */}
+      {/* Visual Insights (Stage 2: Progressive & Lazy-loaded Recharts) */}
       <section aria-label="Visual Insights" className="space-y-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Visual Insights
         </h2>
-        <ReportsCharts charts={data.charts} />
+        {isChartsLoading || !charts ? (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Skeleton className="hidden h-[260px] w-full md:block" />
+            <Skeleton className="h-[230px] w-full" />
+            <Skeleton className="h-[230px] w-full lg:col-span-2" />
+          </div>
+        ) : (
+          <ReportsCharts charts={charts} />
+        )}
       </section>
 
       {/* Action Step Reports (Simple Clickable List) */}
@@ -403,13 +515,13 @@ export function ReportsWorkspace({
         <Card className="overflow-hidden">
           <div className="divide-y divide-border">
             {ACTION_STEPS.map((step) => {
-              const count = data.summary.action_steps[step] ?? 0;
+              const count = data?.summary?.action_steps?.[step] ?? 0;
               return (
                 <button
                   key={step}
                   type="button"
                   onClick={() =>
-                    setDrilldown({
+                    openDrilldown({
                       metricKey: `action_step:${step}`,
                       title: step,
                       dateLabel: "Date",
@@ -455,7 +567,7 @@ export function ReportsWorkspace({
             </div>
 
             <div className="space-y-4">
-              {/* Year (shown inside panel on mobile; desktop also has it in bar) */}
+              {/* Year (mobile only; desktop has it in bar) */}
               <div className="space-y-1.5 sm:hidden">
                 <Label className="text-xs">Year</Label>
                 <Select
@@ -623,16 +735,19 @@ export function ReportsWorkspace({
         </div>
       )}
 
-      {/* Drill-down Detail Dialog */}
-      <ReportDrilldownDialog
-        open={Boolean(drilldown)}
-        onOpenChange={(open) => {
-          if (!open) setDrilldown(null);
-        }}
-        config={drilldown}
-        rows={drilldownRows}
-        filterSummary={filterSummary}
-      />
+      {/* Drill-down Detail Dialog (Lazy-loaded & progressive) */}
+      {drilldown && (
+        <ReportDrilldownDialog
+          open={Boolean(drilldown)}
+          onOpenChange={(open) => {
+            if (!open) setDrilldown(null);
+          }}
+          config={drilldown}
+          rows={drilldownRows}
+          isLoading={isDrilldownLoading}
+          filterSummary={filterSummary}
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import type { ReportPersonRow } from "@/types/reports";
 
 export interface ExportColumnOptions {
@@ -75,12 +74,13 @@ export function exportReportToCsv(
   triggerDownload(blob, `${filename}.csv`);
 }
 
-export function exportReportToExcel(
+export async function exportReportToExcel(
   rows: ReportPersonRow[],
   filename: string,
   sheetName = "Report",
   options: ExportColumnOptions = {}
-): void {
+): Promise<void> {
+  const XLSX = await import("xlsx");
   const formatted = buildExportRows(rows, options);
   const worksheet = XLSX.utils.json_to_sheet(formatted);
   const workbook = XLSX.utils.book_new();

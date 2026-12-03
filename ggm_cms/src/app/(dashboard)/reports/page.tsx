@@ -7,7 +7,7 @@ import { ReportsWorkspace } from "@/components/reports/reports-workspace";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { getReportsDashboardData } from "@/lib/supabase/reports";
+import { getReportsSummaryStage } from "@/lib/supabase/reports";
 import type { ReportFilters } from "@/types/reports";
 
 async function ReportsContent() {
@@ -44,7 +44,8 @@ async function ReportsContent() {
     action_step: "all",
   };
 
-  const initialData = await getReportsDashboardData(
+  // Stage 1: Load Summary Cards immediately (60s cache); Stage 2 Charts & Stage 3 Drill-down load progressively
+  const initialSummary = await getReportsSummaryStage(
     supabase,
     profile,
     initialFilters
@@ -52,7 +53,7 @@ async function ReportsContent() {
 
   return (
     <ReportsWorkspace
-      initialData={initialData}
+      initialSummary={initialSummary}
       initialFilters={initialFilters}
     />
   );

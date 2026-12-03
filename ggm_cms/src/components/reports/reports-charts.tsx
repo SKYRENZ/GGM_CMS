@@ -32,7 +32,9 @@ interface ReportsChartsProps {
   charts: ReportsDashboardData["charts"];
 }
 
-export function ReportsCharts({ charts }: ReportsChartsProps) {
+export const ReportsCharts = React.memo(function ReportsCharts({
+  charts,
+}: ReportsChartsProps) {
   const hasZones = charts.byCrossZone.some((d) => d.count > 0);
   const levelData = charts.byLevel.filter((d) => d.count > 0);
   const hasLevels = levelData.length > 0;
@@ -191,4 +193,4 @@ export function ReportsCharts({ charts }: ReportsChartsProps) {
       )}
     </div>
   );
-}
+});

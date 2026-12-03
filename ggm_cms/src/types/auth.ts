@@ -53,6 +53,9 @@ export const AUDIT_ACTIONS = [
   "Level Reassigned",
   "Account Activated",
   "Account Deactivated",
+  "Person Created",
+  "Person Updated",
+  "Person Deleted",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  History,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -86,6 +87,12 @@ function SidebarContent({
             href: "/users",
             icon: Users,
             badge: pendingUsersCount,
+          },
+          {
+            label: "Audit Logs",
+            href: "/audit-logs",
+            icon: History,
+            badge: 0,
           },
         ]
       : []),

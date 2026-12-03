@@ -1,3 +1,4 @@
+import * as React from "react";
 import { Eye, Pencil, Phone, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,7 +26,7 @@ interface PeopleTableProps {
   onDelete: (person: Person) => void;
 }
 
-export function PeopleTable({
+export const PeopleTable = React.memo(function PeopleTable({
   people,
   isLoading,
   canEditPerson,
@@ -210,4 +211,4 @@ export function PeopleTable({
       </div>
     </>
   );
-}
+});

@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Download,
   FileSpreadsheet,
+  Loader2,
   Printer,
   Search,
 } from "lucide-react";
@@ -40,6 +41,7 @@ interface ReportDrilldownDialogProps {
   onOpenChange: (open: boolean) => void;
   config: DrilldownConfig | null;
   rows: ReportPersonRow[];
+  isLoading?: boolean;
   filterSummary: string;
 }
 
@@ -131,6 +133,7 @@ export function ReportDrilldownDialog({
   onOpenChange,
   config,
   rows,
+  isLoading = false,
   filterSummary,
 }: ReportDrilldownDialogProps) {
   const [search, setSearch] = React.useState("");
@@ -247,7 +250,12 @@ export function ReportDrilldownDialog({
 
         {/* Scrollable Detail View: Mobile Cards + Desktop Table */}
         <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border">
-          {filteredRows.length === 0 ? (
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Loading matching records...
+            </div>
+          ) : filteredRows.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               No matching records found.
             </div>

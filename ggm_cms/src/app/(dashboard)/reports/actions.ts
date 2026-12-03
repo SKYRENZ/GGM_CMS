@@ -3,13 +3,68 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports } from "@/lib/auth/permissions";
-import { getReportsDashboardData } from "@/lib/supabase/reports";
-import type { ReportFilters, ReportsDashboardData } from "@/types/reports";
+import {
+  getReportDrilldownRows,
+  getReportsChartsStage,
+  getReportsDashboardData,
+  getReportsSummaryStage,
+} from "@/lib/supabase/reports";
+import type {
+  ReportFilters,
+  ReportPersonRow,
+  ReportsChartsStageData,
+  ReportsDashboardData,
+  ReportsSummaryStageData,
+} from "@/types/reports";
 
 export interface ReportActionResult<T = void> {
   success: boolean;
   data?: T;
   error?: string;
+}
+
+export async function fetchReportsSummaryAction(
+  filters: ReportFilters
+): Promise<ReportActionResult<ReportsSummaryStageData>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to access Reports.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const data = await getReportsSummaryStage(supabase, profile, filters);
+    return { success: true, data };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to load report summary.";
+    return { success: false, error: message };
+  }
+}
+
+export async function fetchReportsChartsAction(
+  filters: ReportFilters
+): Promise<ReportActionResult<ReportsChartsStageData>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to access Reports.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const data = await getReportsChartsStage(supabase, profile, filters);
+    return { success: true, data };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to load report charts.";
+    return { success: false, error: message };
+  }
 }
 
 export async function fetchReportsDashboardAction(
@@ -30,6 +85,34 @@ export async function fetchReportsDashboardAction(
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to load ministry reports.";
+    return { success: false, error: message };
+  }
+}
+
+export async function fetchReportDrilldownAction(
+  filters: ReportFilters,
+  metricKey: string
+): Promise<ReportActionResult<ReportPersonRow[]>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to access Reports.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const rows = await getReportDrilldownRows(
+      supabase,
+      profile,
+      filters,
+      metricKey
+    );
+    return { success: true, data: rows };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to load matching records.";
     return { success: false, error: message };
   }
 }

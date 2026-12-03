@@ -75,16 +75,24 @@ export interface ActionStepChartPoint {
   count: number;
 }
 
+export interface ReportsSummaryStageData {
+  summary: ReportSummaryTotals;
+  appliedScope: {
+    lockedCrossZone: CrossZone | null;
+    lockedLevel: Level | null;
+    scopeLabel: string;
+  };
+}
+
+export interface ReportsChartsStageData {
+  byCrossZone: CrossZoneChartPoint[];
+  byLevel: LevelChartPoint[];
+  monthlyGrowth: MonthlyGrowthPoint[];
+}
+
 export interface ReportsDashboardData {
   summary: ReportSummaryTotals;
-  charts: {
-    byCrossZone: CrossZoneChartPoint[];
-    byLevel: LevelChartPoint[];
-    monthlyGrowth: MonthlyGrowthPoint[];
-  };
-  records: ReportPersonRow[];
-  /** Records keyed by metric for instant, consistent drill-down matching */
-  metricRecords: Record<string, ReportPersonRow[]>;
+  charts: ReportsChartsStageData;
   appliedScope: {
     lockedCrossZone: CrossZone | null;
     lockedLevel: Level | null;

@@ -15,6 +15,10 @@ import {
 } from "@/lib/auth/permissions";
 import { recordAuditLog } from "@/lib/supabase/audit";
 import {
+  invalidateProfileCaches,
+  queueMaterializedViewRefresh,
+} from "@/lib/cache/tags";
+import {
   getMinisterAccountById,
   getMinisterAccounts,
   getMinisterSummaryStats,
@@ -165,6 +169,11 @@ export async function createMinisterAccountAction(
       },
     });
 
+    queueMaterializedViewRefresh(admin, "profiles");
+    invalidateProfileCaches({
+      crossZone: data.assigned_cross_zone,
+      level: data.assigned_level ?? null,
+    });
     revalidatePath("/ministers");
     revalidatePath("/users");
     return { success: true, data: profile as UserProfile };
@@ -291,6 +300,11 @@ export async function updateMinisterAccountAction(
       targetUsername: existing.username,
     });
 
+    queueMaterializedViewRefresh(db, "profiles");
+    invalidateProfileCaches({
+      crossZone: updated.assigned_cross_zone,
+      level: updated.assigned_level,
+    });
     revalidatePath("/ministers");
     revalidatePath("/users");
     return { success: true, data: updated as UserProfile };
@@ -358,6 +372,11 @@ export async function toggleMinisterStatusAction(
       targetUsername: existing.username,
     });
 
+    queueMaterializedViewRefresh(db, "profiles");
+    invalidateProfileCaches({
+      crossZone: updated.assigned_cross_zone,
+      level: updated.assigned_level,
+    });
     revalidatePath("/ministers");
     revalidatePath("/users");
     return { success: true, data: updated as UserProfile };

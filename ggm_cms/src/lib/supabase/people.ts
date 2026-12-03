@@ -1,4 +1,7 @@
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { CACHE_TAGS } from "@/lib/cache/tags";
 import {
   ACTION_STEPS,
   CROSS_ZONES,
@@ -82,7 +85,7 @@ export async function getPersonById(
   return data as Person;
 }
 
-export async function getCrossZoneCounts(
+async function queryCrossZoneCounts(
   supabase: SupabaseClient
 ): Promise<Record<CrossZone, number>> {
   const counts = Object.fromEntries(
@@ -106,6 +109,27 @@ export async function getCrossZoneCounts(
   }
 
   return counts;
+}
+
+async function getCachedCrossZoneCounts(): Promise<Record<
+  CrossZone,
+  number
+> | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.crossZoneCounts);
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+  return queryCrossZoneCounts(adminClient);
+}
+
+export async function getCrossZoneCounts(
+  supabase: SupabaseClient
+): Promise<Record<CrossZone, number>> {
+  const cached = await getCachedCrossZoneCounts();
+  if (cached !== null) return cached;
+  return queryCrossZoneCounts(supabase);
 }
 
 export async function createPerson(
