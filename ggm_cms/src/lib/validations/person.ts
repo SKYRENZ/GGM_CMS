@@ -26,7 +26,8 @@ export const personFormSchema = z.object({
   mobile_number: z
     .string()
     .trim()
-    .max(30, "Mobile number is too long")
+    .regex(/^\d*$/, "Mobile number must contain only numbers")
+    .max(11, "Mobile number must be 11 digits or less")
     .optional()
     .or(z.literal("")),
   social_media: z

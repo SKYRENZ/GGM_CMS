@@ -77,13 +77,16 @@ export async function loginAction(
       profile.approval_status !== "approved" ||
       profile.status === "Inactive"
     ) {
+      invalidateProfileCaches({ userId: data.user.id });
       return { success: true, redirectTo: "/pending" };
     }
 
     if (profile.must_change_password) {
+      invalidateProfileCaches({ userId: data.user.id });
       return { success: true, redirectTo: "/change-password" };
     }
 
+    invalidateProfileCaches({ userId: data.user.id });
     return { success: true, redirectTo: "/" };
   } catch {
     return {
@@ -241,6 +244,12 @@ export async function changePasswordAction(values: {
 
 export async function logoutAction() {
   const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user) {
+    invalidateProfileCaches({ userId: user.id });
+  }
   await supabase.auth.signOut();
   redirect("/login");
 }

@@ -61,7 +61,7 @@ export default function RegisterPage() {
       }
 
       toast.success("Account created! Waiting for admin approval.");
-      router.push(result.redirectTo ?? "/pending");
+      router.replace(result.redirectTo ?? "/pending");
       router.refresh();
     } catch {
       setError("An unexpected error occurred. Please try again.");

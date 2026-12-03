@@ -50,7 +50,7 @@ export function ChangePasswordForm({ username }: { username: string }) {
       }
 
       toast.success("Password updated! Welcome to GGM CMS.");
-      router.push(result.redirectTo ?? "/");
+      router.replace(result.redirectTo ?? "/");
       router.refresh();
     } catch {
       setError("An unexpected error occurred. Please try again.");

@@ -275,9 +275,10 @@ export function PersonFormModal({
                     </Label>
                     <Input
                       id="age"
-                      type="number"
-                      min={0}
-                      max={150}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={3}
                       placeholder="e.g. 24"
                       value={
                         values.age === ("" as unknown as number)
@@ -285,7 +286,10 @@ export function PersonFormModal({
                           : values.age
                       }
                       onChange={(e) =>
-                        updateField("age", e.target.value as unknown as number)
+                        updateField(
+                          "age",
+                          e.target.value.replace(/\D/g, "") as unknown as number
+                        )
                       }
                       aria-invalid={Boolean(errors.age)}
                     />
@@ -336,10 +340,16 @@ export function PersonFormModal({
                     <Input
                       id="mobile_number"
                       type="tel"
-                      placeholder="e.g. 0917 123 4567"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={11}
+                      placeholder="e.g. 09171234567"
                       value={values.mobile_number ?? ""}
                       onChange={(e) =>
-                        updateField("mobile_number", e.target.value)
+                        updateField(
+                          "mobile_number",
+                          e.target.value.replace(/\D/g, "").slice(0, 11)
+                        )
                       }
                     />
                     {errors.mobile_number && (

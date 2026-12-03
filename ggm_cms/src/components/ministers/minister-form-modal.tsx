@@ -369,10 +369,16 @@ function MinisterFormContent({
                   <Input
                     id="m-mobile"
                     type="tel"
-                    placeholder="e.g. 0917 123 4567"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={11}
+                    placeholder="e.g. 09171234567"
                     value={values.mobile_number}
                     onChange={(e) =>
-                      updateField("mobile_number", e.target.value)
+                      updateField(
+                        "mobile_number",
+                        e.target.value.replace(/\D/g, "").slice(0, 11)
+                      )
                     }
                   />
                   {errors.mobile_number && (
