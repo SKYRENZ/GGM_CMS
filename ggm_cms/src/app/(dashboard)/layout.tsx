@@ -12,10 +12,10 @@ async function AuthenticatedShell({
 }) {
   await connection();
   const profile = await requireApprovedProfile();
+  const supabase = await createServerSupabaseClient();
 
   let pendingUsersCount = 0;
   if (profile.role === "admin") {
-    const supabase = await createServerSupabaseClient();
     const { count } = await supabase
       .from("profiles")
       .select("id", { count: "exact", head: true })

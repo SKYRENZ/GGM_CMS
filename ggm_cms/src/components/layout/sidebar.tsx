@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -47,6 +48,7 @@ function SidebarContent({
   onToggleCollapse,
 }: SidebarContentProps) {
   const isAdmin = profile?.role === "admin";
+  const showReports = profile?.role !== "member";
 
   const navItems = [
     {
@@ -67,6 +69,16 @@ function SidebarContent({
       icon: ShieldCheck,
       badge: 0,
     },
+    ...(showReports
+      ? [
+          {
+            label: "Reports",
+            href: "/reports",
+            icon: BarChart3,
+            badge: 0,
+          },
+        ]
+      : []),
     ...(isAdmin
       ? [
           {

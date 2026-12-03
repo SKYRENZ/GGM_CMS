@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
-  BarChart3,
   Download,
   Lock,
   MoreVertical,
@@ -32,7 +31,6 @@ import { PeopleTable } from "@/components/cross-zones/people-table";
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
 import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
 import { DeletePersonDialog } from "@/components/cross-zones/delete-person-dialog";
-import { MonthlyReportModal } from "@/components/cross-zones/monthly-report-modal";
 import {
   ListFooterControls,
   ListScrollViewport,
@@ -110,7 +108,6 @@ export function CrossZonesWorkspace({
   // Mobile More Actions menu
   const [isMoreMenuOpen, setIsMoreMenuOpen] = React.useState(false);
 
-  const [isReportOpen, setIsReportOpen] = React.useState(false);
   const [people, setPeople] = React.useState<Person[]>([]);
   const [counts, setCounts] =
     React.useState<Record<CrossZone, number>>(EMPTY_COUNTS);
@@ -309,17 +306,6 @@ export function CrossZonesWorkspace({
               <div className="absolute right-0 top-10 z-40 w-52 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsMoreMenuOpen(false);
-                    setIsReportOpen(true);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent cursor-pointer"
-                >
-                  <BarChart3 className="h-4 w-4 text-muted-foreground" />
-                  <span>Monthly Report</span>
-                </button>
-                <button
-                  type="button"
                   disabled
                   className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-muted-foreground opacity-60 cursor-not-allowed"
                 >
@@ -379,14 +365,6 @@ export function CrossZonesWorkspace({
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsReportOpen(true)}
-              >
-                <BarChart3 className="h-4 w-4" />
-                Monthly Report
-              </Button>
               {canAddRecords ? (
                 <Button onClick={handleOpenAdd}>
                   <Plus className="h-4 w-4" />
@@ -697,14 +675,6 @@ export function CrossZonesWorkspace({
         onEdit={handleOpenEdit}
         onDelete={(person) => setDeletingPerson(person)}
         onJourneyUpdated={loadPeople}
-      />
-
-      {/* Dynamic Monthly Report Modal */}
-      <MonthlyReportModal
-        key={`${selectedZone}-${isReportOpen}`}
-        open={isReportOpen}
-        onOpenChange={setIsReportOpen}
-        defaultCrossZone={selectedZone}
       />
 
       {/* Mobile Floating Action Button (+ Add Person) */}

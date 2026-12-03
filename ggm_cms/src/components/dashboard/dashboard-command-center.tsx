@@ -17,7 +17,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
-import { MonthlyReportModal } from "@/components/cross-zones/monthly-report-modal";
 import { MinisterFormModal } from "@/components/ministers/minister-form-modal";
 import { CROSS_ZONES } from "@/types/people";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
@@ -55,7 +54,6 @@ export function DashboardCommandCenter({
   const router = useRouter();
   const [isAddPersonOpen, setIsAddPersonOpen] = React.useState(false);
   const [isAddMinisterOpen, setIsAddMinisterOpen] = React.useState(false);
-  const [isReportOpen, setIsReportOpen] = React.useState(false);
 
   const displayName = profile.full_name || profile.username;
   const roleLabel = ROLE_LABELS[profile.role];
@@ -121,19 +119,22 @@ export function DashboardCommandCenter({
             </Link>
           </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={() => setIsReportOpen(true)}
-            className="h-12 justify-between px-4 text-sm font-semibold"
-          >
-            <span className="flex items-center gap-2.5">
-              <BarChart3 className="h-4 w-4 text-primary" />
-              View Reports
-            </span>
-            <ArrowRight className="h-4 w-4 text-muted-foreground" />
-          </Button>
+          {profile.role !== "member" && (
+            <Button
+              asChild
+              variant="outline"
+              size="lg"
+              className="h-12 justify-between px-4 text-sm font-semibold"
+            >
+              <Link href="/reports">
+                <span className="flex items-center gap-2.5">
+                  <BarChart3 className="h-4 w-4 text-primary" />
+                  View Reports
+                </span>
+                <ArrowRight className="h-4 w-4 text-muted-foreground" />
+              </Link>
+            </Button>
+          )}
         </div>
 
         {/* Role-based Quick Add Actions */}
@@ -241,13 +242,6 @@ export function DashboardCommandCenter({
         actorCrossZone={profile.assigned_cross_zone}
         actorLevel={profile.assigned_level}
         onSuccess={() => router.refresh()}
-      />
-
-      <MonthlyReportModal
-        key={`dash-report-${isReportOpen}`}
-        open={isReportOpen}
-        onOpenChange={setIsReportOpen}
-        defaultCrossZone={profile.assigned_cross_zone}
       />
     </div>
   );

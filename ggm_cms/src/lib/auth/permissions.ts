@@ -76,3 +76,44 @@ export function canManageUsers(role: UserRole): boolean {
 export function canViewAuditLogs(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
 }
+
+export function canViewReports(role: UserRole): boolean {
+  return role !== "member";
+}
+
+export function getReportScope(
+  profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">
+): {
+  lockedCrossZone: CrossZone | null;
+  lockedLevel: Level | null;
+  scopeLabel: string;
+} {
+  if (profile.role === "admin" || profile.role === "pastor") {
+    return {
+      lockedCrossZone: null,
+      lockedLevel: null,
+      scopeLabel: "All Church Data",
+    };
+  }
+  if (profile.role === "level_pastor" || profile.role === "level_head") {
+    return {
+      lockedCrossZone: null,
+      lockedLevel: profile.assigned_level ?? null,
+      scopeLabel: profile.assigned_level
+        ? `${profile.assigned_level} Across All Zones`
+        : "Assigned Level Across All Zones",
+    };
+  }
+  if (profile.role === "leader") {
+    return {
+      lockedCrossZone: profile.assigned_cross_zone,
+      lockedLevel: null,
+      scopeLabel: `${profile.assigned_cross_zone} Cross Zone`,
+    };
+  }
+  return {
+    lockedCrossZone: profile.assigned_cross_zone,
+    lockedLevel: profile.assigned_level ?? null,
+    scopeLabel: "Restricted",
+  };
+}
