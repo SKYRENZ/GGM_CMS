@@ -56,6 +56,7 @@ export const AUDIT_ACTIONS = [
   "Person Created",
   "Person Updated",
   "Person Deleted",
+  "Bulk Import",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

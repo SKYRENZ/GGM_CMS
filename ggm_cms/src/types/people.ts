@@ -26,7 +26,7 @@ export const LEVELS = [
 ] as const;
 export type Level = (typeof LEVELS)[number];
 
-export const STATUSES = ["Community", "Person of Peace"] as const;
+export const STATUSES = ["Community", "Person of Peace", "Member"] as const;
 export type PersonStatus = (typeof STATUSES)[number];
 
 export const ACTION_STEPS = [

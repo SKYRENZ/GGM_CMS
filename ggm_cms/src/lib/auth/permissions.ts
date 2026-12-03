@@ -81,6 +81,19 @@ export function canViewReports(role: UserRole): boolean {
   return role !== "member";
 }
 
+/**
+ * Only Admin, Pastor, Level Pastor, and Level Head can bulk import people records.
+ * Leader and Member cannot import.
+ */
+export function canBulkImport(role: UserRole): boolean {
+  return (
+    role === "admin" ||
+    role === "pastor" ||
+    role === "level_pastor" ||
+    role === "level_head"
+  );
+}
+
 export function getReportScope(
   profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">
 ): {
@@ -88,20 +101,16 @@ export function getReportScope(
   lockedLevel: Level | null;
   scopeLabel: string;
 } {
-  if (profile.role === "admin" || profile.role === "pastor") {
+  if (
+    profile.role === "admin" ||
+    profile.role === "pastor" ||
+    profile.role === "level_pastor" ||
+    profile.role === "level_head"
+  ) {
     return {
       lockedCrossZone: null,
       lockedLevel: null,
       scopeLabel: "All Church Data",
-    };
-  }
-  if (profile.role === "level_pastor" || profile.role === "level_head") {
-    return {
-      lockedCrossZone: null,
-      lockedLevel: profile.assigned_level ?? null,
-      scopeLabel: profile.assigned_level
-        ? `${profile.assigned_level} Across All Zones`
-        : "Assigned Level Across All Zones",
     };
   }
   if (profile.role === "leader") {

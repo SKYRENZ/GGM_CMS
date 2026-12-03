@@ -1,9 +1,10 @@
 import { Badge } from "@/components/ui/badge";
 import type { ActionStep, Level, PersonStatus } from "@/types/people";
 
-const STATUS_VARIANTS: Record<PersonStatus, "info" | "warning"> = {
+const STATUS_VARIANTS: Record<PersonStatus, "info" | "warning" | "success"> = {
   Community: "info",
   "Person of Peace": "warning",
+  Member: "success",
 };
 
 export function StatusBadge({ status }: { status: PersonStatus }) {

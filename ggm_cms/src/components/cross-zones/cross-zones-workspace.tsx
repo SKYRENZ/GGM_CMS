@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
@@ -12,6 +13,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Upload,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,7 +49,11 @@ import {
   type PersonStatus,
 } from "@/types/people";
 import type { UserRole } from "@/types/auth";
-import { canEditPeopleRecord, canModifyRecords } from "@/lib/auth/permissions";
+import {
+  canBulkImport,
+  canEditPeopleRecord,
+  canModifyRecords,
+} from "@/lib/auth/permissions";
 import { fetchPeopleAction } from "@/app/(dashboard)/cross-zones/actions";
 
 interface CrossZonesWorkspaceProps {
@@ -358,6 +364,14 @@ export function CrossZonesWorkspace({
             </div>
 
             <div className="flex items-center gap-2">
+              {canBulkImport(userRole) && (
+                <Button variant="outline" asChild>
+                  <Link href="/bulk-import">
+                    <Upload className="h-4 w-4" />
+                    Bulk Import
+                  </Link>
+                </Button>
+              )}
               {canAddRecords ? (
                 <Button onClick={handleOpenAdd}>
                   <Plus className="h-4 w-4" />

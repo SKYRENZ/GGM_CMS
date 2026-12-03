@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   Settings,
   ShieldCheck,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { logoutAction } from "@/app/(auth)/actions";
+import { canBulkImport } from "@/lib/auth/permissions";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 
 interface DashboardShellProps {
@@ -50,6 +52,7 @@ function SidebarContent({
 }: SidebarContentProps) {
   const isAdmin = profile?.role === "admin";
   const showReports = profile?.role !== "member";
+  const showBulkImport = profile ? canBulkImport(profile.role) : false;
 
   const navItems = [
     {
@@ -64,6 +67,16 @@ function SidebarContent({
       icon: MapPin,
       badge: 0,
     },
+    ...(showBulkImport
+      ? [
+          {
+            label: "Bulk Import",
+            href: "/bulk-import",
+            icon: Upload,
+            badge: 0,
+          },
+        ]
+      : []),
     {
       label: "Ministers",
       href: "/ministers",
