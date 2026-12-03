@@ -31,9 +31,9 @@ const baseMinisterSchema = z.object({
     .max(150, "Social media handle or link is too long")
     .optional()
     .or(z.literal("")),
-  role: z.enum(USER_ROLES, {
-    message: "Please select a role",
-  }),
+  roles: z
+    .array(z.enum(USER_ROLES))
+    .min(1, "Please select at least one role"),
   assigned_cross_zone: z.enum(CROSS_ZONES, {
     message: "Please select a Cross Zone",
   }),
@@ -59,17 +59,20 @@ const baseMinisterSchema = z.object({
 });
 
 function validateRoleAssignment(
-  data: { role: (typeof USER_ROLES)[number]; assigned_level?: (typeof LEVELS)[number] | null },
+  data: {
+    roles: (typeof USER_ROLES)[number][];
+    assigned_level?: (typeof LEVELS)[number] | null;
+  },
   ctx: z.RefinementCtx
 ) {
-  if (
-    (data.role === "level_pastor" || data.role === "level_head") &&
-    !data.assigned_level
-  ) {
+  const needsLevel = data.roles.some(
+    (r) => r === "level_pastor" || r === "level_head"
+  );
+  if (needsLevel && !data.assigned_level) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["assigned_level"],
-      message: "Assigned Level is required for this role",
+      message: "Assigned Level is required for Level Pastor / Level Head",
     });
   }
 }

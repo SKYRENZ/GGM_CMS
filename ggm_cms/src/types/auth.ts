@@ -32,6 +32,7 @@ export interface UserProfile {
   mobile_number: string | null;
   social_media: string | null;
   role: UserRole;
+  roles?: UserRole[];
   assigned_cross_zone: CrossZone;
   assigned_level: Level | null;
   status: AccountStatus;
@@ -42,6 +43,31 @@ export interface UserProfile {
   date_joined_ministry: string | null;
   created_at: string;
   updated_at: string;
+}
+
+const ROLE_PRIORITY: readonly UserRole[] = [
+  "admin",
+  "pastor",
+  "level_pastor",
+  "level_head",
+  "leader",
+  "member",
+];
+
+export function getPrimaryRole(roles: readonly UserRole[]): UserRole {
+  for (const r of ROLE_PRIORITY) {
+    if (roles.includes(r)) return r;
+  }
+  return roles[0] ?? "member";
+}
+
+export function getUserRoles(
+  profile: Pick<UserProfile, "role" | "roles">
+): UserRole[] {
+  if (profile.roles && profile.roles.length > 0) {
+    return profile.roles;
+  }
+  return [profile.role];
 }
 
 export const AUDIT_ACTIONS = [

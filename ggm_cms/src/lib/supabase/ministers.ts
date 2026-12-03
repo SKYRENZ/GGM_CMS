@@ -39,7 +39,7 @@ async function queryMinisterAccounts(
   }
 
   if (filters.role && filters.role !== "all") {
-    query = query.eq("role", filters.role);
+    query = query.contains("roles", [filters.role]);
   }
 
   if (filters.status && filters.status !== "all") {

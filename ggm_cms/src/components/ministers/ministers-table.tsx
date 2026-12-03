@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ROLE_LABELS, type UserProfile } from "@/types/auth";
+import { getUserRoles, ROLE_LABELS, type UserProfile } from "@/types/auth";
 
 interface MinistersTableProps {
   ministers: UserProfile[];
@@ -106,8 +106,10 @@ export const MinistersTable = React.memo(function MinistersTable({
                 </div>
 
                 <p className="truncate text-xs text-muted-foreground">
-                  {ROLE_LABELS[minister.role]} &bull;{" "}
-                  {minister.assigned_level || "All Levels"}
+                  {getUserRoles(minister)
+                    .map((r) => ROLE_LABELS[r])
+                    .join(", ")}{" "}
+                  &bull; {minister.assigned_level || "All Levels"}
                 </p>
               </div>
 
@@ -158,9 +160,13 @@ export const MinistersTable = React.memo(function MinistersTable({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline">
-                      {ROLE_LABELS[minister.role]}
-                    </Badge>
+                    <div className="flex flex-wrap gap-1">
+                      {getUserRoles(minister).map((r) => (
+                        <Badge key={r} variant="outline">
+                          {ROLE_LABELS[r]}
+                        </Badge>
+                      ))}
+                    </div>
                   </TableCell>
                   <TableCell>{minister.assigned_cross_zone}</TableCell>
                   <TableCell>

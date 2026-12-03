@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ROLE_LABELS, type UserProfile } from "@/types/auth";
+import { getUserRoles, ROLE_LABELS, type UserProfile } from "@/types/auth";
 import { DEFAULT_TEMP_PASSWORD } from "@/lib/auth/permissions";
 import { resetMinisterPasswordAction } from "@/app/(dashboard)/ministers/actions";
 import { cn } from "@/lib/utils";
@@ -191,7 +191,9 @@ export function ViewMinisterModal({
                     Role
                   </span>
                   <span className="font-medium">
-                    {ROLE_LABELS[minister.role]}
+                    {getUserRoles(minister)
+                      .map((r) => ROLE_LABELS[r])
+                      .join(", ")}
                   </span>
                 </div>
                 <div className="flex items-center justify-between px-3.5 py-2.5">

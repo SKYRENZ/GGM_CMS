@@ -7,7 +7,7 @@ import { CACHE_TAGS } from "@/lib/cache/tags";
 import type { UserProfile } from "@/types/auth";
 
 export const PROFILE_SELECT_COLUMNS =
-  "id, username, full_name, mobile_number, social_media, role, assigned_cross_zone, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
+  "id, username, full_name, mobile_number, social_media, role, roles, assigned_cross_zone, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
 
 export function usernameToInternalEmail(username: string): string {
   return `${username.trim().toLowerCase()}@ggm-cms.local`;

@@ -31,7 +31,12 @@ import {
   type CreateMinisterAccountValues,
   type UpdateMinisterAccountValues,
 } from "@/lib/validations/minister";
-import type { AccountStatus, UserProfile } from "@/types/auth";
+import {
+  getPrimaryRole,
+  getUserRoles,
+  type AccountStatus,
+  type UserProfile,
+} from "@/types/auth";
 
 export interface MinisterActionResult<T = void> {
   success: boolean;
@@ -77,11 +82,15 @@ export async function createMinisterAccountAction(
   try {
     const actor = await requireApprovedProfile();
     const data = parsed.data;
+    const primaryRole = getPrimaryRole(data.roles);
 
-    if (!canCreateAccountWithRole(actor.role, data.role)) {
+    const unauthorizedRole = data.roles.find(
+      (r) => !canCreateAccountWithRole(actor.role, r)
+    );
+    if (unauthorizedRole) {
       return {
         success: false,
-        error: `Your role does not have permission to create ${data.role} accounts.`,
+        error: `Your role does not have permission to create ${unauthorizedRole} accounts.`,
       };
     }
 
@@ -117,7 +126,7 @@ export async function createMinisterAccountAction(
           username: data.username,
           full_name: data.full_name,
           assigned_cross_zone: data.assigned_cross_zone,
-          role: data.role,
+          role: primaryRole,
         },
       });
 
@@ -136,7 +145,8 @@ export async function createMinisterAccountAction(
         full_name: data.full_name,
         mobile_number: data.mobile_number,
         social_media: data.social_media,
-        role: data.role,
+        role: primaryRole,
+        roles: data.roles,
         assigned_cross_zone: data.assigned_cross_zone,
         assigned_level: data.assigned_level ?? null,
         status: data.status,
@@ -163,7 +173,8 @@ export async function createMinisterAccountAction(
       targetUserId: createdAuth.user.id,
       targetUsername: data.username,
       details: {
-        role: data.role,
+        role: primaryRole,
+        roles: data.roles,
         assigned_cross_zone: data.assigned_cross_zone,
         assigned_level: data.assigned_level ?? null,
       },
@@ -221,13 +232,16 @@ export async function updateMinisterAccountAction(
     }
 
     const data = parsed.data;
-    if (
-      data.role !== existing.role &&
-      !canCreateAccountWithRole(actor.role, data.role)
-    ) {
+    const primaryRole = getPrimaryRole(data.roles);
+    const existingRoles = getUserRoles(existing);
+
+    const unauthorizedNewRole = data.roles.find(
+      (r) => !existingRoles.includes(r) && !canCreateAccountWithRole(actor.role, r)
+    );
+    if (unauthorizedNewRole) {
       return {
         success: false,
-        error: `Your role cannot assign the ${data.role} role.`,
+        error: `Your role cannot assign the ${unauthorizedNewRole} role.`,
       };
     }
 
@@ -237,7 +251,8 @@ export async function updateMinisterAccountAction(
         full_name: data.full_name,
         mobile_number: data.mobile_number,
         social_media: data.social_media,
-        role: data.role,
+        role: primaryRole,
+        roles: data.roles,
         assigned_cross_zone: data.assigned_cross_zone,
         assigned_level: data.assigned_level ?? null,
         status: data.status,
@@ -257,14 +272,17 @@ export async function updateMinisterAccountAction(
     }
 
     // Record granular audit logs
-    if (data.role !== existing.role) {
+    const rolesChanged =
+      data.roles.length !== existingRoles.length ||
+      data.roles.some((r) => !existingRoles.includes(r));
+    if (rolesChanged) {
       await recordAuditLog(db, {
         action: "Role Changed",
         performedBy: actor.id,
         performedByUsername: actor.username,
         targetUserId: id,
         targetUsername: existing.username,
-        details: { from: existing.role, to: data.role },
+        details: { from: existingRoles, to: data.roles },
       });
     }
     if (data.assigned_cross_zone !== existing.assigned_cross_zone) {

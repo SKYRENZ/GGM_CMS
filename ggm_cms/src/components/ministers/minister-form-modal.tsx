@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
 import {
   ACCOUNT_STATUSES,
+  getUserRoles,
   ROLE_LABELS,
   type AccountStatus,
   type UserProfile,
@@ -58,7 +59,7 @@ interface FormState {
   username: string;
   mobile_number: string;
   social_media: string;
-  role: UserRole;
+  roles: UserRole[];
   assigned_cross_zone: CrossZone;
   assigned_level: Level | null;
   status: AccountStatus;
@@ -77,43 +78,32 @@ interface RoleFieldConfig {
   showPositionTitle: boolean;
 }
 
-function getRoleFieldConfig(role: UserRole): RoleFieldConfig {
-  switch (role) {
-    case "member":
-      return {
-        showCrossZone: true,
-        crossZoneRequired: true,
-        showLevel: false,
-        levelRequired: false,
-        showPositionTitle: false,
-      };
-    case "leader":
-      return {
-        showCrossZone: true,
-        crossZoneRequired: true,
-        showLevel: true,
-        levelRequired: false,
-        showPositionTitle: true,
-      };
-    case "level_pastor":
-    case "level_head":
-      return {
-        showCrossZone: true,
-        crossZoneRequired: false,
-        showLevel: true,
-        levelRequired: true,
-        showPositionTitle: true,
-      };
-    case "pastor":
-    case "admin":
-      return {
-        showCrossZone: false,
-        crossZoneRequired: false,
-        showLevel: false,
-        levelRequired: false,
-        showPositionTitle: true,
-      };
+function getRoleFieldConfig(roles: UserRole[]): RoleFieldConfig {
+  if (roles.length === 0) {
+    return {
+      showCrossZone: true,
+      crossZoneRequired: false,
+      showLevel: false,
+      levelRequired: false,
+      showPositionTitle: true,
+    };
   }
+
+  return {
+    showCrossZone: roles.some((r) => r !== "admin"),
+    crossZoneRequired: roles.some((r) => r === "member" || r === "leader"),
+    showLevel: roles.some(
+      (r) =>
+        r === "pastor" ||
+        r === "level_pastor" ||
+        r === "level_head" ||
+        r === "leader"
+    ),
+    levelRequired: roles.some(
+      (r) => r === "level_pastor" || r === "level_head"
+    ),
+    showPositionTitle: roles.some((r) => r !== "member"),
+  };
 }
 
 function getInitialValues(
@@ -128,7 +118,7 @@ function getInitialValues(
       username: minister.username,
       mobile_number: minister.mobile_number ?? "",
       social_media: minister.social_media ?? "",
-      role: minister.role,
+      roles: getUserRoles(minister),
       assigned_cross_zone: minister.assigned_cross_zone,
       assigned_level: minister.assigned_level ?? null,
       status: minister.status,
@@ -141,14 +131,14 @@ function getInitialValues(
   const defaultRole: UserRole = creatableRoles.includes("member")
     ? "member"
     : (creatableRoles[0] ?? "member");
-  const config = getRoleFieldConfig(defaultRole);
+  const config = getRoleFieldConfig([defaultRole]);
 
   return {
     full_name: "",
     username: "",
     mobile_number: "",
     social_media: "",
-    role: defaultRole,
+    roles: [defaultRole],
     assigned_cross_zone: actorCrossZone ?? CROSS_ZONES[0],
     assigned_level: config.showLevel ? (actorLevel ?? null) : null,
     status: "Active",
@@ -193,7 +183,7 @@ function MinisterFormContent({
   const [isAdvancedOpen, setIsAdvancedOpen] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
-  const roleConfig = getRoleFieldConfig(values.role);
+  const roleConfig = getRoleFieldConfig(values.roles);
 
   function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -202,17 +192,22 @@ function MinisterFormContent({
     }
   }
 
-  function handleRoleChange(nextRole: UserRole) {
-    const nextConfig = getRoleFieldConfig(nextRole);
+  function handleToggleRole(role: UserRole) {
+    const exists = values.roles.includes(role);
+    const nextRoles = exists
+      ? values.roles.filter((r) => r !== role)
+      : [...values.roles, role];
+    const nextConfig = getRoleFieldConfig(nextRoles);
+
     setValues((prev) => ({
       ...prev,
-      role: nextRole,
+      roles: nextRoles,
       assigned_level: nextConfig.showLevel ? prev.assigned_level : null,
       position_title: nextConfig.showPositionTitle ? prev.position_title : "",
     }));
     setErrors((prev) => ({
       ...prev,
-      role: undefined,
+      roles: undefined,
       assigned_cross_zone: undefined,
       assigned_level: undefined,
       position_title: undefined,
@@ -278,8 +273,10 @@ function MinisterFormContent({
   }
 
   const roleOptions = React.useMemo(() => {
-    if (isEditing && minister && !creatableRoles.includes(minister.role)) {
-      return [minister.role, ...creatableRoles];
+    if (isEditing && minister) {
+      const existingRoles = getUserRoles(minister);
+      const extra = existingRoles.filter((r) => !creatableRoles.includes(r));
+      return [...extra, ...creatableRoles];
     }
     return creatableRoles;
   }, [isEditing, minister, creatableRoles]);
@@ -413,28 +410,40 @@ function MinisterFormContent({
                 Ministry Assignment
               </h4>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="m-role">
-                    Role <RequiredTag />
+                  <Label>
+                    Role(s) <RequiredTag />{" "}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      (Select one or more)
+                    </span>
                   </Label>
-                  <Select
-                    value={values.role}
-                    onValueChange={(val) => handleRoleChange(val as UserRole)}
-                  >
-                    <SelectTrigger id="m-role">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {roleOptions.map((r) => (
-                        <SelectItem key={r} value={r}>
+                  <div className="flex flex-wrap gap-2">
+                    {roleOptions.map((r) => {
+                      const selected = values.roles.includes(r);
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => handleToggleRole(r)}
+                          className={cn(
+                            "rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+                            selected
+                              ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                              : "border-border bg-background text-foreground hover:bg-muted"
+                          )}
+                        >
                           {ROLE_LABELS[r]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {errors.roles && (
+                    <p className="text-xs text-destructive">{errors.roles}</p>
+                  )}
                 </div>
 
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="m-status">Status</Label>
                   <Select
@@ -541,6 +550,7 @@ function MinisterFormContent({
                     )}
                   </div>
                 )}
+              </div>
               </div>
             </div>
 
