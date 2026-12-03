@@ -271,9 +271,7 @@ export function MinisterFormModal({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="m-mobile">
-                  Mobile Number <RequiredTag />
-                </Label>
+                <Label htmlFor="m-mobile">Mobile Number</Label>
                 <Input
                   id="m-mobile"
                   type="tel"
@@ -289,9 +287,7 @@ export function MinisterFormModal({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="m-social">
-                  Social Media <RequiredTag />
-                </Label>
+                <Label htmlFor="m-social">Social Media</Label>
                 <Input
                   id="m-social"
                   placeholder="e.g. fb.com/juandelacruz"

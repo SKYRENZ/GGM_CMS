@@ -21,13 +21,15 @@ export const createMinisterAccountSchema = z.object({
   mobile_number: z
     .string()
     .trim()
-    .min(4, "Mobile number is required")
-    .max(30, "Mobile number is too long"),
+    .max(30, "Mobile number is too long")
+    .optional()
+    .or(z.literal("")),
   social_media: z
     .string()
     .trim()
-    .min(2, "Social media handle or link is required")
-    .max(150, "Social media handle or link is too long"),
+    .max(150, "Social media handle or link is too long")
+    .optional()
+    .or(z.literal("")),
   role: z.enum(USER_ROLES, {
     message: "Please select a role",
   }),
