@@ -1,5 +1,8 @@
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PROFILE_SELECT_COLUMNS } from "@/lib/auth/session";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { CACHE_TAGS } from "@/lib/cache/tags";
 import type { AccountStatus, UserProfile, UserRole } from "@/types/auth";
 import type { CrossZone, Level } from "@/types/people";
 
@@ -17,7 +20,7 @@ export interface MinisterSummaryStats {
   inactive: number;
 }
 
-export async function getMinisterAccounts(
+async function queryMinisterAccounts(
   supabase: SupabaseClient,
   filters: MinisterFilterParams = {}
 ): Promise<UserProfile[]> {
@@ -59,6 +62,27 @@ export async function getMinisterAccounts(
   return (data ?? []) as UserProfile[];
 }
 
+async function getCachedMinisterAccounts(
+  filters: MinisterFilterParams
+): Promise<UserProfile[] | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.ministersList);
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+  return queryMinisterAccounts(adminClient, filters);
+}
+
+export async function getMinisterAccounts(
+  supabase: SupabaseClient,
+  filters: MinisterFilterParams = {}
+): Promise<UserProfile[]> {
+  const cached = await getCachedMinisterAccounts(filters);
+  if (cached !== null) return cached;
+  return queryMinisterAccounts(supabase, filters);
+}
+
 export async function getMinisterAccountById(
   supabase: SupabaseClient,
   id: string
@@ -77,7 +101,7 @@ export async function getMinisterAccountById(
   return data as UserProfile;
 }
 
-export async function getMinisterSummaryStats(
+async function queryMinisterSummaryStats(
   supabase: SupabaseClient
 ): Promise<MinisterSummaryStats> {
   const { data, error } = await supabase
@@ -98,4 +122,22 @@ export async function getMinisterSummaryStats(
     active,
     inactive,
   };
+}
+
+async function getCachedMinisterSummaryStats(): Promise<MinisterSummaryStats | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.ministersList);
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+  return queryMinisterSummaryStats(adminClient);
+}
+
+export async function getMinisterSummaryStats(
+  supabase: SupabaseClient
+): Promise<MinisterSummaryStats> {
+  const cached = await getCachedMinisterSummaryStats();
+  if (cached !== null) return cached;
+  return queryMinisterSummaryStats(supabase);
 }

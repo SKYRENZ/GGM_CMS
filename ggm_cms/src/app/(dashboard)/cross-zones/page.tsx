@@ -3,6 +3,9 @@ import { connection } from "next/server";
 import { CrossZonesWorkspace } from "@/components/cross-zones/cross-zones-workspace";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireApprovedProfile } from "@/lib/auth/session";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getCrossZoneCounts, getPeople } from "@/lib/supabase/people";
+import { CROSS_ZONES, type CrossZone } from "@/types/people";
 
 function CrossZonesFallback() {
   return (
@@ -20,22 +23,49 @@ function CrossZonesFallback() {
   );
 }
 
-async function CrossZonesContent() {
+async function CrossZonesContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ zone?: string }>;
+}) {
   await connection();
-  const profile = await requireApprovedProfile();
+  const [profile, resolvedSearchParams, supabase] = await Promise.all([
+    requireApprovedProfile(),
+    searchParams,
+    createServerSupabaseClient(),
+  ]);
+
+  const zoneParam = resolvedSearchParams?.zone;
+  const initialZone: CrossZone =
+    zoneParam && (CROSS_ZONES as readonly string[]).includes(zoneParam)
+      ? (zoneParam as CrossZone)
+      : profile.assigned_cross_zone;
+
+  const [initialPeople, initialCounts] = await Promise.all([
+    getPeople(supabase, { cross_zone: initialZone }),
+    getCrossZoneCounts(supabase),
+  ]);
+
   return (
     <CrossZonesWorkspace
       userRole={profile.role}
       assignedCrossZone={profile.assigned_cross_zone}
       assignedLevel={profile.assigned_level}
+      initialZone={initialZone}
+      initialPeople={initialPeople}
+      initialCounts={initialCounts}
     />
   );
 }
 
-export default function CrossZonesPage() {
+export default function CrossZonesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ zone?: string }>;
+}) {
   return (
     <Suspense fallback={<CrossZonesFallback />}>
-      <CrossZonesContent />
+      <CrossZonesContent searchParams={searchParams} />
     </Suspense>
   );
 }

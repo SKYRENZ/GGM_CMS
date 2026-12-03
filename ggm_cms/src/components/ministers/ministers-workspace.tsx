@@ -53,9 +53,15 @@ interface MinistersWorkspaceProps {
     UserProfile,
     "id" | "role" | "assigned_cross_zone" | "assigned_level"
   >;
+  initialMinisters: UserProfile[];
+  initialStats: MinisterSummaryStats;
 }
 
-export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
+export function MinistersWorkspace({
+  actorProfile,
+  initialMinisters,
+  initialStats,
+}: MinistersWorkspaceProps) {
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [zoneFilter, setZoneFilter] = React.useState<CrossZone | "all">("all");
@@ -74,13 +80,11 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
     "all"
   );
 
-  const [ministers, setMinisters] = React.useState<UserProfile[]>([]);
-  const [stats, setStats] = React.useState<MinisterSummaryStats>({
-    total: 0,
-    active: 0,
-    inactive: 0,
-  });
-  const [isLoading, setIsLoading] = React.useState(true);
+  const [ministers, setMinisters] =
+    React.useState<UserProfile[]>(initialMinisters);
+  const [stats, setStats] = React.useState<MinisterSummaryStats>(initialStats);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const hasSkippedInitialFetch = React.useRef(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   const [isFormOpen, setIsFormOpen] = React.useState(false);
@@ -123,6 +127,11 @@ export function MinistersWorkspace({ actorProfile }: MinistersWorkspaceProps) {
   }, [debouncedSearch, zoneFilter, levelFilter, roleFilter, statusFilter]);
 
   React.useEffect(() => {
+    if (!hasSkippedInitialFetch.current) {
+      hasSkippedInitialFetch.current = true;
+      return;
+    }
+
     let cancelled = false;
 
     async function run() {

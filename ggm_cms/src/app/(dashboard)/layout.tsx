@@ -2,8 +2,10 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { DashboardShell } from "@/components/layout/sidebar";
 import { DashboardShellSkeleton } from "@/components/layout/dashboard-skeleton";
-import { requireApprovedProfile } from "@/lib/auth/session";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import {
+  getPendingUsersCount,
+  requireApprovedProfile,
+} from "@/lib/auth/session";
 
 async function AuthenticatedShell({
   children,
@@ -12,16 +14,8 @@ async function AuthenticatedShell({
 }) {
   await connection();
   const profile = await requireApprovedProfile();
-  const supabase = await createServerSupabaseClient();
-
-  let pendingUsersCount = 0;
-  if (profile.role === "admin") {
-    const { count } = await supabase
-      .from("profiles")
-      .select("id", { count: "exact", head: true })
-      .eq("approval_status", "pending");
-    pendingUsersCount = count ?? 0;
-  }
+  const pendingUsersCount =
+    profile.role === "admin" ? await getPendingUsersCount() : 0;
 
   return (
     <DashboardShell profile={profile} pendingUsersCount={pendingUsersCount}>

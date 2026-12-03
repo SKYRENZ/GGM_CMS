@@ -38,7 +38,6 @@ import {
 } from "@/components/ui/list-container";
 import {
   ACTION_STEPS,
-  CROSS_ZONES,
   LEVELS,
   STATUSES,
   type ActionStep,
@@ -55,33 +54,21 @@ interface CrossZonesWorkspaceProps {
   userRole: UserRole;
   assignedCrossZone: CrossZone;
   assignedLevel: Level | null;
+  initialZone: CrossZone;
+  initialPeople: Person[];
+  initialCounts: Record<CrossZone, number>;
 }
-
-function resolveInitialZone(
-  zoneParam: string | null,
-  fallbackZone: CrossZone
-): CrossZone {
-  if (zoneParam && (CROSS_ZONES as readonly string[]).includes(zoneParam)) {
-    return zoneParam as CrossZone;
-  }
-  return fallbackZone;
-}
-
-const EMPTY_COUNTS = Object.fromEntries(
-  CROSS_ZONES.map((z) => [z, 0])
-) as Record<CrossZone, number>;
 
 export function CrossZonesWorkspace({
   userRole,
   assignedCrossZone,
   assignedLevel,
+  initialZone,
+  initialPeople,
+  initialCounts,
 }: CrossZonesWorkspaceProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialZone = resolveInitialZone(
-    searchParams.get("zone"),
-    assignedCrossZone
-  );
 
   const [selectedZone, setSelectedZone] =
     React.useState<CrossZone>(initialZone);
@@ -108,10 +95,11 @@ export function CrossZonesWorkspace({
   // Mobile More Actions menu
   const [isMoreMenuOpen, setIsMoreMenuOpen] = React.useState(false);
 
-  const [people, setPeople] = React.useState<Person[]>([]);
+  const [people, setPeople] = React.useState<Person[]>(initialPeople);
   const [counts, setCounts] =
-    React.useState<Record<CrossZone, number>>(EMPTY_COUNTS);
-  const [isLoading, setIsLoading] = React.useState(true);
+    React.useState<Record<CrossZone, number>>(initialCounts);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const hasSkippedInitialFetch = React.useRef(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   // Modal states
@@ -155,6 +143,11 @@ export function CrossZonesWorkspace({
   }, [selectedZone, debouncedSearch, levelFilter, statusFilter, actionStepFilter]);
 
   React.useEffect(() => {
+    if (!hasSkippedInitialFetch.current) {
+      hasSkippedInitialFetch.current = true;
+      return;
+    }
+
     let cancelled = false;
 
     async function run() {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CROSS_ZONES, LEVELS } from "@/types/people";
 import { ACCOUNT_STATUSES, USER_ROLES } from "@/types/auth";
 
-export const createMinisterAccountSchema = z.object({
+const baseMinisterSchema = z.object({
   full_name: z
     .string()
     .trim()
@@ -57,9 +57,29 @@ export const createMinisterAccountSchema = z.object({
     .or(z.literal("")),
 });
 
-export const updateMinisterAccountSchema = createMinisterAccountSchema.omit({
-  username: true,
-});
+function validateRoleAssignment(
+  data: { role: (typeof USER_ROLES)[number]; assigned_level?: (typeof LEVELS)[number] | null },
+  ctx: z.RefinementCtx
+) {
+  if (
+    (data.role === "level_pastor" || data.role === "level_head") &&
+    !data.assigned_level
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["assigned_level"],
+      message: "Assigned Level is required for this role",
+    });
+  }
+}
+
+export const createMinisterAccountSchema = baseMinisterSchema.superRefine(
+  validateRoleAssignment
+);
+
+export const updateMinisterAccountSchema = baseMinisterSchema
+  .omit({ username: true })
+  .superRefine(validateRoleAssignment);
 
 export type CreateMinisterAccountValues = z.infer<
   typeof createMinisterAccountSchema

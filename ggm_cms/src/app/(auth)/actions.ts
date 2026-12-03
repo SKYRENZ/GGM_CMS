@@ -9,6 +9,7 @@ import {
   usernameToInternalEmail,
 } from "@/lib/auth/session";
 import { DEFAULT_TEMP_PASSWORD } from "@/lib/auth/permissions";
+import { invalidateProfileCaches } from "@/lib/cache/tags";
 import { recordAuditLog } from "@/lib/supabase/audit";
 import {
   loginSchema,
@@ -152,6 +153,7 @@ export async function signupAction(
       const supabase = await createServerSupabaseClient();
       await supabase.auth.signInWithPassword({ email, password });
 
+      invalidateProfileCaches({ userId: created.user?.id });
       return { success: true, redirectTo: "/pending" };
     }
 
@@ -172,6 +174,7 @@ export async function signupAction(
       return { success: false, error: error.message };
     }
 
+    invalidateProfileCaches({});
     return { success: true, redirectTo: "/pending" };
   } catch {
     return {
@@ -226,6 +229,7 @@ export async function changePasswordAction(values: {
       details: { reason: "First login password change" },
     });
 
+    invalidateProfileCaches({ userId: profile.id });
     return { success: true, redirectTo: "/" };
   } catch {
     return {

@@ -171,6 +171,7 @@ export async function createMinisterAccountAction(
 
     queueMaterializedViewRefresh(admin, "profiles");
     invalidateProfileCaches({
+      userId: createdAuth.user.id,
       crossZone: data.assigned_cross_zone,
       level: data.assigned_level ?? null,
     });
@@ -302,6 +303,7 @@ export async function updateMinisterAccountAction(
 
     queueMaterializedViewRefresh(db, "profiles");
     invalidateProfileCaches({
+      userId: id,
       crossZone: updated.assigned_cross_zone,
       level: updated.assigned_level,
     });
@@ -374,6 +376,7 @@ export async function toggleMinisterStatusAction(
 
     queueMaterializedViewRefresh(db, "profiles");
     invalidateProfileCaches({
+      userId: id,
       crossZone: updated.assigned_cross_zone,
       level: updated.assigned_level,
     });
@@ -435,6 +438,7 @@ export async function resetMinisterPasswordAction(
       details: { reset_to_temporary: true },
     });
 
+    invalidateProfileCaches({ userId: id });
     revalidatePath("/ministers");
     return { success: true };
   } catch (err) {

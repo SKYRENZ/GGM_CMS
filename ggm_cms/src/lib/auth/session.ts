@@ -1,5 +1,9 @@
+import { cache } from "react";
+import { cacheLife, cacheTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { CACHE_TAGS } from "@/lib/cache/tags";
 import type { UserProfile } from "@/types/auth";
 
 export const PROFILE_SELECT_COLUMNS =
@@ -9,18 +13,31 @@ export function usernameToInternalEmail(username: string): string {
   return `${username.trim().toLowerCase()}@ggm-cms.local`;
 }
 
-export async function getCurrentUserProfile(): Promise<UserProfile | null> {
+/**
+ * Deduplicates `supabase.auth.getUser()` per server request.
+ */
+export const getAuthenticatedUser = cache(async () => {
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  return user ?? null;
+});
 
-  if (!user) return null;
+async function getCachedProfileById(
+  userId: string
+): Promise<UserProfile | null | undefined> {
+  "use cache";
+  cacheTag(CACHE_TAGS.userProfile(userId));
+  cacheLife("minutes");
 
-  const { data: profile, error } = await supabase
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return undefined;
+
+  const { data: profile, error } = await adminClient
     .from("profiles")
     .select(PROFILE_SELECT_COLUMNS)
-    .eq("id", user.id)
+    .eq("id", userId)
     .single();
 
   if (error || !profile) {
@@ -30,12 +47,33 @@ export async function getCurrentUserProfile(): Promise<UserProfile | null> {
   return profile as UserProfile;
 }
 
-export async function requireApprovedProfile(): Promise<UserProfile> {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export const getCurrentUserProfile = cache(
+  async (): Promise<UserProfile | null> => {
+    const user = await getAuthenticatedUser();
+    if (!user) return null;
 
+    const cached = await getCachedProfileById(user.id);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select(PROFILE_SELECT_COLUMNS)
+      .eq("id", user.id)
+      .single();
+
+    if (error || !profile) {
+      return null;
+    }
+
+    return profile as UserProfile;
+  }
+);
+
+export const requireApprovedProfile = cache(async (): Promise<UserProfile> => {
+  const user = await getAuthenticatedUser();
   if (!user) {
     redirect("/login");
   }
@@ -54,12 +92,41 @@ export async function requireApprovedProfile(): Promise<UserProfile> {
   }
 
   return profile;
-}
+});
 
-export async function requireAdminProfile(): Promise<UserProfile> {
+export const requireAdminProfile = cache(async (): Promise<UserProfile> => {
   const profile = await requireApprovedProfile();
   if (profile.role !== "admin") {
     redirect("/cross-zones");
   }
   return profile;
+});
+
+async function getCachedPendingUsersCount(): Promise<number | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.pendingUsersCount);
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  const { count } = await adminClient
+    .from("profiles")
+    .select("id", { count: "exact", head: true })
+    .eq("approval_status", "pending");
+
+  return count ?? 0;
 }
+
+export const getPendingUsersCount = cache(async (): Promise<number> => {
+  const cached = await getCachedPendingUsersCount();
+  if (cached !== null) return cached;
+
+  const supabase = await createServerSupabaseClient();
+  const { count } = await supabase
+    .from("profiles")
+    .select("id", { count: "exact", head: true })
+    .eq("approval_status", "pending");
+
+  return count ?? 0;
+});

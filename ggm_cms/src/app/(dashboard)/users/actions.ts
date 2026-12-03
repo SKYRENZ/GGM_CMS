@@ -188,6 +188,7 @@ export async function updateUserAccessAction(input: {
 
     queueMaterializedViewRefresh(supabase, "profiles");
     invalidateProfileCaches({
+      userId: target.id,
       crossZone: target.assigned_cross_zone,
       level: target.assigned_level,
     });

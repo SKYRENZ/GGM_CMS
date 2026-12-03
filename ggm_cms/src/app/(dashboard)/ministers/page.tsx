@@ -1,12 +1,25 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import {
+  getMinisterAccounts,
+  getMinisterSummaryStats,
+} from "@/lib/supabase/ministers";
 import { MinistersWorkspace } from "@/components/ministers/ministers-workspace";
 import { Skeleton } from "@/components/ui/skeleton";
 
 async function MinistersContent() {
   await connection();
-  const profile = await requireApprovedProfile();
+  const [profile, supabase] = await Promise.all([
+    requireApprovedProfile(),
+    createServerSupabaseClient(),
+  ]);
+  const [initialMinisters, initialStats] = await Promise.all([
+    getMinisterAccounts(supabase, {}),
+    getMinisterSummaryStats(supabase),
+  ]);
+
   return (
     <MinistersWorkspace
       actorProfile={{
@@ -15,6 +28,8 @@ async function MinistersContent() {
         assigned_cross_zone: profile.assigned_cross_zone,
         assigned_level: profile.assigned_level,
       }}
+      initialMinisters={initialMinisters}
+      initialStats={initialStats}
     />
   );
 }

@@ -92,6 +92,7 @@ const MONTHS = [
 
 interface ReportsWorkspaceProps {
   initialSummary: ReportsSummaryStageData;
+  initialCharts: ReportsChartsStageData;
   initialFilters: ReportFilters;
 }
 
@@ -107,6 +108,7 @@ function getDefaultDateValue(row: ReportPersonRow): string | null {
 
 export function ReportsWorkspace({
   initialSummary,
+  initialCharts,
   initialFilters,
 }: ReportsWorkspaceProps) {
   const currentYear = new Date().getFullYear();
@@ -117,9 +119,9 @@ export function ReportsWorkspace({
 
   const [data, setData] = React.useState<ReportsSummaryStageData>(initialSummary);
   const [charts, setCharts] = React.useState<ReportsChartsStageData | null>(
-    null
+    initialCharts
   );
-  const [isChartsLoading, setIsChartsLoading] = React.useState(true);
+  const [isChartsLoading, setIsChartsLoading] = React.useState(false);
   const [filters, setFilters] = React.useState<ReportFilters>(initialFilters);
   const [isLoading, setIsLoading] = React.useState(false);
 
@@ -142,24 +144,6 @@ export function ReportsWorkspace({
   const lockedCrossZone = data.appliedScope.lockedCrossZone;
   const lockedLevel = data.appliedScope.lockedLevel;
   const scopeLabel = data.appliedScope.scopeLabel;
-
-  // Stage 2: Load Charts progressively after Stage 1 Summary renders
-  React.useEffect(() => {
-    let cancelled = false;
-    async function loadInitialCharts() {
-      setIsChartsLoading(true);
-      const res = await fetchReportsChartsAction(initialFilters);
-      if (cancelled) return;
-      setIsChartsLoading(false);
-      if (res.success && res.data) {
-        setCharts(res.data);
-      }
-    }
-    loadInitialCharts();
-    return () => {
-      cancelled = true;
-    };
-  }, [initialFilters]);
 
   const applyFilters = React.useCallback(async (next: ReportFilters) => {
     setFilters(next);

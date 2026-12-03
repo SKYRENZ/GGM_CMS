@@ -5,6 +5,9 @@ import type { CrossZone, Level } from "@/types/people";
 export const CACHE_TAGS = {
   dashboardActivity: "dashboard:activity",
   crossZoneCounts: "cross-zones:counts",
+  userProfile: (userId: string) => `profile:${userId}`,
+  pendingUsersCount: "profiles:pending-count",
+  ministersList: "profiles:ministers",
   reportsAll: "reports:all",
   reportsSummary: "reports:summary",
   reportsCharts: "reports:charts",
@@ -57,9 +60,15 @@ export function invalidatePeopleCaches(scope: {
  * Invalidate only the cache scopes affected by a profile/minister mutation.
  */
 export function invalidateProfileCaches(scope: {
+  userId?: string | null;
   crossZone?: CrossZone | null;
   level?: Level | null;
 }): void {
+  if (scope.userId) {
+    updateTag(CACHE_TAGS.userProfile(scope.userId));
+  }
+  updateTag(CACHE_TAGS.pendingUsersCount);
+  updateTag(CACHE_TAGS.ministersList);
   updateTag(CACHE_TAGS.reportsAll);
   updateTag(CACHE_TAGS.reportsSummary);
   updateTag(CACHE_TAGS.reportsCharts);
