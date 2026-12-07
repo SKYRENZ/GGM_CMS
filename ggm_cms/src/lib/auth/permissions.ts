@@ -86,6 +86,10 @@ export function canManageChurches(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
 }
 
+export function canAccessAdministration(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
+
 export function canBypassActionStepLock(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
 }
