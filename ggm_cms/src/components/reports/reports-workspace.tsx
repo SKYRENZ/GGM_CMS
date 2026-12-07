@@ -649,7 +649,7 @@ export function ReportsWorkspace({
         </Card>
       </section>
 
-      {/* SECTION 2: Follow-Up Needed (Compliance & Reporting Health) */}
+      {/* SECTION 2: Monthly Summary Submission */}
       <FollowUpSection data={followUp} isLoading={isFollowUpLoading} />
 
       {/* SECTION 3: Spiritual Progress */}
@@ -726,8 +726,11 @@ export function ReportsWorkspace({
         </section>
       )}
 
-      {/* SECTION 5: Growth Trends & Breakdowns */}
-      <section aria-label="Growth Trends" className="space-y-3">
+      {/* SECTION 4: Charts and Trends */}
+      <section aria-label="Charts and Trends" className="space-y-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Charts and Trends
+        </h2>
         {isChartsLoading || !charts ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Skeleton className="h-[220px] w-full" />
@@ -746,7 +749,7 @@ export function ReportsWorkspace({
         isLoading={isGatheringReportsLoading}
       />
 
-      {/* LOW PRIORITY SECTION: Overall Totals */}
+      {/* SECTION 5: Overall Totals */}
       <section aria-label="Overall Totals" className="space-y-3 border-t border-border pt-6">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Overall Totals
