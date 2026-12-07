@@ -3,16 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { ExternalLink, Sparkles } from "lucide-react";
-import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -97,51 +87,6 @@ export function GatheringsReportSection({
         ))}
       </div>
 
-      {/* 2. Attendance Trends Chart */}
-      {data.trends.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">
-              Gathering Attendance Trends
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={data.trends}
-                  margin={{ top: 8, right: 12, left: -16, bottom: 8 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: "0.5rem",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: "11px" }} />
-                  <Line
-                    type="monotone"
-                    dataKey="attendance"
-                    name="Total Attendance"
-                    stroke="#2563eb"
-                    strokeWidth={2}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="new_attendees"
-                    name="New Attendees"
-                    stroke="#10b981"
-                    strokeWidth={2}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-      )}
     </section>
   );
 }
