@@ -13,6 +13,7 @@ import {
   Phone,
   Plus,
   Route,
+  Sparkles,
   StickyNote,
   Trash2,
   User,
@@ -49,6 +50,8 @@ import {
   type ActionStepDeleteReason,
   type Person,
   type PersonActionStep,
+  type PersonGatheringAttendanceItem,
+  type PersonGatheringMembershipItem,
 } from "@/types/people";
 import type { UserRole } from "@/types/auth";
 import {
@@ -59,6 +62,7 @@ import {
   createPersonActionStepAction,
   deletePersonActionStepAction,
   fetchPersonActionStepsAction,
+  fetchPersonJourneyAction,
   unlockPersonActionStepAction,
   updatePersonActionStepAction,
 } from "@/app/(dashboard)/cross-zones/actions";
@@ -104,6 +108,15 @@ export function ViewPersonModal({
 }: ViewPersonModalProps) {
   const [activeTab, setActiveTab] = React.useState<ProfileTab>("details");
   const [steps, setSteps] = React.useState<PersonActionStep[]>([]);
+  const [gatheringAttendances, setGatheringAttendances] = React.useState<
+    PersonGatheringAttendanceItem[]
+  >([]);
+  const [gatheringMemberships, setGatheringMemberships] = React.useState<
+    PersonGatheringMembershipItem[]
+  >([]);
+  const [journeyFilter, setJourneyFilter] = React.useState<
+    "all" | "gatherings" | "action_steps" | "milestones"
+  >("all");
   const [isLoadingSteps, setIsLoadingSteps] = React.useState(false);
 
   // Add / Edit Action Step inline form
@@ -138,10 +151,12 @@ export function ViewPersonModal({
     async function load() {
       if (!person) return;
       setIsLoadingSteps(true);
-      const res = await fetchPersonActionStepsAction(person.id);
+      const res = await fetchPersonJourneyAction(person.id);
       if (cancelled) return;
       if (res.success && res.data) {
-        setSteps(res.data);
+        setSteps(res.data.steps);
+        setGatheringAttendances(res.data.gatherings);
+        setGatheringMemberships(res.data.memberships);
       }
       setIsLoadingSteps(false);
     }
@@ -151,6 +166,106 @@ export function ViewPersonModal({
       cancelled = true;
     };
   }, [open, person]);
+
+  type JourneyTimelineItem =
+    | {
+        kind: "gathering_added";
+        id: string;
+        date: string;
+        membership: PersonGatheringMembershipItem;
+      }
+    | {
+        kind: "gathering";
+        id: string;
+        date: string;
+        gathering: PersonGatheringAttendanceItem;
+      }
+    | {
+        kind: "action_step";
+        id: string;
+        date: string;
+        step: PersonActionStep;
+      }
+    | {
+        kind: "milestone";
+        id: string;
+        date: string;
+        label: string;
+      };
+
+  const journeyItems = React.useMemo<JourneyTimelineItem[]>(() => {
+    if (!person) return [];
+    const items: JourneyTimelineItem[] = [];
+
+    for (const m of gatheringMemberships) {
+      items.push({
+        kind: "gathering_added",
+        id: `gathering-added-${m.id}`,
+        date: m.added_at.slice(0, 10),
+        membership: m,
+      });
+    }
+
+    for (const g of gatheringAttendances) {
+      items.push({
+        kind: "gathering",
+        id: `gathering-${g.id}`,
+        date: g.gathering_date,
+        gathering: g,
+      });
+    }
+
+    for (const s of steps) {
+      items.push({
+        kind: "action_step",
+        id: `step-${s.id}`,
+        date: s.action_date,
+        step: s,
+      });
+    }
+
+    if (person.regular_attendee_date) {
+      items.push({
+        kind: "milestone",
+        id: "milestone-regular",
+        date: person.regular_attendee_date,
+        label: "Became Regular Attendee",
+      });
+    }
+    if (person.salvation_shared_date) {
+      items.push({
+        kind: "milestone",
+        id: "milestone-gospel",
+        date: person.salvation_shared_date,
+        label: "Gospel Shared",
+      });
+    }
+    if (person.accepted_christ_date) {
+      items.push({
+        kind: "milestone",
+        id: "milestone-christ",
+        date: person.accepted_christ_date,
+        label: "Accepted Christ",
+      });
+    }
+
+    return items
+      .filter((item) => {
+        if (journeyFilter === "gatherings") {
+          return item.kind === "gathering" || item.kind === "gathering_added";
+        }
+        if (journeyFilter === "action_steps") return item.kind === "action_step";
+        if (journeyFilter === "milestones") return item.kind === "milestone";
+        return true;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [
+    person,
+    gatheringMemberships,
+    gatheringAttendances,
+    steps,
+    journeyFilter,
+  ]);
 
   if (!person) return null;
 
@@ -507,18 +622,110 @@ export function ViewPersonModal({
                 </form>
               )}
 
+              {/* Journey Filters */}
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "gatherings", label: "Gatherings" },
+                    { id: "action_steps", label: "Action Steps" },
+                    { id: "milestones", label: "Milestones" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setJourneyFilter(f.id)}
+                    className={cn(
+                      "cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                      journeyFilter === f.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-muted-foreground hover:bg-accent"
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
               {isLoadingSteps ? (
                 <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Loading journey...
                 </div>
-              ) : steps.length === 0 ? (
+              ) : journeyItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
-                  No action steps recorded yet.
+                  No journey events recorded for this filter.
                 </div>
               ) : (
                 <div className="relative space-y-4 pl-5 before:absolute before:bottom-2 before:left-2 before:top-2 before:w-px before:bg-border">
-                  {steps.map((step) => {
+                  {journeyItems.map((item) => {
+                    if (item.kind === "gathering_added") {
+                      const m = item.membership;
+                      const label = `Added to ${m.gathering_name} Gathering`;
+                      return (
+                        <div
+                          key={item.id}
+                          className="relative rounded-lg border border-border bg-card p-3.5 shadow-xs"
+                        >
+                          <span className="absolute -left-[17px] top-4 h-2.5 w-2.5 rounded-full border-2 border-card bg-indigo-500" />
+                          <p className="text-xs font-medium text-muted-foreground">
+                            {formatDate(m.added_at)}
+                          </p>
+                          <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold">
+                            <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+                            {label}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    if (item.kind === "gathering") {
+                      const g = item.gathering;
+                      return (
+                        <div
+                          key={item.id}
+                          className="relative rounded-lg border border-border bg-card p-3.5 shadow-xs"
+                        >
+                          <span className="absolute -left-[17px] top-4 h-2.5 w-2.5 rounded-full border-2 border-card bg-sky-500" />
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="space-y-1">
+                              <p className="text-xs font-medium text-muted-foreground">
+                                {formatDate(g.gathering_date)}
+                              </p>
+                              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                                <Sparkles className="h-3.5 w-3.5 text-sky-500" />
+                                Attended {g.gathering_name} Gathering
+                              </p>
+                            </div>
+                            {g.is_first_time && (
+                              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                First Time
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (item.kind === "milestone") {
+                      return (
+                        <div
+                          key={item.id}
+                          className="relative rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3.5 shadow-xs"
+                        >
+                          <span className="absolute -left-[17px] top-4 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500" />
+                          <p className="text-xs font-medium text-muted-foreground">
+                            {formatDate(item.date)}
+                          </p>
+                          <p className="mt-0.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                            {item.label}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    const step = item.step;
                     const withinWindow = isActionStepWithinEditWindow(
                       step.created_at
                     );

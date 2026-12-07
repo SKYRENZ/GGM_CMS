@@ -27,6 +27,10 @@ import {
   queueMaterializedViewRefresh,
 } from "@/lib/cache/tags";
 import {
+  getPersonGatheringAttendance,
+  getPersonGatheringMemberships,
+} from "@/lib/supabase/gatherings";
+import {
   bulkCreatePersonActionSteps,
   createPerson,
   createPersonActionStep,
@@ -62,6 +66,8 @@ import {
   type PeopleFilterParams,
   type Person,
   type PersonActionStep,
+  type PersonGatheringAttendanceItem,
+  type PersonGatheringMembershipItem,
   type SatelliteChurch,
   type SatelliteChurchWithZones,
   type SaveMonthlySummaryInput,
@@ -129,7 +135,7 @@ export async function createPersonAction(
     if (
       !canEditPeopleRecord(
         profile,
-        parsed.data.cross_zone,
+        parsed.data.cross_zone ?? null,
         parsed.data.level
       )
     ) {
@@ -302,6 +308,31 @@ export async function fetchPersonActionStepsAction(
     const supabase = await createServerSupabaseClient();
     const steps = await getPersonActionSteps(supabase, personId);
     return { success: true, data: steps };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Unable to load journey history.",
+    };
+  }
+}
+
+export async function fetchPersonJourneyAction(personId: string): Promise<
+  ActionResult<{
+    steps: PersonActionStep[];
+    gatherings: PersonGatheringAttendanceItem[];
+    memberships: PersonGatheringMembershipItem[];
+  }>
+> {
+  try {
+    await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const [steps, gatherings, memberships] = await Promise.all([
+      getPersonActionSteps(supabase, personId),
+      getPersonGatheringAttendance(supabase, personId),
+      getPersonGatheringMemberships(supabase, personId),
+    ]);
+    return { success: true, data: { steps, gatherings, memberships } };
   } catch (err) {
     return {
       success: false,

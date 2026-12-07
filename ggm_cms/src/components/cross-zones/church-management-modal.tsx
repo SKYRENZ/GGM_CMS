@@ -63,9 +63,40 @@ export function ChurchManagementModal({
   onOpenChange,
   onChanged,
 }: ChurchManagementModalProps) {
-  const [activeTab, setActiveTab] = React.useState<"churches" | "zones">(
-    "churches"
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Building2 className="h-5 w-5 text-primary" />
+            Church &amp; Cross Zone Management
+          </DialogTitle>
+          <DialogDescription>
+            Create, edit, or archive Satellite Churches, and safely manage,
+            transfer, archive, restore, or delete Cross Zones.
+          </DialogDescription>
+        </DialogHeader>
+        <ChurchManagementContent open={open} onChanged={onChanged} />
+      </DialogContent>
+    </Dialog>
   );
+}
+
+interface ChurchManagementContentProps {
+  open?: boolean;
+  activeSection?: "churches" | "zones";
+  onChanged?: () => Promise<void> | void;
+}
+
+export function ChurchManagementContent({
+  open = true,
+  activeSection,
+  onChanged,
+}: ChurchManagementContentProps) {
+  const [internalTab, setInternalTab] = React.useState<"churches" | "zones">(
+    activeSection ?? "churches"
+  );
+  const activeTab = activeSection ?? internalTab;
   const [churches, setChurches] = React.useState<SatelliteChurchWithZones[]>(
     []
   );
@@ -198,7 +229,7 @@ export function ChurchManagementModal({
     setNewChurchName("");
     setNewChurchLocation("");
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleSaveChurchEdit(id: string) {
@@ -219,7 +250,7 @@ export function ChurchManagementModal({
     toast.success("Church updated.");
     setEditingChurchId(null);
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleToggleArchiveChurch(
@@ -237,7 +268,7 @@ export function ChurchManagementModal({
       nextActive ? `Restored ${church.name}.` : `Archived ${church.name}.`
     );
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleCreateZone(e: React.FormEvent) {
@@ -263,7 +294,7 @@ export function ChurchManagementModal({
     toast.success(`Created Cross Zone ${res.data?.name ?? ""}.`);
     setNewZoneName("");
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleSaveZoneEdit(id: string) {
@@ -281,7 +312,7 @@ export function ChurchManagementModal({
     toast.success("Cross Zone updated.");
     setEditingZoneId(null);
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleConfirmTransfer() {
@@ -311,7 +342,7 @@ export function ChurchManagementModal({
     setTransferTargetChurchId("");
     setTransferReason("");
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleArchiveZone() {
@@ -334,7 +365,7 @@ export function ChurchManagementModal({
     setImpactSummary(null);
     setLifecycleReason("");
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleRestoreZone(zone: CrossZoneRecord) {
@@ -347,7 +378,7 @@ export function ChurchManagementModal({
     }
     toast.success(`Restored ${zone.name}.`);
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   async function handleHardDeleteZone() {
@@ -367,30 +398,19 @@ export function ChurchManagementModal({
     setImpactSummary(null);
     setLifecycleReason("");
     await refreshData();
-    await onChanged();
+    await onChanged?.();
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-primary" />
-            Church &amp; Cross Zone Management
-          </DialogTitle>
-          <DialogDescription>
-            Create, edit, or archive Satellite Churches, and safely manage,
-            transfer, archive, restore, or delete Cross Zones.
-          </DialogDescription>
-        </DialogHeader>
-
-        {/* Sub-tabs */}
+    <div className="space-y-4">
+      {/* Sub-tabs (hidden when controlled by Administration page) */}
+      {!activeSection && (
         <div className="flex gap-2 border-b border-border pb-2">
           <Button
             type="button"
             variant={activeTab === "churches" ? "default" : "ghost"}
             size="sm"
-            onClick={() => setActiveTab("churches")}
+            onClick={() => setInternalTab("churches")}
           >
             <Building2 className="h-4 w-4" />
             Satellite Churches ({churches.length})
@@ -399,12 +419,13 @@ export function ChurchManagementModal({
             type="button"
             variant={activeTab === "zones" ? "default" : "ghost"}
             size="sm"
-            onClick={() => setActiveTab("zones")}
+            onClick={() => setInternalTab("zones")}
           >
             <MapPin className="h-4 w-4" />
             Cross Zones &amp; Lifecycle
           </Button>
         </div>
+      )}
 
         {isLoading ? (
           <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
@@ -961,7 +982,6 @@ export function ChurchManagementModal({
             </div>
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }

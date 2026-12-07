@@ -17,7 +17,10 @@ import {
   type PersonStatus,
 } from "@/types/people";
 import type {
+  ActivityTrendPoint,
+  CoreActivityType,
   CrossZoneChartPoint,
+  FollowUpReportData,
   LevelChartPoint,
   MonthlyGrowthPoint,
   ReportFilters,
@@ -26,6 +29,8 @@ import type {
   ReportsDashboardData,
   ReportsSummaryStageData,
   SatelliteChurchChartPoint,
+  ZoneFollowUpItem,
+  ZoneHealthStatus,
 } from "@/types/reports";
 
 function matchesPeriod(
@@ -695,6 +700,103 @@ export const getReportsSummaryStage = cache(
   }
 );
 
+async function queryActivityTrends(
+  supabase: SupabaseClient,
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters
+): Promise<ActivityTrendPoint[]> {
+  const { year, satellite_church_id } = filters;
+  const effectiveChurchId =
+    satellite_church_id && satellite_church_id !== "all"
+      ? satellite_church_id
+      : null;
+
+  let allowedZones: string[] | null = null;
+  if (effectiveZone !== "all") {
+    allowedZones = [effectiveZone];
+  } else if (effectiveChurchId) {
+    const churches = await getSatelliteChurchesWithZones(supabase);
+    allowedZones =
+      churches
+        .find((c) => c.id === effectiveChurchId)
+        ?.cross_zones.map((z) => z.name) ?? [];
+    if (allowedZones.length === 0) return [];
+  }
+
+  let peopleQuery = supabase
+    .from("people")
+    .select("id")
+    .is("deleted_at", null);
+  if (allowedZones) {
+    peopleQuery = peopleQuery.in("cross_zone", allowedZones);
+  }
+  if (effectiveLevel !== "all") {
+    peopleQuery = peopleQuery.eq("level", effectiveLevel);
+  }
+
+  const { data: peopleRows, error: pErr } = await peopleQuery;
+  if (pErr || !peopleRows || peopleRows.length === 0) return [];
+
+  const personIds = peopleRows.map((p) => p.id as string);
+  let stepQuery = supabase
+    .from("person_action_steps")
+    .select("action_step, action_date")
+    .is("deleted_at", null)
+    .in("person_id", personIds)
+    .in("action_step", [
+      "Kidstory",
+      "Nuggets of Truth",
+      "Share the Gospel",
+      "Seed Group",
+    ]);
+
+  if (year !== "all") {
+    stepQuery = stepQuery
+      .gte("action_date", `${year}-01-01`)
+      .lte("action_date", `${year}-12-31`);
+  }
+
+  const { data: stepRows, error: sErr } = await stepQuery;
+  if (sErr || !stepRows) return [];
+
+  const bucketMap = new Map<
+    string,
+    {
+      kidstory: number;
+      nuggets_of_truth: number;
+      share_the_gospel: number;
+      seed_group: number;
+    }
+  >();
+
+  for (const row of stepRows) {
+    const key = getYearMonthKey(row.action_date as string | null);
+    if (!key) continue;
+    const bucket = bucketMap.get(key) ?? {
+      kidstory: 0,
+      nuggets_of_truth: 0,
+      share_the_gospel: 0,
+      seed_group: 0,
+    };
+    const step = row.action_step as string;
+    if (step === "Kidstory") bucket.kidstory += 1;
+    else if (step === "Nuggets of Truth") bucket.nuggets_of_truth += 1;
+    else if (step === "Share the Gospel") bucket.share_the_gospel += 1;
+    else if (step === "Seed Group") bucket.seed_group += 1;
+    bucketMap.set(key, bucket);
+  }
+
+  return Array.from(bucketMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-12)
+    .map(([sortKey, counts]) => ({
+      sortKey,
+      month: formatMonthLabel(sortKey),
+      ...counts,
+    }));
+}
+
 export const getReportsChartsStage = cache(
   async (
     supabase: SupabaseClient,
@@ -714,6 +816,13 @@ export const getReportsChartsStage = cache(
       level: effectiveLevel,
     };
 
+    const activityTrendsPromise = queryActivityTrends(
+      supabase,
+      effectiveZone,
+      effectiveLevel,
+      normalizedFilters
+    );
+
     const cached = await getCachedChartsStage(
       effectiveZone,
       effectiveLevel,
@@ -722,7 +831,9 @@ export const getReportsChartsStage = cache(
       scope.lockedCrossZone,
       scope.lockedLevel
     );
-    if (cached !== null) return cached;
+    if (cached !== null) {
+      return { ...cached, activityTrends: await activityTrendsPromise };
+    }
 
     const mvCharts = await tryQueryChartsFromMVs(
       supabase,
@@ -730,7 +841,9 @@ export const getReportsChartsStage = cache(
       effectiveLevel,
       normalizedFilters
     );
-    if (mvCharts) return mvCharts;
+    if (mvCharts) {
+      return { ...mvCharts, activityTrends: await activityTrendsPromise };
+    }
 
     const full = await querySummaryAndCharts(
       supabase,
@@ -741,7 +854,7 @@ export const getReportsChartsStage = cache(
       scope.lockedCrossZone,
       scope.lockedLevel
     );
-    return full.charts;
+    return { ...full.charts, activityTrends: await activityTrendsPromise };
   }
 );
 
@@ -974,4 +1087,248 @@ export async function getReportDrilldownRows(
       compareLevels(a.level, b.level) ||
       a.full_name.localeCompare(b.full_name)
   );
+}
+
+const CORE_FOLLOWUP_ACTIVITIES: readonly CoreActivityType[] = [
+  "Kidstory",
+  "Nuggets of Truth",
+  "Share the Gospel",
+  "Seed Group",
+];
+
+function formatYearMonthLong(year: number, month: number): string {
+  return new Date(year, month - 1, 1).toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export async function getFollowUpReportData(
+  supabase: SupabaseClient,
+  profile: UserProfile,
+  rawFilters: ReportFilters
+): Promise<FollowUpReportData> {
+  if (!canViewReports(profile.role)) {
+    throw new Error("You do not have permission to view Reports.");
+  }
+
+  const scope = getReportScope(profile);
+  const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
+  const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+  const effectiveChurchId =
+    rawFilters.satellite_church_id && rawFilters.satellite_church_id !== "all"
+      ? rawFilters.satellite_church_id
+      : null;
+
+  const now = new Date();
+  const targetYear =
+    rawFilters.year === "all" ? now.getFullYear() : rawFilters.year;
+  const targetMonth =
+    rawFilters.month === "all" ? now.getMonth() + 1 : rawFilters.month;
+  const expectedPeriodLabel = formatYearMonthLong(targetYear, targetMonth);
+
+  const paddedMonth = String(targetMonth).padStart(2, "0");
+  const startDate = `${targetYear}-${paddedMonth}-01`;
+  const lastDay = new Date(targetYear, targetMonth, 0).getDate();
+  const endDate = `${targetYear}-${paddedMonth}-${String(lastDay).padStart(2, "0")}`;
+
+  const churches = await getSatelliteChurchesWithZones(supabase);
+  const scopedZones: Array<{
+    zoneName: string;
+    churchId: string;
+    churchName: string;
+  }> = [];
+
+  for (const church of churches) {
+    if (effectiveChurchId && church.id !== effectiveChurchId) continue;
+    for (const z of church.cross_zones) {
+      if (effectiveZone !== "all" && z.name !== effectiveZone) continue;
+      scopedZones.push({
+        zoneName: z.name,
+        churchId: church.id,
+        churchName: church.name,
+      });
+    }
+  }
+
+  const zoneNames = scopedZones.map((z) => z.zoneName);
+  if (zoneNames.length === 0) {
+    return {
+      expected_period_label: expectedPeriodLabel,
+      zones: [],
+      missing_monthly_summary: [],
+      missing_by_activity: {
+        Kidstory: [],
+        "Nuggets of Truth": [],
+        "Share the Gospel": [],
+        "Seed Group": [],
+      },
+    };
+  }
+
+  let peopleQuery = supabase
+    .from("people")
+    .select("id, cross_zone")
+    .is("deleted_at", null)
+    .in("cross_zone", zoneNames);
+
+  if (effectiveLevel !== "all") {
+    peopleQuery = peopleQuery.eq("level", effectiveLevel);
+  }
+
+  const [summariesRes, peopleRes, leadersRes] = await Promise.all([
+    supabase
+      .from("cross_zone_monthly_summaries")
+      .select("cross_zone, year, month, updated_at")
+      .in("cross_zone", zoneNames)
+      .order("year", { ascending: false })
+      .order("month", { ascending: false }),
+    peopleQuery,
+    supabase
+      .from("profiles")
+      .select("full_name, username, assigned_cross_zone, role")
+      .eq("approval_status", "approved")
+      .eq("status", "Active")
+      .in("assigned_cross_zone", zoneNames)
+      .in("role", ["leader", "level_head", "level_pastor"]),
+  ]);
+
+  const peopleByZone = new Map<string, string[]>();
+  const zoneByPersonId = new Map<string, string>();
+  const allPersonIds: string[] = [];
+
+  for (const p of peopleRes.data ?? []) {
+    const id = p.id as string;
+    const zone = p.cross_zone as string;
+    allPersonIds.push(id);
+    zoneByPersonId.set(id, zone);
+    const list = peopleByZone.get(zone) ?? [];
+    list.push(id);
+    peopleByZone.set(zone, list);
+  }
+
+  const { data: stepRows } =
+    allPersonIds.length > 0
+      ? await supabase
+          .from("person_action_steps")
+          .select("person_id, action_step, action_date")
+          .is("deleted_at", null)
+          .in("person_id", allPersonIds)
+          .order("action_date", { ascending: false })
+      : { data: [] };
+
+  const lastActionDateByZone = new Map<string, string>();
+  const periodActivityByZone = new Map<string, Set<CoreActivityType>>();
+
+  for (const row of stepRows ?? []) {
+    const pid = row.person_id as string;
+    const zone = zoneByPersonId.get(pid);
+    if (!zone) continue;
+
+    const actionDate = row.action_date as string;
+    const prevLatest = lastActionDateByZone.get(zone);
+    if (!prevLatest || actionDate > prevLatest) {
+      lastActionDateByZone.set(zone, actionDate);
+    }
+
+    if (actionDate >= startDate && actionDate <= endDate) {
+      const step = row.action_step as CoreActivityType;
+      if (CORE_FOLLOWUP_ACTIVITIES.includes(step)) {
+        const set = periodActivityByZone.get(zone) ?? new Set<CoreActivityType>();
+        set.add(step);
+        periodActivityByZone.set(zone, set);
+      }
+    }
+  }
+
+  const summaryByZone = new Map<
+    string,
+    {
+      hasTarget: boolean;
+      latestLabel: string | null;
+      latestUpdatedAt: string | null;
+    }
+  >();
+
+  for (const s of summariesRes.data ?? []) {
+    const zone = s.cross_zone as string;
+    const y = s.year as number;
+    const m = s.month as number;
+    const updatedAt = s.updated_at as string;
+
+    const current = summaryByZone.get(zone) ?? {
+      hasTarget: false,
+      latestLabel: null,
+      latestUpdatedAt: null,
+    };
+
+    if (!current.latestLabel) {
+      current.latestLabel = formatYearMonthLong(y, m);
+      current.latestUpdatedAt = updatedAt;
+    }
+    if (y === targetYear && m === targetMonth) {
+      current.hasTarget = true;
+    }
+    summaryByZone.set(zone, current);
+  }
+
+  const leadersByZone = new Map<string, string[]>();
+  for (const pr of leadersRes.data ?? []) {
+    const zone = pr.assigned_cross_zone as string;
+    const label = ((pr.full_name as string | null) || (pr.username as string)) ?? "";
+    if (!label) continue;
+    const list = leadersByZone.get(zone) ?? [];
+    if (!list.includes(label)) list.push(label);
+    leadersByZone.set(zone, list);
+  }
+
+  const items: ZoneFollowUpItem[] = scopedZones.map((z) => {
+    const sumInfo = summaryByZone.get(z.zoneName);
+    const hasMonthlySummary = sumInfo?.hasTarget ?? false;
+    const recordedSet = periodActivityByZone.get(z.zoneName) ?? new Set();
+    const missingActivities = CORE_FOLLOWUP_ACTIVITIES.filter(
+      (a) => !recordedSet.has(a)
+    );
+
+    let health: ZoneHealthStatus = "complete";
+    if (!hasMonthlySummary && missingActivities.length >= 3) {
+      health = "critical";
+    } else if (!hasMonthlySummary || missingActivities.length > 0) {
+      health = "attention";
+    }
+
+    return {
+      cross_zone: z.zoneName,
+      church_id: z.churchId,
+      church_name: z.churchName,
+      assigned_leaders: leadersByZone.get(z.zoneName) ?? [],
+      expected_period_label: expectedPeriodLabel,
+      has_monthly_summary: hasMonthlySummary,
+      last_monthly_summary_label: sumInfo?.latestLabel ?? null,
+      last_monthly_summary_updated_at: sumInfo?.latestUpdatedAt ?? null,
+      last_action_step_date: lastActionDateByZone.get(z.zoneName) ?? null,
+      missing_activities: missingActivities,
+      health,
+    };
+  });
+
+  const missingByActivity: Record<CoreActivityType, ZoneFollowUpItem[]> = {
+    Kidstory: items.filter((i) => i.missing_activities.includes("Kidstory")),
+    "Nuggets of Truth": items.filter((i) =>
+      i.missing_activities.includes("Nuggets of Truth")
+    ),
+    "Share the Gospel": items.filter((i) =>
+      i.missing_activities.includes("Share the Gospel")
+    ),
+    "Seed Group": items.filter((i) =>
+      i.missing_activities.includes("Seed Group")
+    ),
+  };
+
+  return {
+    expected_period_label: expectedPeriodLabel,
+    zones: items,
+    missing_monthly_summary: items.filter((i) => !i.has_monthly_summary),
+    missing_by_activity: missingByActivity,
+  };
 }

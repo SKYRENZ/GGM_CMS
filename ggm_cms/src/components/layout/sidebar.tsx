@@ -6,7 +6,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
-  History,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -15,8 +14,7 @@ import {
   PanelLeftOpen,
   Settings,
   ShieldCheck,
-  Upload,
-  Users,
+  Sparkles,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -24,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { logoutAction } from "@/app/(auth)/actions";
-import { canBulkImport } from "@/lib/auth/permissions";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 
 interface DashboardShellProps {
@@ -52,7 +49,7 @@ function SidebarContent({
 }: SidebarContentProps) {
   const isAdmin = profile?.role === "admin";
   const showReports = profile?.role !== "member";
-  const showBulkImport = profile ? canBulkImport(profile.role) : false;
+  const showGatherings = profile?.role !== "member";
 
   const navItems = [
     {
@@ -67,12 +64,12 @@ function SidebarContent({
       icon: MapPin,
       badge: 0,
     },
-    ...(showBulkImport
+    ...(showGatherings
       ? [
           {
-            label: "Bulk Import",
-            href: "/bulk-import",
-            icon: Upload,
+            label: "Gatherings",
+            href: "/gatherings",
+            icon: Sparkles,
             badge: 0,
           },
         ]
@@ -93,27 +90,11 @@ function SidebarContent({
           },
         ]
       : []),
-    ...(isAdmin
-      ? [
-          {
-            label: "Users",
-            href: "/users",
-            icon: Users,
-            badge: pendingUsersCount,
-          },
-          {
-            label: "Audit Logs",
-            href: "/audit-logs",
-            icon: History,
-            badge: 0,
-          },
-        ]
-      : []),
     {
       label: "Settings",
       href: "/settings",
       icon: Settings,
-      badge: 0,
+      badge: isAdmin ? pendingUsersCount : 0,
     },
   ];
 
@@ -201,7 +182,13 @@ function SidebarContent({
           const isActive =
             item.href === "/"
               ? pathname === "/"
-              : pathname.startsWith(item.href);
+              : item.href === "/settings"
+                ? pathname.startsWith("/settings") ||
+                  pathname.startsWith("/administration") ||
+                  pathname.startsWith("/users") ||
+                  pathname.startsWith("/audit-logs") ||
+                  pathname.startsWith("/bulk-import")
+                : pathname.startsWith(item.href);
           const Icon = item.icon;
 
           return (

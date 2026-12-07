@@ -41,6 +41,7 @@ interface ReportDrilldownDialogProps {
   onOpenChange: (open: boolean) => void;
   config: DrilldownConfig | null;
   rows: ReportPersonRow[];
+  churchByZone?: Record<string, string>;
   isLoading?: boolean;
   filterSummary: string;
 }
@@ -133,6 +134,7 @@ export function ReportDrilldownDialog({
   onOpenChange,
   config,
   rows,
+  churchByZone = {},
   isLoading = false,
   filterSummary,
 }: ReportDrilldownDialogProps) {
@@ -272,6 +274,14 @@ export function ReportDrilldownDialog({
                       </Badge>
                     </div>
                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      {churchByZone[row.cross_zone] && (
+                        <>
+                          <span className="font-medium text-foreground/80">
+                            {churchByZone[row.cross_zone]}
+                          </span>
+                          <span>&bull;</span>
+                        </>
+                      )}
                       <span>{row.cross_zone}</span>
                       <span>&bull;</span>
                       <span>{row.level}</span>
@@ -299,11 +309,10 @@ export function ReportDrilldownDialog({
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
+                      <TableHead>Church</TableHead>
                       <TableHead>Cross Zone</TableHead>
                       <TableHead>Level</TableHead>
-                      <TableHead>Status</TableHead>
                       <TableHead>{config.dateLabel}</TableHead>
-                      <TableHead>Current Action Step</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -312,24 +321,13 @@ export function ReportDrilldownDialog({
                         <TableCell className="font-medium">
                           {row.full_name}
                         </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {churchByZone[row.cross_zone] ?? "—"}
+                        </TableCell>
                         <TableCell>{row.cross_zone}</TableCell>
                         <TableCell>{row.level}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="text-xs">
-                            {row.status}
-                          </Badge>
-                        </TableCell>
                         <TableCell className="text-muted-foreground">
                           {formatDate(config.getDateValue(row))}
-                        </TableCell>
-                        <TableCell>
-                          {row.current_action_step ? (
-                            <Badge variant="secondary" className="text-xs">
-                              {row.current_action_step}
-                            </Badge>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
                         </TableCell>
                       </TableRow>
                     ))}

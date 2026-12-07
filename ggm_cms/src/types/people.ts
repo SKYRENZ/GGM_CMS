@@ -79,6 +79,15 @@ export function compareLevels(a: string, b: string): number {
 export const STATUSES = ["Community", "Person of Peace", "Member"] as const;
 export type PersonStatus = (typeof STATUSES)[number];
 
+export const ENGAGEMENT_STAGES = [
+  "Gathering Attendee",
+  "Cross Zone Contact",
+  "Community",
+  "Person of Peace",
+  "Member",
+] as const;
+export type EngagementStage = (typeof ENGAGEMENT_STAGES)[number];
+
 export const ACTION_STEPS = [
   "Share the Gospel",
   "Visitation (CARE)",
@@ -98,9 +107,10 @@ export interface Person {
   gender: Gender;
   mobile_number: string | null;
   social_media: string | null;
-  cross_zone: CrossZone;
+  cross_zone: CrossZone | null;
   level: Level;
   status: PersonStatus;
+  engagement_stage?: EngagementStage;
   regular_attendee_date: string | null;
   salvation_shared_date: string | null;
   accepted_christ_date: string | null;
@@ -116,9 +126,10 @@ export interface CreatePersonInput {
   gender: Gender;
   mobile_number?: string | null;
   social_media?: string | null;
-  cross_zone: CrossZone;
+  cross_zone?: CrossZone | null;
   level: Level;
   status: PersonStatus;
+  engagement_stage?: EngagementStage;
   regular_attendee_date?: string | null;
   salvation_shared_date?: string | null;
   accepted_christ_date?: string | null;
@@ -218,4 +229,73 @@ export interface SaveMonthlySummaryInput {
   next_plan: string;
   action_steps: string;
   prayer_requests: string;
+}
+
+export interface Gathering {
+  id: string;
+  name: string;
+  levels: Level[];
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GatheringPersonRow extends Person {
+  attendance_count: number;
+}
+
+export interface GatheringSummaryMetric {
+  gathering_id: string;
+  gathering_name: string;
+  total_attendance: number;
+  new_attendees: number;
+  returning_attendees: number;
+}
+
+export interface GatheringConversionMetric {
+  gathering_id: string;
+  gathering_name: string;
+  total_attendees: number;
+  assigned_to_cross_zones: number;
+  persons_of_peace: number;
+  members: number;
+}
+
+export interface GatheringFollowUpPerson {
+  id: string;
+  full_name: string;
+  level: Level;
+  engagement_stage: EngagementStage;
+  attendance_count: number;
+  mobile_number: string | null;
+}
+
+export interface GatheringTrendPoint {
+  date: string;
+  label: string;
+  attendance: number;
+  new_attendees: number;
+}
+
+export interface GatheringReportsData {
+  summaries: GatheringSummaryMetric[];
+  conversions: GatheringConversionMetric[];
+  no_cross_zone_follow_ups: GatheringFollowUpPerson[];
+  trends: GatheringTrendPoint[];
+}
+
+export interface PersonGatheringAttendanceItem {
+  id: string;
+  gathering_id: string;
+  gathering_name: string;
+  gathering_date: string;
+  is_first_time: boolean;
+}
+
+export interface PersonGatheringMembershipItem {
+  id: string;
+  gathering_id: string;
+  gathering_name: string;
+  added_at: string;
 }

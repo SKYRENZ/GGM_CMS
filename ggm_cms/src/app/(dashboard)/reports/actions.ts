@@ -4,12 +4,16 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports } from "@/lib/auth/permissions";
 import {
+  getFollowUpReportData,
   getReportDrilldownRows,
   getReportsChartsStage,
   getReportsDashboardData,
   getReportsSummaryStage,
 } from "@/lib/supabase/reports";
+import { getGatheringReportsData } from "@/lib/supabase/gatherings";
+import type { GatheringReportsData } from "@/types/people";
 import type {
+  FollowUpReportData,
   ReportFilters,
   ReportPersonRow,
   ReportsChartsStageData,
@@ -63,6 +67,50 @@ export async function fetchReportsChartsAction(
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to load report charts.";
+    return { success: false, error: message };
+  }
+}
+
+export async function fetchFollowUpReportAction(
+  filters: ReportFilters
+): Promise<ReportActionResult<FollowUpReportData>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to access Reports.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const data = await getFollowUpReportData(supabase, profile, filters);
+    return { success: true, data };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to load follow-up report.";
+    return { success: false, error: message };
+  }
+}
+
+export async function fetchGatheringReportsAction(
+  filters: ReportFilters
+): Promise<ReportActionResult<GatheringReportsData>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to access Reports.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const data = await getGatheringReportsData(supabase, profile, filters);
+    return { success: true, data };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to load gathering reports.";
     return { success: false, error: message };
   }
 }

@@ -76,6 +76,15 @@ export interface MonthlyGrowthPoint {
   members: number;
 }
 
+export interface ActivityTrendPoint {
+  month: string;
+  sortKey: string;
+  kidstory: number;
+  nuggets_of_truth: number;
+  share_the_gospel: number;
+  seed_group: number;
+}
+
 export interface ActionStepChartPoint {
   action_step: ActionStep;
   shortLabel: string;
@@ -96,6 +105,7 @@ export interface ReportsChartsStageData {
   byCrossZone: CrossZoneChartPoint[];
   byLevel: LevelChartPoint[];
   monthlyGrowth: MonthlyGrowthPoint[];
+  activityTrends?: ActivityTrendPoint[];
 }
 
 export interface ReportsDashboardData {
@@ -106,4 +116,33 @@ export interface ReportsDashboardData {
     lockedLevel: Level | null;
     scopeLabel: string;
   };
+}
+
+export type ZoneHealthStatus = "complete" | "attention" | "critical";
+
+export type CoreActivityType =
+  | "Kidstory"
+  | "Nuggets of Truth"
+  | "Share the Gospel"
+  | "Seed Group";
+
+export interface ZoneFollowUpItem {
+  cross_zone: CrossZone;
+  church_id: string;
+  church_name: string;
+  assigned_leaders: string[];
+  expected_period_label: string;
+  has_monthly_summary: boolean;
+  last_monthly_summary_label: string | null;
+  last_monthly_summary_updated_at: string | null;
+  last_action_step_date: string | null;
+  missing_activities: CoreActivityType[];
+  health: ZoneHealthStatus;
+}
+
+export interface FollowUpReportData {
+  expected_period_label: string;
+  zones: ZoneFollowUpItem[];
+  missing_monthly_summary: ZoneFollowUpItem[];
+  missing_by_activity: Record<CoreActivityType, ZoneFollowUpItem[]>;
 }
