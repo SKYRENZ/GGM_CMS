@@ -2,27 +2,30 @@
 
 import * as React from "react";
 import {
-  CalendarCheck,
-  Check,
+  AlertTriangle,
+  BarChart3,
   Database,
+  Eye,
+  Flag,
+  HeartHandshake,
   Loader2,
   Lock,
-  MapPin,
+  NotebookPen,
+  Pencil,
   Plus,
-  Save,
   Search,
   Sparkles,
+  Trash2,
   UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -44,24 +47,32 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
+import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
 import {
   addExistingAttendeeToGatheringAction,
-  assignPersonCrossZoneAction,
+  createGatheringMinistryNoteAction,
+  deleteGatheringMinistryNoteAction,
+  fetchGatheringMinistryNotesAction,
   fetchGatheringWorkspaceAction,
-  saveGatheringAttendanceAction,
   searchExistingPeopleForGatheringAction,
+  toggleGatheringFollowUpFlagAction,
 } from "@/app/(dashboard)/gatherings/actions";
 import { canManageGathering } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import type { UserRole } from "@/types/auth";
 import {
+  GATHERING_MINISTRY_NOTE_TYPES,
   type Gathering,
+  type GatheringMinistryNote,
+  type GatheringMinistryNoteType,
   type GatheringPersonRow,
   type Level,
   type Person,
   type SatelliteChurchWithZones,
 } from "@/types/people";
+
+type GatheringTab = "database" | "care" | "notes" | "overview";
 
 interface GatheringsWorkspaceProps {
   userRole: UserRole;
@@ -71,7 +82,7 @@ interface GatheringsWorkspaceProps {
   initialGatheringId: string;
   initialDate: string;
   initialPeople: GatheringPersonRow[];
-  initialPresentIds: string[];
+  initialPresentIds?: string[];
 }
 
 export function GatheringsWorkspace({
@@ -82,37 +93,41 @@ export function GatheringsWorkspace({
   initialGatheringId,
   initialDate,
   initialPeople,
-  initialPresentIds,
 }: GatheringsWorkspaceProps) {
   const [selectedGatheringId, setSelectedGatheringId] =
     React.useState(initialGatheringId);
-  const [activeTab, setActiveTab] = React.useState<"database" | "attendance">(
-    "attendance"
-  );
-  const [attendanceDate, setAttendanceDate] = React.useState(initialDate);
+  const [activeTab, setActiveTab] = React.useState<GatheringTab>("database");
   const [search, setSearch] = React.useState("");
+  const [viewingPerson, setViewingPerson] =
+    React.useState<GatheringPersonRow | null>(null);
+  const [completingPerson, setCompletingPerson] =
+    React.useState<GatheringPersonRow | null>(null);
 
   const [people, setPeople] =
     React.useState<GatheringPersonRow[]>(initialPeople);
-  const [presentIds, setPresentIds] = React.useState<Set<string>>(
-    () => new Set(initialPresentIds)
-  );
   const [isLoading, setIsLoading] = React.useState(false);
-  const [isSavingAttendance, setIsSavingAttendance] = React.useState(false);
 
-  // Add Attendee modal state (Existing Person vs Create New Attendee)
+  // Care & Follow-Ups filter
+  const [careFilter, setCareFilter] = React.useState<
+    "all" | "missing_contact" | "no_cross_zone" | "pending_profile" | "flagged"
+  >("all");
+
+  // Ministry Notes state
+  const [notes, setNotes] = React.useState<GatheringMinistryNote[]>([]);
+  const [isLoadingNotes, setIsLoadingNotes] = React.useState(false);
+  const [noteType, setNoteType] =
+    React.useState<GatheringMinistryNoteType>("Observation");
+  const [notePersonId, setNotePersonId] = React.useState<string>("__general__");
+  const [noteContent, setNoteContent] = React.useState("");
+  const [isSavingNote, setIsSavingNote] = React.useState(false);
+
+  // Add Member modal state (Existing Person vs Create New Member)
   const [isAddOpen, setIsAddOpen] = React.useState(false);
   const [isNewPersonModalOpen, setIsNewPersonModalOpen] = React.useState(false);
   const [existingSearch, setExistingSearch] = React.useState("");
   const [existingResults, setExistingResults] = React.useState<Person[]>([]);
   const [isSearchingExisting, setIsSearchingExisting] = React.useState(false);
   const [isAdding, setIsAdding] = React.useState(false);
-
-  // Assign Cross Zone modal state
-  const [assigningPerson, setAssigningPerson] =
-    React.useState<GatheringPersonRow | null>(null);
-  const [targetZone, setTargetZone] = React.useState<string>("");
-  const [isAssigning, setIsAssigning] = React.useState(false);
 
   const selectedGathering = React.useMemo(
     () =>
@@ -133,66 +148,53 @@ export function GatheringsWorkspace({
   );
 
   const loadWorkspace = React.useCallback(
-    async (gId: string, date: string) => {
+    async (gId: string) => {
       setIsLoading(true);
-      const res = await fetchGatheringWorkspaceAction(gId, date);
+      const res = await fetchGatheringWorkspaceAction(gId, initialDate);
       setIsLoading(false);
       if (!res.success || !res.data) {
         toast.error(res.error ?? "Failed to load gathering data.");
         return;
       }
       setPeople(res.data.people);
-      setPresentIds(new Set(res.data.presentIds));
     },
-    []
+    [initialDate]
   );
+
+  const loadNotes = React.useCallback(async (gId: string) => {
+    setIsLoadingNotes(true);
+    const res = await fetchGatheringMinistryNotesAction(gId);
+    setIsLoadingNotes(false);
+    if (res.success && res.data) {
+      setNotes(res.data);
+    }
+  }, []);
+
+  function handleSelectTab(tab: GatheringTab) {
+    setActiveTab(tab);
+    if (tab === "notes" && selectedGatheringId) {
+      void loadNotes(selectedGatheringId);
+    }
+  }
 
   const { recentUpdateLabel } = useRealtimeTableSync({
     channelName: "gatherings-workspace-realtime",
-    tables: ["gathering_attendance", "gathering_members", "people"],
-    onSync: () => loadWorkspace(selectedGatheringId, attendanceDate),
-    statusMessage: "Attendance Updated",
+    tables: ["gathering_members", "gathering_ministry_notes", "people"],
+    onSync: async () => {
+      await loadWorkspace(selectedGatheringId);
+      if (activeTab === "notes") {
+        await loadNotes(selectedGatheringId);
+      }
+    },
+    statusMessage: "Gatherings Updated",
   });
 
   function handleSelectGathering(g: Gathering) {
     setSelectedGatheringId(g.id);
-    void loadWorkspace(g.id, attendanceDate);
-  }
-
-  function handleDateChange(nextDate: string) {
-    setAttendanceDate(nextDate);
-    if (selectedGathering) {
-      void loadWorkspace(selectedGathering.id, nextDate);
+    void loadWorkspace(g.id);
+    if (activeTab === "notes") {
+      void loadNotes(g.id);
     }
-  }
-
-  function togglePresent(personId: string) {
-    if (!canManage) return;
-    setPresentIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(personId)) next.delete(personId);
-      else next.add(personId);
-      return next;
-    });
-  }
-
-  async function handleSaveAttendance() {
-    if (!selectedGathering || !canManage) return;
-    setIsSavingAttendance(true);
-    const res = await saveGatheringAttendanceAction(
-      selectedGathering.id,
-      attendanceDate,
-      Array.from(presentIds)
-    );
-    setIsSavingAttendance(false);
-    if (!res.success || !res.data) {
-      toast.error(res.error ?? "Failed to save attendance.");
-      return;
-    }
-    toast.success(
-      `Saved ${res.data.presentCount} present (${res.data.firstTimeCount} new) for ${selectedGathering.name}.`
-    );
-    await loadWorkspace(selectedGathering.id, attendanceDate);
   }
 
   React.useEffect(() => {
@@ -218,43 +220,73 @@ export function GatheringsWorkspace({
     setIsAdding(true);
     const res = await addExistingAttendeeToGatheringAction(
       selectedGathering.id,
-      person.id,
-      activeTab === "attendance" ? attendanceDate : undefined
+      person.id
     );
     setIsAdding(false);
     if (!res.success) {
-      toast.error(res.error ?? "Failed to add attendee.");
+      toast.error(res.error ?? "Failed to add member.");
       return;
     }
     toast.success(
-      activeTab === "attendance"
-        ? `Added ${person.full_name} and marked present for ${attendanceDate}.`
-        : `Added ${person.full_name} to ${selectedGathering.name} database.`
+      `Added ${person.full_name} to ${selectedGathering.name} database.`
     );
     setIsAddOpen(false);
-    await loadWorkspace(selectedGathering.id, attendanceDate);
+    await loadWorkspace(selectedGathering.id);
   }
 
-  async function handleAssignZone() {
-    if (!assigningPerson || !targetZone) return;
-    setIsAssigning(true);
-    const res = await assignPersonCrossZoneAction(
-      assigningPerson.id,
-      targetZone
+  async function handleToggleFlag(person: GatheringPersonRow) {
+    if (!selectedGathering || !canManage) return;
+    const nextFlag = !person.follow_up_flagged;
+    const res = await toggleGatheringFollowUpFlagAction(
+      selectedGathering.id,
+      person.id,
+      nextFlag
     );
-    setIsAssigning(false);
     if (!res.success) {
-      toast.error(res.error ?? "Failed to assign Cross Zone.");
+      toast.error(res.error ?? "Failed to update follow-up flag.");
       return;
     }
-    toast.success(
-      `Connected ${assigningPerson.full_name} to ${targetZone} Cross Zone.`
+    setPeople((prev) =>
+      prev.map((p) =>
+        p.id === person.id ? { ...p, follow_up_flagged: nextFlag } : p
+      )
     );
-    setAssigningPerson(null);
-    setTargetZone("");
-    if (selectedGathering) {
-      await loadWorkspace(selectedGathering.id, attendanceDate);
+    toast.success(
+      nextFlag
+        ? `Flagged ${person.full_name} for follow-up.`
+        : `Cleared follow-up flag for ${person.full_name}.`
+    );
+  }
+
+  async function handleCreateNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedGathering || !noteContent.trim() || !canManage) return;
+    setIsSavingNote(true);
+    const res = await createGatheringMinistryNoteAction({
+      gatheringId: selectedGathering.id,
+      personId: notePersonId === "__general__" ? null : notePersonId,
+      noteType,
+      content: noteContent,
+    });
+    setIsSavingNote(false);
+    if (!res.success || !res.data) {
+      toast.error(res.error ?? "Failed to save ministry note.");
+      return;
     }
+    setNoteContent("");
+    setNotePersonId("__general__");
+    toast.success("Ministry note saved.");
+    await loadNotes(selectedGathering.id);
+  }
+
+  async function handleDeleteNote(noteId: string) {
+    if (!canManage) return;
+    const res = await deleteGatheringMinistryNoteAction(noteId);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to delete note.");
+      return;
+    }
+    setNotes((prev) => prev.filter((n) => n.id !== noteId));
   }
 
   const filteredPeople = React.useMemo(() => {
@@ -263,10 +295,62 @@ export function GatheringsWorkspace({
     return people.filter(
       (p) =>
         p.full_name.toLowerCase().includes(q) ||
-        (p.mobile_number ?? "").toLowerCase().includes(q) ||
-        (p.cross_zone ?? "").toLowerCase().includes(q)
+        (p.cross_zone ?? "").toLowerCase().includes(q) ||
+        (p.mobile_number ?? "").toLowerCase().includes(q)
     );
   }, [people, search]);
+
+  const careItems = React.useMemo(() => {
+    return people
+      .map((p) => {
+        const reasons: string[] = [];
+        const missingContact = !p.mobile_number && !p.social_media;
+        const noCrossZone = !p.cross_zone;
+        const pendingProfile = Boolean(p.is_pending_profile);
+        const flagged = Boolean(p.follow_up_flagged);
+
+        if (flagged) reasons.push("Flagged for Follow-Up");
+        if (pendingProfile) reasons.push("Pending Profile");
+        if (missingContact) reasons.push("Missing Contact Info");
+        if (noCrossZone) reasons.push("No Assigned Cross Zone");
+
+        return {
+          person: p,
+          reasons,
+          missingContact,
+          noCrossZone,
+          pendingProfile,
+          flagged,
+        };
+      })
+      .filter((item) => {
+        if (item.reasons.length === 0) return false;
+        if (careFilter === "missing_contact") return item.missingContact;
+        if (careFilter === "no_cross_zone") return item.noCrossZone;
+        if (careFilter === "pending_profile") return item.pendingProfile;
+        if (careFilter === "flagged") return item.flagged;
+        return true;
+      });
+  }, [people, careFilter]);
+
+  const overviewStats = React.useMemo(() => {
+    const connected = people.length;
+    const assignedToZone = people.filter((p) => Boolean(p.cross_zone)).length;
+    const notAssignedToZone = connected - assignedToZone;
+    const communities = people.filter((p) => p.status === "Community").length;
+    const personsOfPeace = people.filter(
+      (p) => p.status === "Person of Peace"
+    ).length;
+    const members = people.filter((p) => p.status === "Member").length;
+    return {
+      connected,
+      assignedToZone,
+      notAssignedToZone,
+      communities,
+      personsOfPeace,
+      members,
+    };
+  }, [people]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
@@ -288,8 +372,7 @@ export function GatheringsWorkspace({
             )}
           </div>
           <p className="text-xs text-muted-foreground sm:text-sm">
-            Level-based evangelistic attendance and Cross Zone integration
-            pipeline.
+            Level ministries workspace for care, follow-ups, and ministry notes.
           </p>
         </div>
 
@@ -301,7 +384,7 @@ export function GatheringsWorkspace({
         )}
       </div>
 
-      {/* Gathering Type Selector */}
+      {/* Gathering Selector */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {gatherings.map((g) => {
           const isActive = g.id === selectedGathering?.id;
@@ -323,30 +406,14 @@ export function GatheringsWorkspace({
         })}
       </div>
 
-      {/* Workspace Tabs (Attendance / Database) */}
+      {/* Gathering Tabs (Database | Care & Follow-Ups | Ministry Notes | Overview) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
-        <div className="flex items-center gap-2" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "attendance"}
-            onClick={() => setActiveTab("attendance")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-              activeTab === "attendance"
-                ? "bg-primary/10 text-primary font-semibold"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <CalendarCheck className="h-4 w-4" />
-            Attendance
-          </button>
-
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "database"}
-            onClick={() => setActiveTab("database")}
+            onClick={() => handleSelectTab("database")}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
               activeTab === "database"
@@ -357,9 +424,57 @@ export function GatheringsWorkspace({
             <Database className="h-4 w-4" />
             Database ({people.length})
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "care"}
+            onClick={() => handleSelectTab("care")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+              activeTab === "care"
+                ? "bg-primary/10 text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <HeartHandshake className="h-4 w-4" />
+            Care &amp; Follow-Ups ({careItems.length})
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "notes"}
+            onClick={() => handleSelectTab("notes")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+              activeTab === "notes"
+                ? "bg-primary/10 text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <NotebookPen className="h-4 w-4" />
+            Ministry Notes
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "overview"}
+            onClick={() => handleSelectTab("overview")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+              activeTab === "overview"
+                ? "bg-primary/10 text-primary font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <BarChart3 className="h-4 w-4" />
+            Overview
+          </button>
         </div>
 
-        {canManage && (
+        {canManage && activeTab === "database" && (
           <Button
             type="button"
             size="sm"
@@ -370,321 +485,599 @@ export function GatheringsWorkspace({
             }}
           >
             <UserPlus className="h-4 w-4" />
-            Add Attendee
+            Add Person
           </Button>
         )}
       </div>
 
-      {/* Search + Date Controls */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, mobile, or Cross Zone..."
-            className="pl-9"
-          />
-        </div>
-
-        {activeTab === "attendance" && (
-          <div className="flex items-center gap-2">
+      {/* TAB 1: DATABASE */}
+      {activeTab === "database" && (
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              type="date"
-              value={attendanceDate}
-              onChange={(e) => handleDateChange(e.target.value)}
-              className="w-40"
-              aria-label="Gathering date"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name, mobile, or Cross Zone..."
+              className="pl-9"
             />
-            {canManage && (
-              <Button
-                type="button"
-                onClick={() => void handleSaveAttendance()}
-                disabled={isSavingAttendance || isLoading}
-              >
-                {isSavingAttendance ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4" />
-                )}
-                Save ({presentIds.size})
-              </Button>
-            )}
           </div>
-        )}
-      </div>
 
-      {/* Content */}
-      {isLoading ? (
-        <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          Loading {selectedGathering?.name} Gathering...
-        </div>
-      ) : activeTab === "attendance" ? (
-        /* ATTENDANCE TAB: Mobile-first tap-to-check-in */
-        <Card>
-          <CardContent className="p-3 sm:p-4">
-            <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                {selectedGathering?.name} Gathering &bull; {attendanceDate}
-              </span>
-              <span className="font-semibold text-foreground">
-                {presentIds.size} Present
-              </span>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Loading {selectedGathering?.name}...
             </div>
-
-            {filteredPeople.length === 0 ? (
-              <div className="py-10 text-center text-sm text-muted-foreground">
-                No attendees found for {selectedGathering?.name}. Tap &ldquo;Add
-                Attendee&rdquo; to register someone.
-              </div>
-            ) : (
-              <div className="divide-y divide-border rounded-lg border border-border">
-                {filteredPeople.map((person) => {
-                  const isPresent = presentIds.has(person.id);
-                  return (
-                    <button
-                      key={person.id}
-                      type="button"
-                      disabled={!canManage}
-                      onClick={() => togglePresent(person.id)}
-                      className={cn(
-                        "flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors",
-                        canManage ? "cursor-pointer" : "cursor-default",
-                        isPresent
-                          ? "bg-primary/5 hover:bg-primary/10"
-                          : "hover:bg-accent/50"
-                      )}
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={cn(
-                            "flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors",
-                            isPresent
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-muted-foreground/40 bg-background"
-                          )}
-                        >
-                          {isPresent && <Check className="h-3.5 w-3.5" />}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {person.full_name}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {person.cross_zone ?? "No Cross Zone"} &bull;{" "}
-                            {person.engagement_stage ?? "Gathering Attendee"}
-                          </p>
-                        </div>
-                      </div>
-
-                      <Badge
-                        variant={isPresent ? "default" : "outline"}
-                        className="shrink-0 text-[11px]"
-                      >
-                        {isPresent ? "Present" : "Tap"}
-                      </Badge>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      ) : (
-        /* DATABASE TAB */
-        <Card>
-          <CardContent className="p-0">
-            {filteredPeople.length === 0 ? (
-              <div className="py-12 text-center text-sm text-muted-foreground">
-                No people connected to {selectedGathering?.name} yet.
-              </div>
-            ) : (
-              <>
-                {/* Mobile Card List */}
-                <div className="divide-y divide-border md:hidden">
-                  {filteredPeople.map((p) => (
-                    <div key={p.id} className="space-y-2 p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-semibold text-sm">{p.full_name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {p.level} &bull; {p.mobile_number || "No mobile"}
-                          </p>
-                        </div>
-                        <Badge variant="secondary" className="tabular-nums">
-                          Attendance: {p.attendance_count}
-                        </Badge>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap gap-1.5">
-                          <Badge variant="outline" className="text-[11px]">
-                            {p.engagement_stage ?? "Gathering Attendee"}
-                          </Badge>
-                          <Badge
-                            variant={p.cross_zone ? "secondary" : "outline"}
-                            className="text-[11px]"
-                          >
-                            {p.cross_zone ?? "No Cross Zone"}
-                          </Badge>
-                        </div>
-                        {canManage && !p.cross_zone && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            onClick={() => {
-                              setAssigningPerson(p);
-                              setTargetZone(allCrossZones[0] ?? "");
-                            }}
-                          >
-                            <MapPin className="h-3 w-3" />
-                            Assign Zone
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Desktop Table */}
-                <div className="hidden md:block">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Level</TableHead>
-                        <TableHead>Engagement Stage</TableHead>
-                        <TableHead>Cross Zone</TableHead>
-                        <TableHead>Mobile Number</TableHead>
-                        <TableHead className="text-right">
-                          Attendance Count
-                        </TableHead>
-                        {canManage && <TableHead className="w-32" />}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
+          ) : (
+            <Card>
+              <CardContent className="p-0">
+                {filteredPeople.length === 0 ? (
+                  <div className="py-12 text-center text-sm text-muted-foreground">
+                    No people connected to {selectedGathering?.name} yet.
+                  </div>
+                ) : (
+                  <>
+                    {/* Mobile Cards */}
+                    <div className="divide-y divide-border md:hidden">
                       {filteredPeople.map((p) => (
-                        <TableRow key={p.id}>
-                          <TableCell className="font-medium">
-                            {p.full_name}
-                          </TableCell>
-                          <TableCell>{p.level}</TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className="text-xs">
+                        <div key={p.id} className="space-y-2 p-4">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-semibold">
+                                  {p.full_name}
+                                </p>
+                                {p.is_pending_profile && (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
+                                  >
+                                    Pending Profile
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                {p.mobile_number || "No mobile"} &bull;{" "}
+                                {p.cross_zone ?? "No Cross Zone"}
+                              </p>
+                            </div>
+                            <Badge variant="outline" className="text-[11px]">
+                              {p.status}
+                            </Badge>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Badge variant="secondary" className="text-[11px]">
                               {p.engagement_stage ?? "Gathering Attendee"}
                             </Badge>
-                          </TableCell>
-                          <TableCell>
-                            {p.cross_zone ? (
-                              <span>{p.cross_zone}</span>
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className="text-xs text-muted-foreground"
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7"
+                                onClick={() => setViewingPerson(p)}
+                                title="View details"
+                                aria-label={`View ${p.full_name}`}
                               >
-                                No Cross Zone
-                              </Badge>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {p.mobile_number || "—"}
-                          </TableCell>
-                          <TableCell className="text-right font-semibold tabular-nums">
-                            {p.attendance_count}
-                          </TableCell>
-                          {canManage && (
-                            <TableCell className="text-right">
-                              {!p.cross_zone && (
+                                <Eye className="h-3.5 w-3.5" />
+                              </Button>
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7"
+                                  onClick={() => setCompletingPerson(p)}
+                                  title={
+                                    p.is_pending_profile
+                                      ? "Complete Profile"
+                                      : "Edit info"
+                                  }
+                                  aria-label={`Edit ${p.full_name}`}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                              {canManage && p.is_pending_profile && (
                                 <Button
                                   type="button"
                                   size="sm"
-                                  variant="outline"
                                   className="h-7 text-xs"
-                                  onClick={() => {
-                                    setAssigningPerson(p);
-                                    setTargetZone(allCrossZones[0] ?? "");
-                                  }}
+                                  onClick={() => setCompletingPerson(p)}
                                 >
-                                  Assign Zone
+                                  Complete Profile
                                 </Button>
                               )}
-                            </TableCell>
-                          )}
-                        </TableRow>
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={
+                                    p.follow_up_flagged ? "default" : "outline"
+                                  }
+                                  className="h-7 text-xs"
+                                  onClick={() => void handleToggleFlag(p)}
+                                >
+                                  <Flag className="h-3 w-3" />
+                                  {p.follow_up_flagged ? "Flagged" : "Flag"}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
                       ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+                    </div>
+
+                    {/* Desktop Table */}
+                    <div className="hidden md:block">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Cross Zone</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Mobile Number</TableHead>
+                            <TableHead>Engagement Stage</TableHead>
+                            <TableHead className="w-52" />
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredPeople.map((p) => (
+                            <TableRow key={p.id}>
+                              <TableCell className="font-medium">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{p.full_name}</span>
+                                  {p.is_pending_profile && (
+                                    <Badge
+                                      variant="outline"
+                                      className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
+                                    >
+                                      Pending Profile
+                                    </Badge>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-muted-foreground">
+                                {p.cross_zone ?? "—"}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="outline" className="text-xs">
+                                  {p.status}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-muted-foreground">
+                                {p.mobile_number || "—"}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="secondary" className="text-xs">
+                                  {p.engagement_stage ?? "Gathering Attendee"}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="inline-flex items-center justify-end gap-1">
+                                  <Button
+                                    type="button"
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-7 w-7"
+                                    onClick={() => setViewingPerson(p)}
+                                    title="View details"
+                                    aria-label={`View ${p.full_name}`}
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                  </Button>
+                                  {canManage && (
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-7 w-7"
+                                      onClick={() => setCompletingPerson(p)}
+                                      title={
+                                        p.is_pending_profile
+                                          ? "Complete Profile"
+                                          : "Edit info"
+                                      }
+                                      aria-label={`Edit ${p.full_name}`}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                  {canManage && p.is_pending_profile && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      className="h-7 text-xs"
+                                      onClick={() => setCompletingPerson(p)}
+                                    >
+                                      Complete Profile
+                                    </Button>
+                                  )}
+                                  {canManage && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant={
+                                        p.follow_up_flagged
+                                          ? "default"
+                                          : "outline"
+                                      }
+                                      className="h-7 text-xs"
+                                      onClick={() => void handleToggleFlag(p)}
+                                    >
+                                      <Flag className="h-3 w-3" />
+                                      {p.follow_up_flagged ? "Flagged" : "Flag"}
+                                    </Button>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
 
-      {/* Add Attendee Modal (Add From Existing People or Create New Attendee) */}
+      {/* TAB 2: CARE & FOLLOW-UPS */}
+      {activeTab === "care" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "all", label: "All Attention Needed" },
+                { id: "flagged", label: "Flagged for Follow-Up" },
+                { id: "pending_profile", label: "Pending Profiles" },
+                { id: "missing_contact", label: "Missing Contact Info" },
+                { id: "no_cross_zone", label: "No Assigned Cross Zone" },
+              ] as const
+            ).map((f) => (
+              <Button
+                key={f.id}
+                type="button"
+                size="sm"
+                variant={careFilter === f.id ? "default" : "outline"}
+                onClick={() => setCareFilter(f.id)}
+              >
+                {f.label}
+              </Button>
+            ))}
+          </div>
+
+          {careItems.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                No people currently match this Care &amp; Follow-Up filter.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {careItems.map((item) => (
+                <Card key={item.person.id}>
+                  <CardContent className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold">
+                          {item.person.full_name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {item.person.mobile_number || "No mobile"} &bull;{" "}
+                          {item.person.cross_zone ?? "No Cross Zone"}
+                        </p>
+                      </div>
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.reasons.map((reason) => (
+                        <Badge
+                          key={reason}
+                          variant="outline"
+                          className="border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-300"
+                        >
+                          {reason}
+                        </Badge>
+                      ))}
+                    </div>
+
+                    {canManage && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          onClick={() => setViewingPerson(item.person)}
+                        >
+                          <Eye className="h-3 w-3" />
+                          View
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          onClick={() => setCompletingPerson(item.person)}
+                        >
+                          <Pencil className="h-3 w-3" />
+                          {item.pendingProfile ? "Complete Profile" : "Edit"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          onClick={() => {
+                            setNotePersonId(item.person.id);
+                            setNoteType("Follow-Up Reminder");
+                            handleSelectTab("notes");
+                          }}
+                        >
+                          <NotebookPen className="h-3 w-3" />
+                          Add Note
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={item.flagged ? "default" : "outline"}
+                          className="h-7 text-xs"
+                          onClick={() => void handleToggleFlag(item.person)}
+                        >
+                          <Flag className="h-3 w-3" />
+                          {item.flagged ? "Unflag" : "Flag"}
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: MINISTRY NOTES */}
+      {activeTab === "notes" && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {canManage && (
+            <Card className="lg:col-span-5">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold">
+                  Add Ministry Note ({selectedGathering?.name})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <form onSubmit={handleCreateNote} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Note Type</Label>
+                    <Select
+                      value={noteType}
+                      onValueChange={(v) =>
+                        setNoteType(v as GatheringMinistryNoteType)
+                      }
+                    >
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {GATHERING_MINISTRY_NOTE_TYPES.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Person (Optional)</Label>
+                    <Select
+                      value={notePersonId}
+                      onValueChange={setNotePersonId}
+                    >
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__general__">
+                          General Level Note
+                        </SelectItem>
+                        {people.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.full_name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="gathering-note-content" className="text-xs">
+                      Note
+                    </Label>
+                    <textarea
+                      id="gathering-note-content"
+                      rows={4}
+                      value={noteContent}
+                      onChange={(e) => setNoteContent(e.target.value)}
+                      placeholder="Record observations, ministry conversations, counseling notes, or follow-up reminders..."
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                      required
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={isSavingNote}
+                  >
+                    {isSavingNote && (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    )}
+                    Save Ministry Note
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card className={canManage ? "lg:col-span-7" : "lg:col-span-12"}>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold">
+                Ministry Notes Feed
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2.5 pt-0">
+              {isLoadingNotes ? (
+                <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Loading notes...
+                </div>
+              ) : notes.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border py-10 text-center text-xs text-muted-foreground">
+                  No ministry notes recorded for {selectedGathering?.name} yet.
+                </p>
+              ) : (
+                notes.map((note) => (
+                  <div
+                    key={note.id}
+                    className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="secondary" className="text-[11px]">
+                          {note.note_type}
+                        </Badge>
+                        {note.person_name && (
+                          <Badge variant="outline" className="text-[11px]">
+                            {note.person_name}
+                          </Badge>
+                        )}
+                      </div>
+                      {canManage && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                          onClick={() => void handleDeleteNote(note.id)}
+                          aria-label="Delete note"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap text-sm">
+                      {note.content}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {note.created_by_name ?? "Leader"} &bull;{" "}
+                      {new Date(note.created_at).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                    </p>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 4: OVERVIEW */}
+      {activeTab === "overview" && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            { label: "Connected People", value: overviewStats.connected },
+            {
+              label: "Assigned to Cross Zone",
+              value: overviewStats.assignedToZone,
+            },
+            {
+              label: "Not Assigned to Cross Zone",
+              value: overviewStats.notAssignedToZone,
+            },
+            { label: "Communities", value: overviewStats.communities },
+            { label: "Persons of Peace", value: overviewStats.personsOfPeace },
+            { label: "Members", value: overviewStats.members },
+          ].map((stat) => (
+            <Card key={stat.label}>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {stat.label}
+                </p>
+                <p className="mt-2 text-2xl font-bold tabular-nums">
+                  {stat.value.toLocaleString()}
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Add Person Modal (Add From Existing People vs Create New) */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              Add Attendee to {selectedGathering?.name}
+              Add Person to {selectedGathering?.name}
             </DialogTitle>
             <DialogDescription>
-              Search existing People records or create a new attendee using the
-              standard People form.
+              Search existing People records or create a new person.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Add From Existing People
-              </span>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={existingSearch}
+                  onChange={(e) => setExistingSearch(e.target.value)}
+                  placeholder="Search by Name, Cross Zone, or Mobile..."
+                  className="pl-9"
+                />
+              </div>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
                 onClick={() => {
                   setIsAddOpen(false);
                   setIsNewPersonModalOpen(true);
                 }}
               >
-                <Plus className="h-3.5 w-3.5" />
-                Create New Attendee
+                <Plus className="h-4 w-4" />
+                New Person
               </Button>
             </div>
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={existingSearch}
-                onChange={(e) => setExistingSearch(e.target.value)}
-                placeholder="Search by name, Cross Zone, or mobile..."
-                className="pl-9"
-              />
-            </div>
-
-            <div className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+            <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
               {isSearchingExisting ? (
                 <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
-                  <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                  Searching People database...
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Searching...
                 </div>
               ) : existingResults.length === 0 ? (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  No matching people found. Click &ldquo;Create New
-                  Attendee&rdquo; above.
-                </div>
+                <p className="py-8 text-center text-xs text-muted-foreground">
+                  No matching people found.
+                </p>
               ) : (
                 existingResults.map((person) => {
                   const alreadyInGathering = people.some(
-                    (gp) => gp.id === person.id
+                    (p) => p.id === person.id
                   );
                   return (
                     <div
                       key={person.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2.5"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">
@@ -692,24 +1085,18 @@ export function GatheringsWorkspace({
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
                           {person.level} &bull;{" "}
-                          {person.cross_zone ?? "No Cross Zone"}
-                          {person.mobile_number
-                            ? ` • ${person.mobile_number}`
-                            : ""}
+                          {person.cross_zone ?? "No Cross Zone"} &bull;{" "}
+                          {person.mobile_number || "No mobile"}
                         </p>
                       </div>
                       <Button
                         type="button"
                         size="sm"
                         variant={alreadyInGathering ? "secondary" : "outline"}
-                        disabled={isAdding}
+                        disabled={isAdding || alreadyInGathering}
                         onClick={() => void handleSelectExistingPerson(person)}
                       >
-                        {alreadyInGathering
-                          ? activeTab === "attendance"
-                            ? "Check In"
-                            : "Added"
-                          : "Add"}
+                        {alreadyInGathering ? "Added" : "Add"}
                       </Button>
                     </div>
                   );
@@ -720,7 +1107,7 @@ export function GatheringsWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* Create New Attendee (Reuses Cross Zone PersonFormModal with Optional Cross Zone) */}
+      {/* Create New Person */}
       <PersonFormModal
         key={`gathering-new-${selectedGathering?.id}-${isNewPersonModalOpen}`}
         open={isNewPersonModalOpen}
@@ -733,66 +1120,75 @@ export function GatheringsWorkspace({
           if (!selectedGathering) return;
           await addExistingAttendeeToGatheringAction(
             selectedGathering.id,
-            person.id,
-            activeTab === "attendance" ? attendanceDate : undefined
+            person.id
           );
         }}
         onSuccess={() => {
           if (selectedGathering) {
-            void loadWorkspace(selectedGathering.id, attendanceDate);
+            void loadWorkspace(selectedGathering.id);
           }
         }}
       />
 
-      {/* Assign Cross Zone Modal */}
-      <Dialog
-        open={Boolean(assigningPerson)}
+      {/* View Person Details & Journey Modal */}
+      <ViewPersonModal
+        person={viewingPerson}
+        open={Boolean(viewingPerson)}
         onOpenChange={(open) => {
-          if (!open) setAssigningPerson(null);
+          if (!open) setViewingPerson(null);
         }}
-      >
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Connect to Cross Zone</DialogTitle>
-            <DialogDescription>
-              Assign {assigningPerson?.full_name} to a Cross Zone without
-              creating a duplicate record.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="assign-zone-select">Cross Zone</Label>
-            <Select value={targetZone} onValueChange={setTargetZone}>
-              <SelectTrigger id="assign-zone-select">
-                <SelectValue placeholder="Select Cross Zone" />
-              </SelectTrigger>
-              <SelectContent>
-                {allCrossZones.map((z) => (
-                  <SelectItem key={z} value={z}>
-                    {z}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setAssigningPerson(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={isAssigning || !targetZone}
-              onClick={() => void handleAssignZone()}
-            >
-              {isAssigning && <Loader2 className="h-4 w-4 animate-spin" />}
-              Assign Cross Zone
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        canEdit={canManage}
+        userRole={userRole}
+        onEdit={(person) => {
+          setViewingPerson(null);
+          setCompletingPerson(
+            people.find((p) => p.id === person.id) ??
+              ({ ...person, attendance_count: 0 } as GatheringPersonRow)
+          );
+        }}
+      />
+
+      {/* Complete / Edit Person Profile Modal */}
+      <PersonFormModal
+        key={`gathering-complete-${completingPerson?.id ?? "none"}`}
+        open={Boolean(completingPerson)}
+        onOpenChange={(open) => {
+          if (!open) setCompletingPerson(null);
+        }}
+        allowNoCrossZone
+        defaultCrossZone={completingPerson?.cross_zone ?? null}
+        availableCrossZones={allCrossZones}
+        person={
+          completingPerson
+            ? ({
+                ...completingPerson,
+                age: completingPerson.age ?? null,
+                gender: completingPerson.gender ?? null,
+                mobile_number: completingPerson.mobile_number ?? null,
+                social_media: completingPerson.social_media ?? null,
+                cross_zone: completingPerson.cross_zone ?? null,
+                status: completingPerson.status ?? "Community",
+                regular_attendee_date:
+                  completingPerson.regular_attendee_date ?? null,
+                salvation_shared_date:
+                  completingPerson.salvation_shared_date ?? null,
+                accepted_christ_date:
+                  completingPerson.accepted_christ_date ?? null,
+                current_action_step:
+                  completingPerson.current_action_step ?? null,
+                deleted_at: null,
+                created_at: "",
+                updated_at: "",
+              } as Person)
+            : null
+        }
+        onSuccess={() => {
+          setCompletingPerson(null);
+          if (selectedGathering) {
+            void loadWorkspace(selectedGathering.id);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -7,6 +7,7 @@ export const USER_ROLES = [
   "level_head",
   "cross_zone_leader",
   "leader",
+  "usher",
   "member",
 ] as const;
 export type UserRole = (typeof USER_ROLES)[number];
@@ -18,6 +19,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   level_head: "Level Head",
   cross_zone_leader: "Cross Zone Leader",
   leader: "Leader",
+  usher: "Usher",
   member: "Member",
 };
 
@@ -54,6 +56,7 @@ const ROLE_PRIORITY: readonly UserRole[] = [
   "level_head",
   "cross_zone_leader",
   "leader",
+  "usher",
   "member",
 ];
 

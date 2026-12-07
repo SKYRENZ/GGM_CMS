@@ -7,16 +7,22 @@ import { invalidatePeopleCaches } from "@/lib/cache/tags";
 import {
   addPersonToGatheringDatabase,
   assignPersonToCrossZone,
+  createGatheringMinistryNote,
+  deleteGatheringMinistryNote,
   getGatheringAttendanceForDate,
+  getGatheringMinistryNotes,
   getGatheringPeople,
   getGatherings,
   saveGatheringAttendance,
   searchExistingPeopleForGathering,
+  toggleGatheringMemberFlag,
 } from "@/lib/supabase/gatherings";
 import { createPerson } from "@/lib/supabase/people";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
   CrossZone,
+  GatheringMinistryNote,
+  GatheringMinistryNoteType,
   GatheringPersonRow,
   Gender,
   Level,
@@ -312,6 +318,101 @@ export async function assignPersonCrossZoneAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to assign Cross Zone.",
+    };
+  }
+}
+
+export async function toggleGatheringFollowUpFlagAction(
+  gatheringId: string,
+  personId: string,
+  flagged: boolean
+): Promise<GatheringActionResult> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewGatherings(profile.role)) {
+      return { success: false, error: "Permission denied." };
+    }
+    const supabase = await createServerSupabaseClient();
+    await toggleGatheringMemberFlag(supabase, gatheringId, personId, flagged);
+    revalidatePath("/gatherings");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to update follow-up flag.",
+    };
+  }
+}
+
+export async function fetchGatheringMinistryNotesAction(
+  gatheringId: string
+): Promise<GatheringActionResult<GatheringMinistryNote[]>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewGatherings(profile.role)) {
+      return { success: false, error: "Permission denied." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const notes = await getGatheringMinistryNotes(supabase, gatheringId);
+    return { success: true, data: notes };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load ministry notes.",
+    };
+  }
+}
+
+export async function createGatheringMinistryNoteAction(input: {
+  gatheringId: string;
+  personId?: string | null;
+  noteType: GatheringMinistryNoteType;
+  content: string;
+}): Promise<GatheringActionResult<GatheringMinistryNote>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewGatherings(profile.role)) {
+      return { success: false, error: "Permission denied." };
+    }
+    if (!input.content.trim()) {
+      return { success: false, error: "Note content is required." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const note = await createGatheringMinistryNote(supabase, {
+      ...input,
+      createdBy: profile.id,
+      createdByName: profile.full_name?.trim() || profile.username,
+    });
+    revalidatePath("/gatherings");
+    return { success: true, data: note };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to create ministry note.",
+    };
+  }
+}
+
+export async function deleteGatheringMinistryNoteAction(
+  noteId: string
+): Promise<GatheringActionResult> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewGatherings(profile.role)) {
+      return { success: false, error: "Permission denied." };
+    }
+    const supabase = await createServerSupabaseClient();
+    await deleteGatheringMinistryNote(supabase, noteId);
+    revalidatePath("/gatherings");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to delete ministry note.",
     };
   }
 }

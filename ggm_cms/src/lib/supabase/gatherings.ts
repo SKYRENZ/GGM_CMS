@@ -7,6 +7,8 @@ import type {
   Gathering,
   GatheringConversionMetric,
   GatheringFollowUpPerson,
+  GatheringMinistryNote,
+  GatheringMinistryNoteType,
   GatheringPersonRow,
   GatheringReportsData,
   GatheringSummaryMetric,
@@ -85,21 +87,43 @@ export async function getGatheringPeople(
 ): Promise<GatheringPersonRow[]> {
   void _levels;
 
-  const { data: memberRows, error: mErr } = await supabase
+  let memberRows: Array<{ person_id: string; follow_up_flagged?: boolean }> =
+    [];
+  const primaryRes = await supabase
     .from("gathering_members")
-    .select("person_id")
+    .select("person_id, follow_up_flagged")
     .eq("gathering_id", gatheringId);
 
-  if (mErr || !memberRows || memberRows.length === 0) {
+  if (primaryRes.error && primaryRes.error.message.includes("follow_up_flagged")) {
+    const legacyRes = await supabase
+      .from("gathering_members")
+      .select("person_id")
+      .eq("gathering_id", gatheringId);
+    memberRows =
+      (legacyRes.data as Array<{ person_id: string }> | null) ?? [];
+  } else if (primaryRes.error || !primaryRes.data) {
+    return [];
+  } else {
+    memberRows = primaryRes.data as Array<{
+      person_id: string;
+      follow_up_flagged?: boolean;
+    }>;
+  }
+
+  if (memberRows.length === 0) {
     return [];
   }
 
-  const memberIds = memberRows.map((m) => m.person_id as string);
+  const flaggedMap = new Map<string, boolean>();
+  const memberIds = memberRows.map((m) => {
+    flaggedMap.set(m.person_id, Boolean(m.follow_up_flagged));
+    return m.person_id;
+  });
 
   let query = supabase
     .from("people")
     .select(
-      "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at"
+      "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, is_pending_profile, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at"
     )
     .is("deleted_at", null)
     .in("id", memberIds)
@@ -142,7 +166,114 @@ export async function getGatheringPeople(
   return personList.map((p) => ({
     ...p,
     attendance_count: countMap.get(p.id) ?? 0,
+    follow_up_flagged: flaggedMap.get(p.id) ?? false,
   }));
+}
+
+export async function toggleGatheringMemberFlag(
+  supabase: SupabaseClient,
+  gatheringId: string,
+  personId: string,
+  flagged: boolean
+): Promise<void> {
+  const { error } = await supabase
+    .from("gathering_members")
+    .update({ follow_up_flagged: flagged })
+    .eq("gathering_id", gatheringId)
+    .eq("person_id", personId);
+
+  if (error) {
+    throw new Error(`Failed to update follow-up flag: ${error.message}`);
+  }
+}
+
+export async function getGatheringMinistryNotes(
+  supabase: SupabaseClient,
+  gatheringId: string
+): Promise<GatheringMinistryNote[]> {
+  const { data, error } = await supabase
+    .from("gathering_ministry_notes")
+    .select(
+      "id, gathering_id, person_id, note_type, content, created_by, created_by_name, created_at"
+    )
+    .eq("gathering_id", gatheringId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error || !data) {
+    return [];
+  }
+
+  const notes = data as GatheringMinistryNote[];
+  const personIds = Array.from(
+    new Set(
+      notes.map((n) => n.person_id).filter((id): id is string => Boolean(id))
+    )
+  );
+  const nameMap = new Map<string, string>();
+  if (personIds.length > 0) {
+    const { data: people } = await supabase
+      .from("people")
+      .select("id, full_name")
+      .in("id", personIds);
+    for (const p of people ?? []) {
+      nameMap.set(p.id as string, p.full_name as string);
+    }
+  }
+
+  return notes.map((n) => ({
+    ...n,
+    person_name: n.person_id ? nameMap.get(n.person_id) ?? null : null,
+  }));
+}
+
+export async function createGatheringMinistryNote(
+  supabase: SupabaseClient,
+  input: {
+    gatheringId: string;
+    personId?: string | null;
+    noteType: GatheringMinistryNoteType;
+    content: string;
+    createdBy: string;
+    createdByName: string;
+  }
+): Promise<GatheringMinistryNote> {
+  const { data, error } = await supabase
+    .from("gathering_ministry_notes")
+    .insert({
+      gathering_id: input.gatheringId,
+      person_id: input.personId ?? null,
+      note_type: input.noteType,
+      content: input.content.trim(),
+      created_by: input.createdBy,
+      created_by_name: input.createdByName,
+    })
+    .select(
+      "id, gathering_id, person_id, note_type, content, created_by, created_by_name, created_at"
+    )
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to save ministry note: ${error?.message ?? "Unknown error"}`
+    );
+  }
+
+  return data as GatheringMinistryNote;
+}
+
+export async function deleteGatheringMinistryNote(
+  supabase: SupabaseClient,
+  noteId: string
+): Promise<void> {
+  const { error } = await supabase
+    .from("gathering_ministry_notes")
+    .delete()
+    .eq("id", noteId);
+
+  if (error) {
+    throw new Error(`Failed to delete ministry note: ${error.message}`);
+  }
 }
 
 export async function addPersonToGatheringDatabase(

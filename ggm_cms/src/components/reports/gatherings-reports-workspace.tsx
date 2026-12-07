@@ -3,14 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
   ExternalLink,
   Loader2,
   Lock,
   Sparkles,
   TrendingUp,
-  UserCheck,
-  Users,
 } from "lucide-react";
 import {
   CartesianGrid,
@@ -126,23 +123,10 @@ export function GatheringsReportsWorkspace({
       (sum, s) => sum + s.returning_attendees,
       0
     );
-    const totalTracked = data.conversions.reduce(
-      (sum, c) => sum + c.total_attendees,
-      0
-    );
-    const convertedToCrossZone = data.conversions.reduce(
-      (sum, c) => sum + c.assigned_to_cross_zones,
-      0
-    );
-    const conversionRate =
-      totalTracked > 0
-        ? Math.round((convertedToCrossZone / totalTracked) * 100)
-        : 0;
     return {
       attendance,
       firstTime,
       returning,
-      conversionRate,
     };
   }, [data]);
 
@@ -164,16 +148,6 @@ export function GatheringsReportsWorkspace({
   const showTrends = isWidgetVisibleForRole(
     widgetConfig,
     "attendance_trends",
-    userRole
-  );
-  const showNoCrossZone = isWidgetVisibleForRole(
-    widgetConfig,
-    "no_cross_zone_yet",
-    userRole
-  );
-  const showConversion = isWidgetVisibleForRole(
-    widgetConfig,
-    "conversion_to_cross_zone",
     userRole
   );
 
@@ -292,13 +266,13 @@ export function GatheringsReportsWorkspace({
       </div>
 
       {/* Section 1: Gathering Growth Summary */}
-      {(showAttendance || showFirstTime || showReturning || showConversion) && (
+      {(showAttendance || showFirstTime || showReturning) && (
       <section aria-label="Gathering Growth" className="space-y-3">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           <TrendingUp className="h-3.5 w-3.5 text-primary" />
           Gathering Growth
         </h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {showAttendance && (
           <Card>
             <CardContent className="p-4">
@@ -339,22 +313,6 @@ export function GatheringsReportsWorkspace({
               </p>
               <p className="mt-1.5 text-3xl font-bold tabular-nums">
                 {totals.returning.toLocaleString()}
-              </p>
-            </CardContent>
-          </Card>
-          )}
-          {showConversion && (
-          <Card>
-            <CardContent className="p-4">
-              <p className="text-xs font-medium text-muted-foreground">
-                {getWidgetTitle(
-                  widgetConfig,
-                  "conversion_to_cross_zone",
-                  "Conversion to Cross Zone"
-                )}
-              </p>
-              <p className="mt-1.5 text-3xl font-bold tabular-nums">
-                {totals.conversionRate}%
               </p>
             </CardContent>
           </Card>
@@ -464,107 +422,6 @@ export function GatheringsReportsWorkspace({
             </CardContent>
           </Card>
         </section>
-      )}
-
-      {/* Section 4: Conversion to Cross Zone & No Cross Zone Yet */}
-      {(showConversion || showNoCrossZone) && (
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {showConversion && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Users className="h-4 w-4 text-primary" />
-              {getWidgetTitle(
-                widgetConfig,
-                "conversion_to_cross_zone",
-                "Conversion to Cross Zone"
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-0">
-            {data.conversions.map((c) => (
-              <div
-                key={c.gathering_id}
-                className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3"
-              >
-                <p className="text-xs font-semibold">{c.gathering_name}</p>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <Badge variant="secondary" className="tabular-nums">
-                    Attendees: {c.total_attendees}
-                  </Badge>
-                  <ArrowRight className="h-3 w-3 text-muted-foreground" />
-                  <Badge variant="outline" className="tabular-nums">
-                    Cross Zones: {c.assigned_to_cross_zones}
-                  </Badge>
-                  <ArrowRight className="h-3 w-3 text-muted-foreground" />
-                  <Badge variant="outline" className="tabular-nums">
-                    Persons of Peace: {c.persons_of_peace}
-                  </Badge>
-                  <ArrowRight className="h-3 w-3 text-muted-foreground" />
-                  <Badge variant="outline" className="tabular-nums">
-                    Members: {c.members}
-                  </Badge>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-        )}
-
-        {showNoCrossZone && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center justify-between text-sm font-semibold">
-              <span className="flex items-center gap-2">
-                <UserCheck className="h-4 w-4 text-amber-500" />
-                {getWidgetTitle(
-                  widgetConfig,
-                  "no_cross_zone_yet",
-                  "No Cross Zone Yet"
-                )}
-              </span>
-              <Badge variant="secondary" className="tabular-nums">
-                {data.no_cross_zone_follow_ups.length}
-              </Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
-            {data.no_cross_zone_follow_ups.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
-                Everyone attending Gatherings is connected to a Cross Zone.
-              </p>
-            ) : (
-              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                {data.no_cross_zone_follow_ups.map((person) => (
-                  <div
-                    key={person.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {person.full_name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {person.level} &bull; Attendance:{" "}
-                        <span className="font-semibold text-foreground">
-                          {person.attendance_count}
-                        </span>
-                      </p>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className="shrink-0 border-amber-500/40 text-[11px] text-amber-600 dark:text-amber-400"
-                    >
-                      Needs Follow-Up
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        )}
-      </div>
       )}
     </div>
   );
