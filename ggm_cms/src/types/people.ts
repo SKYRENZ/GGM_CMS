@@ -131,3 +131,30 @@ export interface MonthlyJourneyReport {
   regular_attendee_count: number;
   action_step_counts: Record<ActionStep, number>;
 }
+
+export interface CrossZoneMonthlySummary {
+  id: string;
+  cross_zone: CrossZone;
+  year: number;
+  month: number; // 1 - 12
+  previous_update: string;
+  challenges: string;
+  next_plan: string;
+  action_steps: string;
+  prayer_requests: string;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SaveMonthlySummaryInput {
+  cross_zone: CrossZone;
+  year: number;
+  month: number;
+  previous_update: string;
+  challenges: string;
+  next_plan: string;
+  action_steps: string;
+  prayer_requests: string;
+}

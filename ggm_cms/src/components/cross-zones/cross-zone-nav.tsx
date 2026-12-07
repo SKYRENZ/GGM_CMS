@@ -58,10 +58,10 @@ export function CrossZoneNav({
       </div>
 
       {/* Desktop Left Panel Navigation Menu */}
-      <aside className="hidden w-60 shrink-0 lg:block">
-        <div className="sticky top-6 rounded-xl border border-border bg-card p-3 shadow-xs">
-          <div className="mb-2 flex items-center gap-2 px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <MapPin className="h-3.5 w-3.5" />
+      <aside className="hidden w-52 shrink-0 lg:block">
+        <div className="sticky top-4 rounded-xl border border-border bg-card p-2 shadow-xs">
+          <div className="mb-1.5 flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <MapPin className="h-3 w-3" />
             <span>Cross Zones</span>
           </div>
           <nav className="space-y-0.5" aria-label="Cross Zones Navigation">
@@ -75,7 +75,7 @@ export function CrossZoneNav({
                   type="button"
                   onClick={() => onSelectZone(zone)}
                   className={cn(
-                    "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors cursor-pointer",
+                    "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors cursor-pointer sm:text-sm",
                     isActive
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "text-foreground/80 hover:bg-accent hover:text-accent-foreground"

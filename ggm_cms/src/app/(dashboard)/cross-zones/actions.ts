@@ -10,13 +10,17 @@ import {
   queueMaterializedViewRefresh,
 } from "@/lib/cache/tags";
 import {
+  bulkCreatePersonActionSteps,
   createPerson,
   createPersonActionStep,
   getCrossZoneCounts,
+  getCrossZoneMonthlySummaries,
   getMonthlyJourneyReport,
+  getPeople,
   getPeoplePaginated,
   getPersonActionSteps,
   getPersonById,
+  saveCrossZoneMonthlySummary,
   softDeletePerson,
   updatePerson,
   updatePersonActionStep,
@@ -27,13 +31,16 @@ import {
   type ActionStepFormValues,
   type PersonFormValues,
 } from "@/lib/validations/person";
-import type {
-  ActionStep,
-  CrossZone,
-  MonthlyJourneyReport,
-  PeopleFilterParams,
-  Person,
-  PersonActionStep,
+import {
+  CROSS_ZONES,
+  type ActionStep,
+  type CrossZone,
+  type CrossZoneMonthlySummary,
+  type MonthlyJourneyReport,
+  type PeopleFilterParams,
+  type Person,
+  type PersonActionStep,
+  type SaveMonthlySummaryInput,
 } from "@/types/people";
 
 export interface ActionResult<T = void> {
@@ -396,6 +403,132 @@ export async function fetchMonthlyJourneyReportAction(
         err instanceof Error
           ? err.message
           : "Unable to generate monthly report.",
+    };
+  }
+}
+
+export async function fetchActionStepsPeopleAction(
+  filters: Omit<PeopleFilterParams, "limit" | "offset">
+): Promise<ActionResult<Person[]>> {
+  try {
+    await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const people = await getPeople(supabase, filters);
+    return { success: true, data: people };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to load people for Action Steps.",
+    };
+  }
+}
+
+export async function bulkUpdateActionStepsAction(
+  personIds: string[],
+  crossZone: CrossZone,
+  values: ActionStepFormValues
+): Promise<ActionResult<{ updatedCount: number }>> {
+  if (!personIds || personIds.length === 0) {
+    return {
+      success: false,
+      error: "Please select at least one person.",
+    };
+  }
+
+  const parsed = actionStepFormSchema.safeParse(values);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Invalid action step input.",
+    };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "Members have read-only access and cannot update action steps.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const result = await bulkCreatePersonActionSteps(
+      supabase,
+      personIds,
+      parsed.data,
+      profile.id
+    );
+
+    queueMaterializedViewRefresh(supabase, "action_steps");
+    invalidatePeopleCaches({ crossZone });
+    revalidatePath("/cross-zones");
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to bulk update action steps.",
+    };
+  }
+}
+
+export async function fetchMonthlySummariesAction(
+  crossZone: CrossZone
+): Promise<ActionResult<CrossZoneMonthlySummary[]>> {
+  try {
+    await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const summaries = await getCrossZoneMonthlySummaries(supabase, crossZone);
+    return { success: true, data: summaries };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to load monthly summaries.",
+    };
+  }
+}
+
+export async function saveMonthlySummaryAction(
+  input: SaveMonthlySummaryInput
+): Promise<ActionResult<CrossZoneMonthlySummary>> {
+  if (!(CROSS_ZONES as readonly string[]).includes(input.cross_zone)) {
+    return { success: false, error: "Invalid Cross Zone." };
+  }
+  if (input.month < 1 || input.month > 12 || input.year < 2000) {
+    return { success: false, error: "Invalid month or year." };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "Members have read-only access and cannot save summaries.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const saved = await saveCrossZoneMonthlySummary(
+      supabase,
+      input,
+      profile.id
+    );
+    revalidatePath("/cross-zones");
+    return { success: true, data: saved };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to save monthly summary.",
     };
   }
 }
