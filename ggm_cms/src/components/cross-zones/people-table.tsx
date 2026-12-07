@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Eye, Pencil, Phone, Trash2, Users } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -126,6 +127,14 @@ export const PeopleTable = React.memo(function PeopleTable({
                         {person.full_name}
                       </h4>
                       <StatusBadge status={person.status} />
+                      {person.is_pending_profile && (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
+                        >
+                          Pending Profile
+                        </Badge>
+                      )}
                     </div>
 
                     <p className="truncate text-xs text-muted-foreground">
@@ -191,10 +200,22 @@ export const PeopleTable = React.memo(function PeopleTable({
                 {group.items.map((person) => (
                   <TableRow key={person.id}>
                     <TableCell className="font-medium">
-                      {person.full_name}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{person.full_name}</span>
+                        {person.is_pending_profile && (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-600 dark:text-amber-400"
+                          >
+                            Pending Profile
+                          </Badge>
+                        )}
+                      </div>
                     </TableCell>
-                    <TableCell className="tabular-nums">{person.age}</TableCell>
-                    <TableCell>{person.gender}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {person.age ?? "—"}
+                    </TableCell>
+                    <TableCell>{person.gender ?? "—"}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {person.mobile_number || "—"}
                     </TableCell>
@@ -227,8 +248,16 @@ export const PeopleTable = React.memo(function PeopleTable({
                               variant="ghost"
                               size="icon"
                               onClick={() => onEdit(person)}
-                              title="Edit person"
-                              aria-label={`Edit ${person.full_name}`}
+                              title={
+                                person.is_pending_profile
+                                  ? "Complete Profile"
+                                  : "Edit person"
+                              }
+                              aria-label={
+                                person.is_pending_profile
+                                  ? `Complete Profile for ${person.full_name}`
+                                  : `Edit ${person.full_name}`
+                              }
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>

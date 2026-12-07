@@ -16,6 +16,7 @@ const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
     "level_head",
     "cross_zone_leader",
     "leader",
+    "usher",
     "member",
   ],
   pastor: [
@@ -23,12 +24,14 @@ const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
     "level_head",
     "cross_zone_leader",
     "leader",
+    "usher",
     "member",
   ],
   level_pastor: ["leader", "member"],
   level_head: ["leader", "member"],
   cross_zone_leader: ["leader", "member"],
   leader: ["member"],
+  usher: [],
   member: [],
 };
 
@@ -51,7 +54,7 @@ export function canCreateAccountWithRole(
  * Member has read-only access.
  */
 export function canModifyRecords(role: UserRole): boolean {
-  return role !== "member";
+  return role !== "member" && role !== "usher";
 }
 
 export function isFullAccessRole(role: UserRole): boolean {
@@ -65,7 +68,7 @@ export function canEditPeopleRecord(
 ): boolean {
   void _targetZone;
   void _targetLevel;
-  return profile.role !== "member";
+  return profile.role !== "member" && profile.role !== "usher";
 }
 
 export function canManageAccount(
@@ -110,7 +113,19 @@ export function canAccessAdministration(role: UserRole): boolean {
 }
 
 export function canViewGatherings(role: UserRole): boolean {
+  return role !== "member" && role !== "usher";
+}
+
+export function canViewAttendance(role: UserRole): boolean {
   return role !== "member";
+}
+
+export function canMarkAttendance(role: UserRole): boolean {
+  return role !== "member";
+}
+
+export function canCreateSpecialEvent(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
 }
 
 export function canManageGathering(
@@ -141,7 +156,7 @@ export function canModifyActionStep(
 }
 
 export function canViewReports(role: UserRole): boolean {
-  return role !== "member";
+  return role !== "member" && role !== "usher";
 }
 
 /**

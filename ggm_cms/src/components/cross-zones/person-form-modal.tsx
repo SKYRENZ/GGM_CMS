@@ -73,8 +73,8 @@ function getInitialValues(
   if (person) {
     return {
       full_name: person.full_name,
-      age: person.age,
-      gender: person.gender,
+      age: person.age ?? ("" as unknown as number),
+      gender: person.gender ?? "Male",
       mobile_number: person.mobile_number ?? "",
       social_media: person.social_media ?? "",
       cross_zone: person.cross_zone ?? "",

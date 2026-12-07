@@ -106,14 +106,15 @@ export type ActionStep = (typeof ACTION_STEPS)[number];
 export interface Person {
   id: string;
   full_name: string;
-  age: number;
-  gender: Gender;
+  age: number | null;
+  gender: Gender | null;
   mobile_number: string | null;
   social_media: string | null;
   cross_zone: CrossZone | null;
   level: Level;
   status: PersonStatus;
   engagement_stage?: EngagementStage;
+  is_pending_profile?: boolean;
   regular_attendee_date: string | null;
   salvation_shared_date: string | null;
   accepted_christ_date: string | null;
@@ -244,8 +245,30 @@ export interface Gathering {
   updated_at: string;
 }
 
+export const GATHERING_MINISTRY_NOTE_TYPES = [
+  "Observation",
+  "Ministry Conversation",
+  "Counseling Note",
+  "Follow-Up Reminder",
+] as const;
+export type GatheringMinistryNoteType =
+  (typeof GATHERING_MINISTRY_NOTE_TYPES)[number];
+
+export interface GatheringMinistryNote {
+  id: string;
+  gathering_id: string;
+  person_id: string | null;
+  person_name?: string | null;
+  note_type: GatheringMinistryNoteType;
+  content: string;
+  created_by: string | null;
+  created_by_name: string | null;
+  created_at: string;
+}
+
 export interface GatheringPersonRow extends Person {
   attendance_count: number;
+  follow_up_flagged?: boolean;
 }
 
 export interface GatheringSummaryMetric {

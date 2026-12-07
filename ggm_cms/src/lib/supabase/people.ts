@@ -20,7 +20,7 @@ import {
 } from "@/types/people";
 
 const PEOPLE_COLUMNS =
-  "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
+  "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, is_pending_profile, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
 
 const ACTION_STEP_COLUMNS =
   "id, person_id, action_step, action_date, remarks, created_by, deleted_at, deleted_by, deletion_reason, unlocked_at, unlocked_by, unlock_reason, created_at, updated_at";
@@ -249,6 +249,9 @@ export async function updatePerson(
   if (input.full_name !== undefined) payload.full_name = input.full_name.trim();
   if (input.age !== undefined) payload.age = input.age;
   if (input.gender !== undefined) payload.gender = input.gender;
+  if (input.age !== undefined && input.gender !== undefined) {
+    payload.is_pending_profile = false;
+  }
   if (input.mobile_number !== undefined) {
     payload.mobile_number = input.mobile_number?.trim() || null;
   }

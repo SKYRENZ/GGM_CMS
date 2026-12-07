@@ -8,6 +8,7 @@ import {
   BarChart3,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -47,13 +48,16 @@ function SidebarContent({
   profile,
   pendingUsersCount = 0,
   collapsed = false,
-  isMobileDrawer = false,
   onNavigate,
   onToggleCollapse,
-}: SidebarContentProps & { isMobileDrawer?: boolean }) {
+}: SidebarContentProps) {
   const isAdmin = profile?.role === "admin";
-  const showReports = profile?.role !== "member";
-  const showGatherings = profile?.role !== "member";
+  const isUsher = profile?.role === "usher";
+  const showCrossZones = !isUsher;
+  const showGatherings = profile?.role !== "member" && !isUsher;
+  const showAttendance = profile?.role !== "member";
+  const showMinisters = !isUsher;
+  const showReports = profile?.role !== "member" && !isUsher;
   const isReportsRoute = pathname.startsWith("/reports");
   const [reportsToggled, setReportsToggled] = React.useState<boolean | null>(
     null
@@ -67,12 +71,16 @@ function SidebarContent({
       icon: LayoutDashboard,
       badge: 0,
     },
-    {
-      label: "Cross Zones",
-      href: "/cross-zones",
-      icon: MapPin,
-      badge: 0,
-    },
+    ...(showCrossZones
+      ? [
+          {
+            label: "Cross Zones",
+            href: "/cross-zones",
+            icon: MapPin,
+            badge: 0,
+          },
+        ]
+      : []),
     ...(showGatherings
       ? [
           {
@@ -83,12 +91,26 @@ function SidebarContent({
           },
         ]
       : []),
-    {
-      label: "Ministers",
-      href: "/ministers",
-      icon: ShieldCheck,
-      badge: 0,
-    },
+    ...(showAttendance
+      ? [
+          {
+            label: "Attendance",
+            href: "/attendance",
+            icon: ClipboardCheck,
+            badge: 0,
+          },
+        ]
+      : []),
+    ...(showMinisters
+      ? [
+          {
+            label: "Ministers",
+            href: "/ministers",
+            icon: ShieldCheck,
+            badge: 0,
+          },
+        ]
+      : []),
     ...(showReports
       ? [
           {
@@ -201,7 +223,7 @@ function SidebarContent({
           const Icon = item.icon;
 
           const isReportsItem = item.href === "/reports";
-          if (isReportsItem && !collapsed && !isMobileDrawer) {
+          if (isReportsItem && !collapsed) {
             return (
               <div key={item.href} className="space-y-1">
                 <button
@@ -413,7 +435,6 @@ export function DashboardShell({
               pathname={pathname}
               profile={profile}
               pendingUsersCount={pendingUsersCount}
-              isMobileDrawer
               onNavigate={() => setMobileOpen(false)}
             />
           </aside>

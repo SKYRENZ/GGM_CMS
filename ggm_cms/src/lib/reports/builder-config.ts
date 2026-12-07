@@ -159,22 +159,6 @@ export const GATHERING_WIDGET_CATALOG: readonly ReportWidgetDefinition[] = [
     description: "Line chart of total and first-time attendance over time.",
     previewKind: "chart",
   },
-  {
-    id: "no_cross_zone_yet",
-    reportType: "gatherings",
-    defaultTitle: "No Cross Zone Yet",
-    category: "Follow-Up",
-    description: "Gathering attendees not yet connected to a Cross Zone.",
-    previewKind: "list",
-  },
-  {
-    id: "conversion_to_cross_zone",
-    reportType: "gatherings",
-    defaultTitle: "Conversion To Cross Zone",
-    category: "Pipeline",
-    description: "Conversion funnel from Gatherings to Cross Zones and Members.",
-    previewKind: "progress",
-  },
 ];
 
 export function getWidgetCatalog(
