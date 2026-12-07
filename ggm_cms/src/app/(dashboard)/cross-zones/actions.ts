@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import {
+  canAssignCrossZoneLeader,
   canBypassActionStepLock,
   canEditPeopleRecord,
   canManageChurches,
@@ -11,15 +12,18 @@ import {
   canModifyRecords,
 } from "@/lib/auth/permissions";
 import {
+  assignCrossZoneLeader,
   createCrossZone,
   createSatelliteChurch,
   deleteCrossZone,
   getCrossZoneById,
   getCrossZoneImpactSummary,
+  getCrossZoneLeaderCandidates,
   getSatelliteChurchesWithZones,
   transferCrossZone,
   updateCrossZone,
   updateSatelliteChurch,
+  type CrossZoneLeaderCandidate,
 } from "@/lib/supabase/churches";
 import { recordAuditLog } from "@/lib/supabase/audit";
 import {
@@ -1210,6 +1214,75 @@ export async function deleteCrossZoneAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to delete Cross Zone.",
+    };
+  }
+}
+
+export async function fetchCrossZoneLeaderCandidatesAction(): Promise<
+  ActionResult<CrossZoneLeaderCandidate[]>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canAssignCrossZoneLeader(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can assign Cross Zone Leaders.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const candidates = await getCrossZoneLeaderCandidates(supabase);
+    return { success: true, data: candidates };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to load Cross Zone Leader candidates.",
+    };
+  }
+}
+
+export async function assignCrossZoneLeaderAction(
+  crossZoneId: string,
+  leaderId: string | null
+): Promise<ActionResult<CrossZoneRecord>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canAssignCrossZoneLeader(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can assign Cross Zone Leaders.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const before = await getCrossZoneById(supabase, crossZoneId);
+    const updated = await assignCrossZoneLeader(supabase, crossZoneId, leaderId);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: leaderId
+        ? "Cross Zone Leader Assigned"
+        : "Cross Zone Leader Removed",
+      targetUsername: updated.name,
+      details: {
+        cross_zone: updated.name,
+        old_leader_id: before?.leader_id ?? null,
+        new_leader_id: leaderId,
+        new_leader_name: updated.leader_name ?? null,
+      },
+    });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    revalidatePath("/settings");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to assign Cross Zone Leader.",
     };
   }
 }

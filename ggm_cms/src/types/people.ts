@@ -26,6 +26,9 @@ export interface CrossZoneRecord {
   id: string;
   name: string;
   satellite_church_id: string;
+  leader_id?: string | null;
+  leader_name?: string | null;
+  leader_names?: string[];
   sort_order: number;
   is_active: boolean;
   created_at: string;

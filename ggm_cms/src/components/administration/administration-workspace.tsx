@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Building2,
   History,
+  LayoutTemplate,
   MapPin,
   Shield,
   Upload,
@@ -16,6 +17,7 @@ import { UsersManagement } from "@/components/users/users-management";
 import { ChurchManagementContent } from "@/components/cross-zones/church-management-modal";
 import { BulkImportWizard } from "@/components/bulk-import/bulk-import-wizard";
 import { AuditLogsWorkspace } from "@/components/audit-logs/audit-logs-workspace";
+import { ReportBuilder } from "@/components/administration/report-builder";
 import { cn } from "@/lib/utils";
 import type { AuditLog, UserRole } from "@/types/auth";
 
@@ -24,7 +26,8 @@ export type AdminSectionId =
   | "churches"
   | "cross-zones"
   | "bulk-import"
-  | "audit-logs";
+  | "audit-logs"
+  | "report-builder";
 
 interface AdministrationWorkspaceProps {
   userRole: UserRole;
@@ -83,6 +86,16 @@ export function AdministrationWorkspace({
           icon: History,
           badge: 0,
         },
+        ...(isAdmin
+          ? [
+              {
+                id: "report-builder" as const,
+                label: "Report Builder",
+                icon: LayoutTemplate,
+                badge: 0,
+              },
+            ]
+          : []),
       ] as const,
     [isAdmin, pendingUsersCount]
   );
@@ -194,6 +207,8 @@ export function AdministrationWorkspace({
         {activeTab === "audit-logs" && (
           <AuditLogsWorkspace initialLogs={initialLogs} />
         )}
+
+        {activeTab === "report-builder" && isAdmin && <ReportBuilder />}
       </div>
     </div>
   );

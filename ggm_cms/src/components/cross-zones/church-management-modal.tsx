@@ -37,15 +37,19 @@ import {
 import {
   archiveChurchAction,
   archiveCrossZoneAction,
+  assignCrossZoneLeaderAction,
   createChurchAction,
   createCrossZoneAction,
   deleteCrossZoneAction,
   fetchChurchesWithZonesAction,
   fetchCrossZoneImpactAction,
+  fetchCrossZoneLeaderCandidatesAction,
   transferCrossZoneAction,
   updateChurchAction,
   updateCrossZoneAction,
 } from "@/app/(dashboard)/cross-zones/actions";
+import type { CrossZoneLeaderCandidate } from "@/lib/supabase/churches";
+import { ROLE_LABELS, type UserRole } from "@/types/auth";
 import type {
   CrossZoneImpactSummary,
   CrossZoneRecord,
@@ -100,6 +104,9 @@ export function ChurchManagementContent({
   const [churches, setChurches] = React.useState<SatelliteChurchWithZones[]>(
     []
   );
+  const [leaderCandidates, setLeaderCandidates] = React.useState<
+    CrossZoneLeaderCandidate[]
+  >([]);
   const [hasLoaded, setHasLoaded] = React.useState(false);
   const [isBusy, setIsBusy] = React.useState(false);
 
@@ -162,8 +169,14 @@ export function ChurchManagementContent({
     if (!open) return;
     let cancelled = false;
     async function run() {
-      const res = await fetchChurchesWithZonesAction(true);
+      const [res, candRes] = await Promise.all([
+        fetchChurchesWithZonesAction(true),
+        fetchCrossZoneLeaderCandidatesAction(),
+      ]);
       if (cancelled) return;
+      if (candRes.success && candRes.data) {
+        setLeaderCandidates(candRes.data);
+      }
       if (!res.success || !res.data) {
         toast.error(res.error ?? "Failed to load churches.");
         setHasLoaded(true);
@@ -183,6 +196,24 @@ export function ChurchManagementContent({
       cancelled = true;
     };
   }, [open]);
+
+  async function handleAssignZoneLeader(zoneId: string, value: string) {
+    const leaderId = value === "__none__" ? null : value;
+    setIsBusy(true);
+    const res = await assignCrossZoneLeaderAction(zoneId, leaderId);
+    setIsBusy(false);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to update Cross Zone Leader.");
+      return;
+    }
+    toast.success(
+      leaderId
+        ? `Assigned ${res.data?.leader_name ?? "leader"} as Cross Zone Leader.`
+        : "Removed Cross Zone Leader."
+    );
+    await refreshData();
+    await onChanged?.();
+  }
 
   const isLoading = open && !hasLoaded;
 
@@ -881,18 +912,59 @@ export function ChurchManagementContent({
                               </div>
                             ) : (
                               <>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm font-medium">
-                                    {zone.name}
-                                  </span>
-                                  {!zone.is_active && (
-                                    <Badge
-                                      variant="outline"
-                                      className="text-[10px]"
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-sm font-medium">
+                                      {zone.name}
+                                    </span>
+                                    {!zone.is_active && (
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px]"
+                                      >
+                                        Archived
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                    <span>Cross Zone Leader:</span>
+                                    <Select
+                                      value={zone.leader_id ?? "__none__"}
+                                      disabled={isBusy}
+                                      onValueChange={(v) =>
+                                        void handleAssignZoneLeader(zone.id, v)
+                                      }
                                     >
-                                      Archived
-                                    </Badge>
-                                  )}
+                                      <SelectTrigger
+                                        className="h-7 w-52 text-xs"
+                                        aria-label={`Cross Zone Leader for ${zone.name}`}
+                                      >
+                                        <SelectValue placeholder="Unassigned" />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="__none__">
+                                          Unassigned
+                                        </SelectItem>
+                                        {leaderCandidates.map((cand) => {
+                                          const name =
+                                            cand.full_name?.trim() ||
+                                            cand.username;
+                                          const roleLabel =
+                                            ROLE_LABELS[
+                                              cand.role as UserRole
+                                            ] ?? cand.role;
+                                          return (
+                                            <SelectItem
+                                              key={cand.id}
+                                              value={cand.id}
+                                            >
+                                              {name} ({roleLabel})
+                                            </SelectItem>
+                                          );
+                                        })}
+                                      </SelectContent>
+                                    </Select>
+                                  </div>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <Button

@@ -1137,6 +1137,7 @@ export async function getFollowUpReportData(
     zoneName: string;
     churchId: string;
     churchName: string;
+    leaderNames: string[];
   }> = [];
 
   for (const church of churches) {
@@ -1147,6 +1148,12 @@ export async function getFollowUpReportData(
         zoneName: z.name,
         churchId: church.id,
         churchName: church.name,
+        leaderNames:
+          z.leader_names && z.leader_names.length > 0
+            ? z.leader_names
+            : z.leader_name
+              ? [z.leader_name]
+              : [],
       });
     }
   }
@@ -1186,11 +1193,11 @@ export async function getFollowUpReportData(
     peopleQuery,
     supabase
       .from("profiles")
-      .select("full_name, username, assigned_cross_zone, role")
+      .select("full_name, username, assigned_cross_zone, role, roles")
       .eq("approval_status", "approved")
       .eq("status", "Active")
       .in("assigned_cross_zone", zoneNames)
-      .in("role", ["leader", "level_head", "level_pastor"]),
+      .or("role.eq.cross_zone_leader,roles.cs.{cross_zone_leader}"),
   ]);
 
   const peopleByZone = new Map<string, string[]>();
@@ -1272,14 +1279,14 @@ export async function getFollowUpReportData(
     summaryByZone.set(zone, current);
   }
 
-  const leadersByZone = new Map<string, string[]>();
+  const czLeadersByZone = new Map<string, string[]>();
   for (const pr of leadersRes.data ?? []) {
     const zone = pr.assigned_cross_zone as string;
     const label = ((pr.full_name as string | null) || (pr.username as string)) ?? "";
     if (!label) continue;
-    const list = leadersByZone.get(zone) ?? [];
+    const list = czLeadersByZone.get(zone) ?? [];
     if (!list.includes(label)) list.push(label);
-    leadersByZone.set(zone, list);
+    czLeadersByZone.set(zone, list);
   }
 
   const items: ZoneFollowUpItem[] = scopedZones.map((z) => {
@@ -1297,11 +1304,19 @@ export async function getFollowUpReportData(
       health = "attention";
     }
 
+    const combinedLeaders: string[] = [...z.leaderNames];
+    for (const name of czLeadersByZone.get(z.zoneName) ?? []) {
+      if (!combinedLeaders.includes(name)) combinedLeaders.push(name);
+    }
+    const crossZoneLeader =
+      combinedLeaders.length > 0 ? combinedLeaders.join(", ") : null;
+
     return {
       cross_zone: z.zoneName,
       church_id: z.churchId,
       church_name: z.churchName,
-      assigned_leaders: leadersByZone.get(z.zoneName) ?? [],
+      cross_zone_leader: crossZoneLeader,
+      assigned_leaders: combinedLeaders,
       expected_period_label: expectedPeriodLabel,
       has_monthly_summary: hasMonthlySummary,
       last_monthly_summary_label: sumInfo?.latestLabel ?? null,

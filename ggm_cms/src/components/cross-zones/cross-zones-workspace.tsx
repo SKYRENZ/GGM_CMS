@@ -43,6 +43,7 @@ import {
   ListFooterControls,
   ListScrollViewport,
 } from "@/components/ui/list-container";
+import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import {
   useListPreferences,
   type ListDisplayMode,
@@ -384,6 +385,14 @@ export function CrossZonesWorkspace({
     [churches, selectedZone]
   );
 
+  const selectedZoneLeader = React.useMemo(() => {
+    for (const church of churches) {
+      const match = church.cross_zones.find((z) => z.name === selectedZone);
+      if (match) return match.leader_name ?? null;
+    }
+    return null;
+  }, [churches, selectedZone]);
+
   const refreshChurchesAndCounts = React.useCallback(async () => {
     const res = await fetchChurchesWithZonesAction(false);
     if (res.success && res.data) {
@@ -395,6 +404,19 @@ export function CrossZonesWorkspace({
     }
     await loadPeople();
   }, [loadPeople, selectedZone]);
+
+  const { recentUpdateLabel } = useRealtimeTableSync({
+    channelName: "cross-zones-workspace-realtime",
+    tables: [
+      "people",
+      "person_action_steps",
+      "cross_zone_monthly_summaries",
+      "cross_zones",
+      "satellite_churches",
+    ],
+    onSync: refreshChurchesAndCounts,
+    statusMessage: "Cross Zones Updated",
+  });
   const canEditPerson = React.useCallback(
     (person: Person) =>
       canEditPeopleRecord(
@@ -494,7 +516,7 @@ export function CrossZonesWorkspace({
         <section className="min-w-0 flex-1 space-y-2.5">
           {/* Compact Desktop Zone Header */}
           <div className="hidden items-center justify-between gap-3 sm:flex">
-            <div className="flex items-baseline gap-2.5">
+            <div className="flex flex-wrap items-baseline gap-2.5">
               <h2 className="text-lg font-bold tracking-tight">
                 {selectedZone}
               </h2>
@@ -503,9 +525,23 @@ export function CrossZonesWorkspace({
                   {selectedChurchName}
                 </Badge>
               )}
+              <span className="text-xs text-muted-foreground">
+                Cross Zone Leader:{" "}
+                <span className="font-medium text-foreground">
+                  {selectedZoneLeader ?? "Unassigned"}
+                </span>
+              </span>
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
                 {totalCount} {totalCount === 1 ? "Person" : "People"}
               </span>
+              {recentUpdateLabel && (
+                <Badge
+                  variant="secondary"
+                  className="border-emerald-500/30 bg-emerald-500/10 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+                >
+                  {recentUpdateLabel}
+                </Badge>
+              )}
             </div>
 
             <div className="flex items-center gap-2">

@@ -46,6 +46,7 @@ import {
 } from "@/types/auth";
 import type { MinisterSummaryStats } from "@/lib/supabase/ministers";
 import { canManageAccount, getCreatableRoles } from "@/lib/auth/permissions";
+import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { fetchMinistersAction } from "@/app/(dashboard)/ministers/actions";
 
 interface MinistersWorkspaceProps {
@@ -222,6 +223,13 @@ export function MinistersWorkspace({
     setIsFilterSheetOpen(false);
   }
 
+  const { recentUpdateLabel } = useRealtimeTableSync({
+    channelName: "ministers-workspace-realtime",
+    tables: ["profiles", "cross_zones"],
+    onSync: loadMinisters,
+    statusMessage: "Ministers Updated",
+  });
+
   function handleOpenAdd() {
     setEditingMinister(null);
     setIsFormOpen(true);
@@ -236,6 +244,14 @@ export function MinistersWorkspace({
             <h1 className="text-xl font-bold tracking-tight sm:text-3xl">
               Ministers &amp; Workers
             </h1>
+            {recentUpdateLabel && (
+              <Badge
+                variant="secondary"
+                className="border-emerald-500/30 bg-emerald-500/10 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+              >
+                {recentUpdateLabel}
+              </Badge>
+            )}
             <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums sm:hidden">
               {ministers.length}
             </span>

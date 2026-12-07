@@ -5,6 +5,7 @@ export const USER_ROLES = [
   "pastor",
   "level_pastor",
   "level_head",
+  "cross_zone_leader",
   "leader",
   "member",
 ] as const;
@@ -15,6 +16,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   pastor: "Pastor",
   level_pastor: "Level Pastor",
   level_head: "Level Head",
+  cross_zone_leader: "Cross Zone Leader",
   leader: "Leader",
   member: "Member",
 };
@@ -50,6 +52,7 @@ const ROLE_PRIORITY: readonly UserRole[] = [
   "pastor",
   "level_pastor",
   "level_head",
+  "cross_zone_leader",
   "leader",
   "member",
 ];
@@ -93,6 +96,8 @@ export const AUDIT_ACTIONS = [
   "Zone Restored",
   "Zone Transferred",
   "Zone Deleted",
+  "Cross Zone Leader Assigned",
+  "Cross Zone Leader Removed",
   "Action Step Created",
   "Action Step Edited",
   "Action Step Deleted",
