@@ -147,6 +147,7 @@ export function AttendanceWorkspace({
   );
   const [includePeople, setIncludePeople] = React.useState(true);
   const [includeMinisters, setIncludeMinisters] = React.useState(true);
+  const [includeMembers, setIncludeMembers] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [searchResults, setSearchResults] = React.useState<
     UnifiedAttendanceSubject[]
@@ -207,6 +208,7 @@ export function AttendanceWorkspace({
       const res = await searchAttendanceSubjectsAction(trimmedSearch, {
         includePeople,
         includeMinisters,
+        includeMembers,
       });
       if (cancelled) return;
       setIsSearching(false);
@@ -219,13 +221,14 @@ export function AttendanceWorkspace({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeEvent, trimmedSearch, includePeople, includeMinisters]);
+  }, [activeEvent, trimmedSearch, includePeople, includeMinisters, includeMembers]);
 
   async function handleOpenSundayService(targetDate = sundayDate) {
     setSelectionModalType(null);
     setSundayDate(targetDate);
     setIncludePeople(true);
     setIncludeMinisters(true);
+    setIncludeMembers(true);
     setIsLoadingSession(true);
     const res = await openAttendanceSessionAction({
       eventType: "sunday_service",
@@ -651,6 +654,17 @@ export function AttendanceWorkspace({
                             className="h-3.5 w-3.5 rounded border-border accent-primary"
                           />
                           Ministers
+                        </label>
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+                          <input
+                            type="checkbox"
+                            checked={includeMembers}
+                            onChange={(e) =>
+                              setIncludeMembers(e.target.checked)
+                            }
+                            className="h-3.5 w-3.5 rounded border-border accent-primary"
+                          />
+                          Members
                         </label>
                       </div>
                       <div className="relative">

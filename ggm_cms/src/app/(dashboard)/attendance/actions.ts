@@ -145,7 +145,11 @@ export async function fetchEventAttendanceRecordsAction(
 
 export async function searchAttendanceSubjectsAction(
   query: string,
-  options: { includePeople?: boolean; includeMinisters?: boolean } = {}
+  options: {
+    includePeople?: boolean;
+    includeMinisters?: boolean;
+    includeMembers?: boolean;
+  } = {}
 ): Promise<AttendanceActionResult<UnifiedAttendanceSubject[]>> {
   try {
     const profile = await requireApprovedProfile();
