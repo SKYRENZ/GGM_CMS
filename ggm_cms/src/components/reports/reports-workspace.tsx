@@ -726,10 +726,10 @@ export function ReportsWorkspace({
         </section>
       )}
 
-      {/* SECTION 4: Charts and Trends */}
-      <section aria-label="Charts and Trends" className="space-y-3">
+      {/* SECTION 4: Charts */}
+      <section aria-label="Charts" className="space-y-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Charts and Trends
+          Charts
         </h2>
         {isChartsLoading || !charts ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
