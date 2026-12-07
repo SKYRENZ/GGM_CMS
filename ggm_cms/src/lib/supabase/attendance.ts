@@ -136,24 +136,32 @@ export async function getEventAttendanceRecords(
 export async function searchUnifiedAttendanceSubjects(
   supabase: SupabaseClient,
   rawQuery: string,
-  options: { includePeople?: boolean; includeMinisters?: boolean } = {}
+  options: {
+    includePeople?: boolean;
+    includeMinisters?: boolean;
+    includeMembers?: boolean;
+  } = {}
 ): Promise<UnifiedAttendanceSubject[]> {
   const q = rawQuery.trim();
   const includePeople = options.includePeople ?? true;
   const includeMinisters = options.includeMinisters ?? true;
+  const includeMembers = options.includeMembers ?? true;
 
-  if (!includePeople && !includeMinisters) {
+  if (!includePeople && !includeMinisters && !includeMembers) {
     return [];
   }
 
   const fetchPeople = async () => {
-    if (!includePeople) return [];
+    if (!includePeople && !includeMembers) return [];
     let peopleQuery = supabase
       .from("people")
-      .select("id, full_name, level, cross_zone, engagement_stage")
+      .select("id, full_name, level, cross_zone, engagement_stage, status")
       .is("deleted_at", null)
       .order("full_name", { ascending: true })
       .limit(25);
+    if (!includePeople && includeMembers) {
+      peopleQuery = peopleQuery.eq("status", "Member");
+    }
     if (q) {
       peopleQuery = peopleQuery.ilike("full_name", `%${q}%`);
     }
@@ -162,7 +170,7 @@ export async function searchUnifiedAttendanceSubjects(
   };
 
   const fetchProfiles = async () => {
-    if (!includeMinisters) return [];
+    if (!includeMinisters && !includeMembers) return [];
     let profilesQuery = supabase
       .from("profiles")
       .select(
@@ -171,7 +179,12 @@ export async function searchUnifiedAttendanceSubjects(
       .eq("approval_status", "approved")
       .eq("status", "Active")
       .order("full_name", { ascending: true, nullsFirst: false })
-      .limit(15);
+      .limit(20);
+    if (includeMinisters && !includeMembers) {
+      profilesQuery = profilesQuery.neq("role", "member");
+    } else if (!includeMinisters && includeMembers) {
+      profilesQuery = profilesQuery.eq("role", "member");
+    }
     if (q) {
       profilesQuery = profilesQuery.or(
         `full_name.ilike.%${q}%,username.ilike.%${q}%`
