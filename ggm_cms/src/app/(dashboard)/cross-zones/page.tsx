@@ -4,8 +4,9 @@ import { CrossZonesWorkspace } from "@/components/cross-zones/cross-zones-worksp
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import { getCrossZoneCounts, getPeoplePaginated } from "@/lib/supabase/people";
-import { CROSS_ZONES, type CrossZone } from "@/types/people";
+import type { CrossZone } from "@/types/people";
 
 function CrossZonesFallback() {
   return (
@@ -35,20 +36,27 @@ async function CrossZonesContent({
     createServerSupabaseClient(),
   ]);
 
-  const zoneParam = resolvedSearchParams?.zone;
-  const initialZone: CrossZone =
-    zoneParam && (CROSS_ZONES as readonly string[]).includes(zoneParam)
-      ? (zoneParam as CrossZone)
-      : profile.assigned_cross_zone;
-
-  const [initialPage, initialCounts] = await Promise.all([
-    getPeoplePaginated(supabase, {
-      cross_zone: initialZone,
-      limit: 10,
-      offset: 0,
-    }),
+  const [initialChurches, initialCounts] = await Promise.all([
+    getSatelliteChurchesWithZones(supabase),
     getCrossZoneCounts(supabase),
   ]);
+
+  const activeZoneNames = initialChurches.flatMap((c) =>
+    c.cross_zones.map((z) => z.name)
+  );
+  const zoneParam = resolvedSearchParams?.zone;
+  const initialZone: CrossZone =
+    zoneParam && activeZoneNames.includes(zoneParam)
+      ? zoneParam
+      : activeZoneNames.includes(profile.assigned_cross_zone)
+        ? profile.assigned_cross_zone
+        : activeZoneNames[0] ?? profile.assigned_cross_zone;
+
+  const initialPage = await getPeoplePaginated(supabase, {
+    cross_zone: initialZone,
+    limit: 10,
+    offset: 0,
+  });
 
   return (
     <CrossZonesWorkspace
@@ -56,6 +64,7 @@ async function CrossZonesContent({
       assignedCrossZone={profile.assigned_cross_zone}
       assignedLevel={profile.assigned_level}
       initialZone={initialZone}
+      initialChurches={initialChurches}
       initialPeople={initialPage.people}
       initialTotalCount={initialPage.totalCount}
       initialCounts={initialCounts}

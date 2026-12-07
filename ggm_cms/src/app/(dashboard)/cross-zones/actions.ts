@@ -3,7 +3,24 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
-import { canEditPeopleRecord, canModifyRecords } from "@/lib/auth/permissions";
+import {
+  canBypassActionStepLock,
+  canEditPeopleRecord,
+  canManageChurches,
+  canModifyActionStep,
+  canModifyRecords,
+} from "@/lib/auth/permissions";
+import {
+  createCrossZone,
+  createSatelliteChurch,
+  deleteCrossZone,
+  getCrossZoneById,
+  getCrossZoneImpactSummary,
+  getSatelliteChurchesWithZones,
+  transferCrossZone,
+  updateCrossZone,
+  updateSatelliteChurch,
+} from "@/lib/supabase/churches";
 import { recordAuditLog } from "@/lib/supabase/audit";
 import {
   invalidatePeopleCaches,
@@ -18,10 +35,14 @@ import {
   getMonthlyJourneyReport,
   getPeople,
   getPeoplePaginated,
+  getPersonActionStepById,
   getPersonActionSteps,
   getPersonById,
+  restorePersonActionStep,
   saveCrossZoneMonthlySummary,
   softDeletePerson,
+  softDeletePersonActionStep,
+  unlockPersonActionStep,
   updatePerson,
   updatePersonActionStep,
 } from "@/lib/supabase/people";
@@ -32,14 +53,17 @@ import {
   type PersonFormValues,
 } from "@/lib/validations/person";
 import {
-  CROSS_ZONES,
   type ActionStep,
   type CrossZone,
+  type CrossZoneImpactSummary,
   type CrossZoneMonthlySummary,
+  type CrossZoneRecord,
   type MonthlyJourneyReport,
   type PeopleFilterParams,
   type Person,
   type PersonActionStep,
+  type SatelliteChurch,
+  type SatelliteChurchWithZones,
   type SaveMonthlySummaryInput,
 } from "@/types/people";
 
@@ -318,6 +342,21 @@ export async function createPersonActionStepAction(
       createPersonActionStep(supabase, personId, parsed.data, profile.id),
       getPersonById(supabase, personId),
     ]);
+    await recordAuditLog(supabase, {
+      action: "Action Step Created",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: person?.full_name ?? personId,
+      details: {
+        person_id: personId,
+        step_id: result.step.id,
+        new_value: {
+          action_step: result.step.action_step,
+          action_date: result.step.action_date,
+          remarks: result.step.remarks,
+        },
+      },
+    });
     queueMaterializedViewRefresh(supabase, "action_steps");
     invalidatePeopleCaches({
       crossZone: person?.cross_zone ?? null,
@@ -361,10 +400,49 @@ export async function updatePersonActionStepAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const [result, person] = await Promise.all([
-      updatePersonActionStep(supabase, stepId, personId, parsed.data),
+    const [existingStep, person] = await Promise.all([
+      getPersonActionStepById(supabase, stepId, personId),
       getPersonById(supabase, personId),
     ]);
+
+    if (!existingStep || existingStep.deleted_at) {
+      return { success: false, error: "Action step record not found." };
+    }
+
+    if (!canModifyActionStep(profile.role, existingStep)) {
+      return {
+        success: false,
+        error:
+          "This record is older than 30 days and is locked. Contact an Admin or Pastor to unlock or edit it.",
+      };
+    }
+
+    const result = await updatePersonActionStep(
+      supabase,
+      stepId,
+      personId,
+      parsed.data
+    );
+    await recordAuditLog(supabase, {
+      action: "Action Step Edited",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: person?.full_name ?? personId,
+      details: {
+        person_id: personId,
+        step_id: stepId,
+        old_value: {
+          action_step: existingStep.action_step,
+          action_date: existingStep.action_date,
+          remarks: existingStep.remarks,
+        },
+        new_value: {
+          action_step: result.step.action_step,
+          action_date: result.step.action_date,
+          remarks: result.step.remarks,
+        },
+      },
+    });
     queueMaterializedViewRefresh(supabase, "action_steps");
     invalidatePeopleCaches({
       crossZone: person?.cross_zone ?? null,
@@ -377,6 +455,200 @@ export async function updatePersonActionStepAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to update action step.",
+    };
+  }
+}
+
+export async function deletePersonActionStepAction(
+  stepId: string,
+  personId: string,
+  reason: string
+): Promise<ActionResult<{ current_action_step: ActionStep | null }>> {
+  if (!reason || !reason.trim()) {
+    return { success: false, error: "Please select or enter a deletion reason." };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "Members have read-only access and cannot delete action steps.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const [existingStep, person] = await Promise.all([
+      getPersonActionStepById(supabase, stepId, personId),
+      getPersonById(supabase, personId),
+    ]);
+
+    if (!existingStep || existingStep.deleted_at) {
+      return { success: false, error: "Action step record not found." };
+    }
+
+    if (!canModifyActionStep(profile.role, existingStep)) {
+      return {
+        success: false,
+        error:
+          "This record is older than 30 days and is locked. Contact an Admin or Pastor to delete it.",
+      };
+    }
+
+    const result = await softDeletePersonActionStep(
+      supabase,
+      stepId,
+      personId,
+      profile.id,
+      reason
+    );
+    await recordAuditLog(supabase, {
+      action: "Action Step Deleted",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: person?.full_name ?? personId,
+      details: {
+        person_id: personId,
+        step_id: stepId,
+        old_value: {
+          action_step: existingStep.action_step,
+          action_date: existingStep.action_date,
+          remarks: existingStep.remarks,
+        },
+        new_value: null,
+        reason: reason.trim(),
+      },
+    });
+    queueMaterializedViewRefresh(supabase, "action_steps");
+    invalidatePeopleCaches({
+      crossZone: person?.cross_zone ?? null,
+      level: person?.level ?? null,
+    });
+    revalidatePath("/cross-zones");
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to delete action step.",
+    };
+  }
+}
+
+export async function restorePersonActionStepAction(
+  stepId: string,
+  personId: string,
+  reason?: string
+): Promise<
+  ActionResult<{
+    step: PersonActionStep;
+    current_action_step: ActionStep | null;
+  }>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canBypassActionStepLock(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can restore deleted action steps.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const [result, person] = await Promise.all([
+      restorePersonActionStep(supabase, stepId, personId),
+      getPersonById(supabase, personId),
+    ]);
+
+    await recordAuditLog(supabase, {
+      action: "Action Step Restored",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: person?.full_name ?? personId,
+      details: {
+        person_id: personId,
+        step_id: stepId,
+        old_value: null,
+        new_value: {
+          action_step: result.step.action_step,
+          action_date: result.step.action_date,
+          remarks: result.step.remarks,
+        },
+        reason: reason?.trim() || "Restored by Admin/Pastor",
+      },
+    });
+    queueMaterializedViewRefresh(supabase, "action_steps");
+    invalidatePeopleCaches({
+      crossZone: person?.cross_zone ?? null,
+      level: person?.level ?? null,
+    });
+    revalidatePath("/cross-zones");
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to restore action step.",
+    };
+  }
+}
+
+export async function unlockPersonActionStepAction(
+  stepId: string,
+  personId: string,
+  reason: string
+): Promise<ActionResult<PersonActionStep>> {
+  if (!reason || !reason.trim()) {
+    return { success: false, error: "Please provide a reason to unlock this record." };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canBypassActionStepLock(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can unlock locked action steps.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const [existingStep, person] = await Promise.all([
+      getPersonActionStepById(supabase, stepId, personId),
+      getPersonById(supabase, personId),
+    ]);
+
+    if (!existingStep || existingStep.deleted_at) {
+      return { success: false, error: "Action step record not found." };
+    }
+
+    const updated = await unlockPersonActionStep(
+      supabase,
+      stepId,
+      personId,
+      profile.id,
+      reason
+    );
+
+    await recordAuditLog(supabase, {
+      action: "Action Step Unlocked",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      targetUsername: person?.full_name ?? personId,
+      details: {
+        person_id: personId,
+        step_id: stepId,
+        old_value: { locked: true, created_at: existingStep.created_at },
+        new_value: { unlocked_at: updated.unlocked_at },
+        reason: reason.trim(),
+      },
+    });
+    revalidatePath("/cross-zones");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to unlock action step.",
     };
   }
 }
@@ -500,7 +772,7 @@ export async function fetchMonthlySummariesAction(
 export async function saveMonthlySummaryAction(
   input: SaveMonthlySummaryInput
 ): Promise<ActionResult<CrossZoneMonthlySummary>> {
-  if (!(CROSS_ZONES as readonly string[]).includes(input.cross_zone)) {
+  if (!input.cross_zone || !input.cross_zone.trim()) {
     return { success: false, error: "Invalid Cross Zone." };
   }
   if (input.month < 1 || input.month > 12 || input.year < 2000) {
@@ -529,6 +801,384 @@ export async function saveMonthlySummaryAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to save monthly summary.",
+    };
+  }
+}
+
+export async function fetchChurchesWithZonesAction(
+  includeArchived = false
+): Promise<ActionResult<SatelliteChurchWithZones[]>> {
+  try {
+    await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const data = await getSatelliteChurchesWithZones(supabase, {
+      includeArchived,
+    });
+    return { success: true, data };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to load satellite churches.",
+    };
+  }
+}
+
+export async function createChurchAction(input: {
+  name: string;
+  location: string;
+}): Promise<ActionResult<SatelliteChurch>> {
+  if (!input.name.trim()) {
+    return { success: false, error: "Church name is required." };
+  }
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can manage churches.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const created = await createSatelliteChurch(supabase, input);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: "Church Created",
+      targetUsername: created.name,
+      details: { location: created.location },
+    });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: created };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to create church.",
+    };
+  }
+}
+
+export async function updateChurchAction(
+  id: string,
+  input: { name: string; location: string }
+): Promise<ActionResult<SatelliteChurch>> {
+  if (!input.name.trim()) {
+    return { success: false, error: "Church name is required." };
+  }
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can manage churches.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const updated = await updateSatelliteChurch(supabase, id, input);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: "Church Updated",
+      targetUsername: updated.name,
+      details: { location: updated.location },
+    });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update church.",
+    };
+  }
+}
+
+export async function archiveChurchAction(
+  id: string,
+  isActive: boolean
+): Promise<ActionResult<SatelliteChurch>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can manage churches.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const updated = await updateSatelliteChurch(supabase, id, {
+      is_active: isActive,
+    });
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: isActive ? "Church Restored" : "Church Archived",
+      targetUsername: updated.name,
+    });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update church archive status.",
+    };
+  }
+}
+
+export async function createCrossZoneAction(input: {
+  name: string;
+  satellite_church_id: string;
+  reason?: string;
+}): Promise<ActionResult<CrossZoneRecord>> {
+  if (!input.name.trim()) {
+    return { success: false, error: "Cross Zone name is required." };
+  }
+  if (!input.satellite_church_id) {
+    return { success: false, error: "Please select a Satellite Church." };
+  }
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can create Cross Zones.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const created = await createCrossZone(supabase, input);
+    const createdWithChurch = await getCrossZoneById(supabase, created.id);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: "Zone Created",
+      targetUsername: created.name,
+      details: {
+        old_church: null,
+        new_church: createdWithChurch?.church_name ?? created.satellite_church_id,
+        reason: input.reason?.trim() || "Created Cross Zone",
+      },
+    });
+    invalidatePeopleCaches({});
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: created };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to create Cross Zone.",
+    };
+  }
+}
+
+export async function updateCrossZoneAction(
+  id: string,
+  input: { name?: string; is_active?: boolean; reason?: string }
+): Promise<ActionResult<CrossZoneRecord>> {
+  if (input.name !== undefined && !input.name.trim()) {
+    return { success: false, error: "Cross Zone name cannot be empty." };
+  }
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can edit Cross Zones.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const before = await getCrossZoneById(supabase, id);
+    const updated = await updateCrossZone(supabase, id, input);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: "Zone Edited",
+      targetUsername: updated.name,
+      details: {
+        old_name: before?.name ?? null,
+        new_name: updated.name,
+        old_church: before?.church_name ?? null,
+        new_church: before?.church_name ?? null,
+        reason: input.reason?.trim() || "Updated Cross Zone",
+      },
+    });
+    invalidatePeopleCaches({ crossZone: updated.name });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to update Cross Zone.",
+    };
+  }
+}
+
+export async function transferCrossZoneAction(
+  crossZoneId: string,
+  targetChurchId: string,
+  reason?: string
+): Promise<ActionResult<CrossZoneRecord>> {
+  if (!crossZoneId || !targetChurchId) {
+    return {
+      success: false,
+      error: "Cross Zone and target Satellite Church are required.",
+    };
+  }
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can transfer Cross Zones.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const before = await getCrossZoneById(supabase, crossZoneId);
+    const updated = await transferCrossZone(
+      supabase,
+      crossZoneId,
+      targetChurchId
+    );
+    const after = await getCrossZoneById(supabase, crossZoneId);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: "Zone Transferred",
+      targetUsername: updated.name,
+      details: {
+        old_church: before?.church_name ?? before?.satellite_church_id ?? null,
+        new_church: after?.church_name ?? targetChurchId,
+        reason: reason?.trim() || "Transferred Cross Zone",
+      },
+    });
+    invalidatePeopleCaches({ crossZone: updated.name });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to transfer Cross Zone.",
+    };
+  }
+}
+
+export async function fetchCrossZoneImpactAction(
+  crossZoneId: string
+): Promise<ActionResult<CrossZoneImpactSummary>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can inspect Cross Zone impact.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const impact = await getCrossZoneImpactSummary(supabase, crossZoneId);
+    return { success: true, data: impact };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Unable to load Cross Zone impact summary.",
+    };
+  }
+}
+
+export async function archiveCrossZoneAction(
+  crossZoneId: string,
+  isActive: boolean,
+  reason?: string
+): Promise<ActionResult<CrossZoneRecord>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can archive or restore Cross Zones.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const before = await getCrossZoneById(supabase, crossZoneId);
+    const updated = await updateCrossZone(supabase, crossZoneId, {
+      is_active: isActive,
+    });
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: isActive ? "Zone Restored" : "Zone Archived",
+      targetUsername: updated.name,
+      details: {
+        old_church: before?.church_name ?? null,
+        new_church: before?.church_name ?? null,
+        reason:
+          reason?.trim() ||
+          (isActive ? "Restored Cross Zone" : "Archived Cross Zone"),
+      },
+    });
+    invalidatePeopleCaches({ crossZone: updated.name });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update Cross Zone status.",
+    };
+  }
+}
+
+export async function deleteCrossZoneAction(
+  crossZoneId: string,
+  reason?: string
+): Promise<ActionResult<{ name: string }>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageChurches(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can delete Cross Zones.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const before = await getCrossZoneById(supabase, crossZoneId);
+    const deleted = await deleteCrossZone(supabase, crossZoneId);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: "Zone Deleted",
+      targetUsername: deleted.name,
+      details: {
+        old_church: before?.church_name ?? null,
+        new_church: null,
+        reason: reason?.trim() || "Deleted empty Cross Zone",
+      },
+    });
+    invalidatePeopleCaches({ crossZone: deleted.name });
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: deleted };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to delete Cross Zone.",
     };
   }
 }

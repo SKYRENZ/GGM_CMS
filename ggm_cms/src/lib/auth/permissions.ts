@@ -1,5 +1,10 @@
 import type { UserProfile, UserRole } from "@/types/auth";
-import type { CrossZone, Level } from "@/types/people";
+import {
+  isActionStepWithinEditWindow,
+  type CrossZone,
+  type Level,
+  type PersonActionStep,
+} from "@/types/people";
 
 export const DEFAULT_TEMP_PASSWORD = "ILOVEJESUS";
 
@@ -75,6 +80,24 @@ export function canManageUsers(role: UserRole): boolean {
 
 export function canViewAuditLogs(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
+}
+
+export function canManageChurches(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
+
+export function canBypassActionStepLock(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
+
+export function canModifyActionStep(
+  role: UserRole,
+  step: Pick<PersonActionStep, "created_at" | "unlocked_at">
+): boolean {
+  if (role === "member") return false;
+  if (canBypassActionStepLock(role)) return true;
+  if (step.unlocked_at) return true;
+  return isActionStepWithinEditWindow(step.created_at);
 }
 
 export function canViewReports(role: UserRole): boolean {

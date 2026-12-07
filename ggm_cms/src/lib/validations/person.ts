@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   ACTION_STEPS,
-  CROSS_ZONES,
   GENDERS,
   LEVELS,
   STATUSES,
@@ -36,9 +35,7 @@ export const personFormSchema = z.object({
     .max(150, "Social media handle or link is too long")
     .optional()
     .or(z.literal("")),
-  cross_zone: z.enum(CROSS_ZONES, {
-    message: "Please select a Cross Zone",
-  }),
+  cross_zone: z.string().trim().min(1, "Please select a Cross Zone"),
   level: z.enum(LEVELS, {
     message: "Please select a level",
   }),

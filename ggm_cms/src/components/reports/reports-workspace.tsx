@@ -43,6 +43,7 @@ import {
   type ActionStep,
   type CrossZone,
   type Level,
+  type SatelliteChurchWithZones,
 } from "@/types/people";
 import type {
   ReportFilters,
@@ -94,6 +95,7 @@ interface ReportsWorkspaceProps {
   initialSummary: ReportsSummaryStageData;
   initialCharts: ReportsChartsStageData;
   initialFilters: ReportFilters;
+  churches: SatelliteChurchWithZones[];
 }
 
 function getDefaultDateValue(row: ReportPersonRow): string | null {
@@ -110,6 +112,7 @@ export function ReportsWorkspace({
   initialSummary,
   initialCharts,
   initialFilters,
+  churches,
 }: ReportsWorkspaceProps) {
   const currentYear = new Date().getFullYear();
   const years = React.useMemo(
@@ -195,6 +198,15 @@ export function ReportsWorkspace({
       if (m) parts.push(m);
     }
     if (filters.year !== "all") parts.push(String(filters.year));
+    if (
+      filters.satellite_church_id &&
+      filters.satellite_church_id !== "all"
+    ) {
+      const cName = churches.find(
+        (c) => c.id === filters.satellite_church_id
+      )?.name;
+      if (cName) parts.push(cName);
+    }
     parts.push(
       filters.cross_zone === "all" ? "All Cross Zones" : filters.cross_zone
     );
@@ -202,7 +214,7 @@ export function ReportsWorkspace({
     if (filters.status !== "all") parts.push(filters.status);
     if (filters.action_step !== "all") parts.push(filters.action_step);
     return parts.join(" • ");
-  }, [filters]);
+  }, [filters, churches]);
 
   const handleBulkAction = React.useCallback(
     async (mode: "csv" | "excel" | "print") => {
@@ -239,12 +251,34 @@ export function ReportsWorkspace({
 
   const activeSecondaryFilterCount = React.useMemo(() => {
     let count = 0;
+    if (
+      !lockedCrossZone &&
+      filters.satellite_church_id &&
+      filters.satellite_church_id !== "all"
+    ) {
+      count += 1;
+    }
     if (!lockedCrossZone && filters.cross_zone !== "all") count += 1;
     if (!lockedLevel && filters.level !== "all") count += 1;
     if (filters.status !== "all") count += 1;
     if (filters.action_step !== "all") count += 1;
     return count;
   }, [filters, lockedCrossZone, lockedLevel]);
+
+  const draftZoneOptions = React.useMemo(() => {
+    const selectedChurchId = draftFilters.satellite_church_id;
+    if (selectedChurchId && selectedChurchId !== "all") {
+      return (
+        churches
+          .find((c) => c.id === selectedChurchId)
+          ?.cross_zones.map((z) => z.name) ?? []
+      );
+    }
+    const fromChurches = churches.flatMap((c) =>
+      c.cross_zones.map((z) => z.name)
+    );
+    return fromChurches.length > 0 ? fromChurches : [...CROSS_ZONES];
+  }, [churches, draftFilters.satellite_church_id]);
 
   const summaryCards = React.useMemo<
     Array<{
@@ -286,9 +320,9 @@ export function ReportsWorkspace({
       },
       {
         key: "salvation_shared",
-        label: "Salvation Shared",
+        label: "Gospel Shared",
         value: data?.summary?.salvation_shared ?? 0,
-        dateLabel: "Date Salvation Shared",
+        dateLabel: "Date Gospel Shared",
         getDateValue: (r) => r.salvation_shared_date,
       },
       {
@@ -577,6 +611,34 @@ export function ReportsWorkspace({
                 </Select>
               </div>
 
+              {/* Satellite Church */}
+              <div className="space-y-1.5">
+                <Label className="text-xs">Satellite Church</Label>
+                <Select
+                  value={draftFilters.satellite_church_id ?? "all"}
+                  disabled={Boolean(lockedCrossZone)}
+                  onValueChange={(v) =>
+                    setDraftFilters((prev) => ({
+                      ...prev,
+                      satellite_church_id: v,
+                      cross_zone: "all",
+                    }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Satellite Churches</SelectItem>
+                    {churches.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
               {/* Cross Zone */}
               <div className="space-y-1.5">
                 <Label className="text-xs">Cross Zone</Label>
@@ -595,7 +657,7 @@ export function ReportsWorkspace({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Cross Zones</SelectItem>
-                    {CROSS_ZONES.map((z) => (
+                    {draftZoneOptions.map((z) => (
                       <SelectItem key={z} value={z}>
                         {z}
                       </SelectItem>
@@ -692,6 +754,7 @@ export function ReportsWorkspace({
                     const cleared: ReportFilters = {
                       month: "all",
                       year: "all",
+                      satellite_church_id: "all",
                       cross_zone: lockedCrossZone ?? "all",
                       level: lockedLevel ?? "all",
                       status: "all",

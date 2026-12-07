@@ -83,6 +83,21 @@ export const AUDIT_ACTIONS = [
   "Person Updated",
   "Person Deleted",
   "Bulk Import",
+  "Church Created",
+  "Church Updated",
+  "Church Archived",
+  "Church Restored",
+  "Zone Created",
+  "Zone Edited",
+  "Zone Archived",
+  "Zone Restored",
+  "Zone Transferred",
+  "Zone Deleted",
+  "Action Step Created",
+  "Action Step Edited",
+  "Action Step Deleted",
+  "Action Step Restored",
+  "Action Step Unlocked",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

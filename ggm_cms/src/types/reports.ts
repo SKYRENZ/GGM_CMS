@@ -5,6 +5,7 @@ export type ReportStatusFilter = PersonStatus | "Member" | "all";
 export interface ReportFilters {
   month: number | "all"; // 1-12 or "all"
   year: number | "all"; // e.g. 2026 or "all"
+  satellite_church_id?: string | "all";
   cross_zone: CrossZone | "all";
   level: Level | "all";
   status: ReportStatusFilter;
@@ -51,6 +52,12 @@ export interface CrossZoneChartPoint {
   count: number;
 }
 
+export interface SatelliteChurchChartPoint {
+  satellite_church_id: string;
+  satellite_church_name: string;
+  count: number;
+}
+
 export interface LevelChartPoint {
   level: string;
   count: number;
@@ -85,6 +92,7 @@ export interface ReportsSummaryStageData {
 }
 
 export interface ReportsChartsStageData {
+  byChurch: SatelliteChurchChartPoint[];
   byCrossZone: CrossZoneChartPoint[];
   byLevel: LevelChartPoint[];
   monthlyGrowth: MonthlyGrowthPoint[];

@@ -7,6 +7,7 @@ import { ReportsWorkspace } from "@/components/reports/reports-workspace";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import {
   getReportsChartsStage,
   getReportsSummaryStage,
@@ -41,15 +42,17 @@ async function ReportsContent() {
   const initialFilters: ReportFilters = {
     month: "all",
     year: "all",
+    satellite_church_id: "all",
     cross_zone: scope.lockedCrossZone ?? "all",
     level: scope.lockedLevel ?? "all",
     status: "all",
     action_step: "all",
   };
 
-  const [initialSummary, initialCharts] = await Promise.all([
+  const [initialSummary, initialCharts, churches] = await Promise.all([
     getReportsSummaryStage(supabase, profile, initialFilters),
     getReportsChartsStage(supabase, profile, initialFilters),
+    getSatelliteChurchesWithZones(supabase),
   ]);
 
   return (
@@ -57,6 +60,7 @@ async function ReportsContent() {
       initialSummary={initialSummary}
       initialCharts={initialCharts}
       initialFilters={initialFilters}
+      churches={churches}
     />
   );
 }

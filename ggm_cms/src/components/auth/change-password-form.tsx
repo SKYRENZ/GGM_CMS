@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { KeyRound, Loader2, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   Card,
   CardContent,
@@ -91,9 +91,8 @@ export function ChangePasswordForm({ username }: { username: string }) {
 
           <div className="space-y-1.5">
             <Label htmlFor="new-password">New Password</Label>
-            <Input
+            <PasswordInput
               id="new-password"
-              type="password"
               autoComplete="new-password"
               placeholder="At least 6 characters"
               value={newPassword}
@@ -103,9 +102,8 @@ export function ChangePasswordForm({ username }: { username: string }) {
 
           <div className="space-y-1.5">
             <Label htmlFor="confirm-password">Confirm New Password</Label>
-            <Input
+            <PasswordInput
               id="confirm-password"
-              type="password"
               autoComplete="new-password"
               placeholder="Re-enter your new password"
               value={confirmPassword}

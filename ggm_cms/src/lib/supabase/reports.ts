@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import { CACHE_TAGS } from "@/lib/cache/tags";
 import type { UserProfile } from "@/types/auth";
 import {
@@ -24,6 +25,7 @@ import type {
   ReportsChartsStageData,
   ReportsDashboardData,
   ReportsSummaryStageData,
+  SatelliteChurchChartPoint,
 } from "@/types/reports";
 
 function matchesPeriod(
@@ -57,6 +59,7 @@ function formatMonthLabel(sortKey: string): string {
 
 interface RpcReportPayload {
   summary: ReportsDashboardData["summary"];
+  by_church?: SatelliteChurchChartPoint[];
   by_cross_zone: CrossZoneChartPoint[];
   by_level: LevelChartPoint[];
   monthly_growth: MonthlyGrowthPoint[];
@@ -71,7 +74,11 @@ async function querySummaryAndCharts(
   lockedCrossZone: CrossZone | null,
   lockedLevel: Level | null
 ): Promise<ReportsDashboardData> {
-  const { month, year, status, action_step } = filters;
+  const { month, year, status, action_step, satellite_church_id } = filters;
+  const effectiveChurchId =
+    satellite_church_id && satellite_church_id !== "all"
+      ? satellite_church_id
+      : null;
 
   // 1. Try fast database-side aggregation RPC first
   const { data: rpcData, error: rpcError } = await supabase.rpc(
@@ -83,6 +90,7 @@ async function querySummaryAndCharts(
       p_level: effectiveLevel === "all" ? null : effectiveLevel,
       p_status: status === "all" ? null : status,
       p_action_step: action_step === "all" ? null : action_step,
+      p_satellite_church_id: effectiveChurchId,
     }
   );
 
@@ -102,10 +110,20 @@ async function querySummaryAndCharts(
       (payload.by_level ?? []).map((l) => [l.level, l.count])
     );
 
-    const byCrossZone: CrossZoneChartPoint[] = CROSS_ZONES.map((z) => ({
-      cross_zone: z,
-      count: zoneMap.get(z) ?? 0,
-    })).filter((item) => effectiveZone === "all" || item.cross_zone === effectiveZone);
+    const allZoneNames = Array.from(
+      new Set([...CROSS_ZONES, ...Array.from(zoneMap.keys())])
+    );
+    const byCrossZone: CrossZoneChartPoint[] = allZoneNames
+      .map((z) => ({
+        cross_zone: z,
+        count: zoneMap.get(z) ?? 0,
+      }))
+      .filter(
+        (item) =>
+          (effectiveZone === "all" || item.cross_zone === effectiveZone) &&
+          (zoneMap.has(item.cross_zone) ||
+            (CROSS_ZONES as readonly string[]).includes(item.cross_zone))
+      );
 
     const byLevel: LevelChartPoint[] = LEVELS.map((l) => ({
       level: l,
@@ -124,6 +142,7 @@ async function querySummaryAndCharts(
         action_steps: (s.action_steps ?? {}) as Record<ActionStep, number>,
       },
       charts: {
+        byChurch: payload.by_church ?? [],
         byCrossZone,
         byLevel,
         monthlyGrowth: payload.monthly_growth ?? [],
@@ -133,6 +152,13 @@ async function querySummaryAndCharts(
   }
 
   // 2. Fallback: minimal-column parallel queries if RPC migration is not yet applied
+  const churches = await getSatelliteChurchesWithZones(supabase);
+  const churchZoneFilter = effectiveChurchId
+    ? churches
+        .find((c) => c.id === effectiveChurchId)
+        ?.cross_zones.map((z) => z.name) ?? []
+    : null;
+
   let peopleQuery = supabase
     .from("people")
     .select(
@@ -142,6 +168,11 @@ async function querySummaryAndCharts(
 
   if (effectiveZone !== "all") {
     peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
+  } else if (churchZoneFilter !== null) {
+    peopleQuery =
+      churchZoneFilter.length > 0
+        ? peopleQuery.in("cross_zone", churchZoneFilter)
+        : peopleQuery.eq("cross_zone", "__none__");
   }
   if (effectiveLevel !== "all") {
     peopleQuery = peopleQuery.eq("level", effectiveLevel);
@@ -168,6 +199,11 @@ async function querySummaryAndCharts(
 
   if (membersQuery && effectiveZone !== "all") {
     membersQuery = membersQuery.eq("assigned_cross_zone", effectiveZone);
+  } else if (membersQuery && churchZoneFilter !== null) {
+    membersQuery =
+      churchZoneFilter.length > 0
+        ? membersQuery.in("assigned_cross_zone", churchZoneFilter)
+        : membersQuery.eq("assigned_cross_zone", "__none__");
   }
   if (membersQuery && effectiveLevel !== "all") {
     membersQuery = membersQuery.eq("assigned_level", effectiveLevel);
@@ -227,6 +263,7 @@ async function querySummaryAndCharts(
     let stepQuery = supabase
       .from("person_action_steps")
       .select("person_id, action_step, action_date")
+      .is("deleted_at", null)
       .in("person_id", personIds);
 
     if (action_step !== "all") {
@@ -255,7 +292,7 @@ async function querySummaryAndCharts(
   );
 
   for (const row of filteredCombined) {
-    if (row.cross_zone in zoneCounts) zoneCounts[row.cross_zone] += 1;
+    zoneCounts[row.cross_zone] = (zoneCounts[row.cross_zone] ?? 0) + 1;
     if (row.level !== "Unassigned") {
       levelCounts[row.level] = (levelCounts[row.level] ?? 0) + 1;
     }
@@ -301,12 +338,34 @@ async function querySummaryAndCharts(
       action_steps: actionStepCounts,
     },
     charts: {
-      byCrossZone: CROSS_ZONES.map((z) => ({
-        cross_zone: z,
-        count: zoneCounts[z],
-      })).filter(
-        (item) => effectiveZone === "all" || item.cross_zone === effectiveZone
-      ),
+      byChurch: churches
+        .filter(
+          (c) => !effectiveChurchId || c.id === effectiveChurchId
+        )
+        .map((c) => ({
+          satellite_church_id: c.id,
+          satellite_church_name: c.name,
+          count: c.cross_zones.reduce(
+            (sum, z) => sum + (zoneCounts[z.name] ?? 0),
+            0
+          ),
+        })),
+      byCrossZone: Array.from(
+        new Set([
+          ...churches.flatMap((c) => c.cross_zones.map((z) => z.name)),
+          ...Object.keys(zoneCounts),
+        ])
+      )
+        .map((z) => ({
+          cross_zone: z,
+          count: zoneCounts[z] ?? 0,
+        }))
+        .filter(
+          (item) =>
+            (effectiveZone === "all" || item.cross_zone === effectiveZone) &&
+            (churchZoneFilter === null ||
+              churchZoneFilter.includes(item.cross_zone))
+        ),
       byLevel: LEVELS.map((l) => ({
         level: l,
         count: levelCounts[l] ?? 0,
@@ -332,8 +391,9 @@ async function tryQuerySummaryFromViews(
   effectiveLevel: Level | "all",
   filters: ReportFilters
 ): Promise<ReportsSummaryStageData["summary"] | null> {
-  const { month, year, status, action_step } = filters;
+  const { month, year, status, action_step, satellite_church_id } = filters;
   const isUnfiltered =
+    (!satellite_church_id || satellite_church_id === "all") &&
     effectiveZone === "all" &&
     effectiveLevel === "all" &&
     status === "all" &&
@@ -390,12 +450,13 @@ async function tryQueryChartsFromMVs(
   effectiveLevel: Level | "all",
   filters: ReportFilters
 ): Promise<ReportsChartsStageData | null> {
-  const { month, year, status, action_step } = filters;
+  const { month, year, status, action_step, satellite_church_id } = filters;
   const canUseMVs =
     month === "all" &&
     year === "all" &&
     status === "all" &&
-    action_step === "all";
+    action_step === "all" &&
+    (!satellite_church_id || satellite_church_id === "all");
 
   if (!canUseMVs) return null;
 
@@ -447,8 +508,23 @@ async function tryQueryChartsFromMVs(
     ])
   );
 
+  const churches = await getSatelliteChurchesWithZones(supabase);
+
   return {
-    byCrossZone: CROSS_ZONES.map((z) => ({
+    byChurch: churches.map((c) => ({
+      satellite_church_id: c.id,
+      satellite_church_name: c.name,
+      count: c.cross_zones.reduce(
+        (sum, z) => sum + (zoneMap.get(z.name) ?? 0),
+        0
+      ),
+    })),
+    byCrossZone: Array.from(
+      new Set([
+        ...churches.flatMap((c) => c.cross_zones.map((z) => z.name)),
+        ...Array.from(zoneMap.keys()),
+      ])
+    ).map((z) => ({
       cross_zone: z,
       count: zoneMap.get(z) ?? 0,
     })),
@@ -702,8 +778,21 @@ export async function getReportDrilldownRows(
   const scope = getReportScope(profile);
   const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
   const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
-  const { month, year, status, action_step } = rawFilters;
+  const { month, year, status, action_step, satellite_church_id } = rawFilters;
   const isAllTime = year === "all" && month === "all";
+
+  let churchZoneFilter: string[] | null = null;
+  if (
+    effectiveZone === "all" &&
+    satellite_church_id &&
+    satellite_church_id !== "all"
+  ) {
+    const churches = await getSatelliteChurchesWithZones(supabase);
+    churchZoneFilter =
+      churches
+        .find((c) => c.id === satellite_church_id)
+        ?.cross_zones.map((z) => z.name) ?? [];
+  }
 
   const isActionStepMetric = metricKey.startsWith("action_step:");
   const targetActionStep = isActionStepMetric
@@ -729,6 +818,11 @@ export async function getReportDrilldownRows(
   if (peopleQuery) {
     if (effectiveZone !== "all") {
       peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
+    } else if (churchZoneFilter !== null) {
+      peopleQuery =
+        churchZoneFilter.length > 0
+          ? peopleQuery.in("cross_zone", churchZoneFilter)
+          : peopleQuery.eq("cross_zone", "__none__");
     }
     if (effectiveLevel !== "all") {
       peopleQuery = peopleQuery.eq("level", effectiveLevel);
@@ -769,6 +863,11 @@ export async function getReportDrilldownRows(
   if (membersQuery) {
     if (effectiveZone !== "all") {
       membersQuery = membersQuery.eq("assigned_cross_zone", effectiveZone);
+    } else if (churchZoneFilter !== null) {
+      membersQuery =
+        churchZoneFilter.length > 0
+          ? membersQuery.in("assigned_cross_zone", churchZoneFilter)
+          : membersQuery.eq("assigned_cross_zone", "__none__");
     }
     if (effectiveLevel !== "all") {
       membersQuery = membersQuery.eq("assigned_level", effectiveLevel);
@@ -797,6 +896,7 @@ export async function getReportDrilldownRows(
     const { data: stepRows } = await supabase
       .from("person_action_steps")
       .select("person_id, action_date")
+      .is("deleted_at", null)
       .in("person_id", personIds)
       .eq("action_step", targetActionStep)
       .order("action_date", { ascending: false });

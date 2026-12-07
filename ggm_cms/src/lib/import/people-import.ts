@@ -53,10 +53,11 @@ const HEADER_ALIASES: Record<CanonicalColumnKey, string[]> = {
     "regular date",
   ],
   salvation_shared_date: [
+    "gospel shared date",
+    "gospel shared",
     "salvation shared date",
     "salvation_shared_date",
     "salvation shared",
-    "gospel shared date",
     "shared date",
   ],
   accepted_christ_date: [
@@ -503,7 +504,7 @@ export function validateImportRow(row: ParsedImportRow): ParsedImportRow {
   if (!salvDate.valid) {
     errors.push({
       field: "salvation_shared_date",
-      label: "Salvation Shared Date",
+      label: "Gospel Shared Date",
       rawValue: row.salvation_shared_date_raw,
       message: `Invalid date format: ${row.salvation_shared_date_raw}`,
       suggestion: null,
@@ -710,7 +711,7 @@ export function downloadImportTemplate(): void {
       Status: "Person of Peace",
       "Cross Zone": "Bethel",
       "Regular Attendee Date": "2026-01-15",
-      "Salvation Shared Date": "2026-01-22",
+      "Gospel Shared Date": "2026-01-22",
       "Accepted Christ Date": "2026-02-01",
       "Current Action Step": "Seed Group",
       "Action Date": "2026-02-10",
@@ -721,7 +722,7 @@ export function downloadImportTemplate(): void {
       Status: "Community",
       "Cross Zone": "Bagong Silang",
       "Regular Attendee Date": "",
-      "Salvation Shared Date": "2026-02-05",
+      "Gospel Shared Date": "2026-02-05",
       "Accepted Christ Date": "",
       "Current Action Step": "Share the Gospel",
       "Action Date": "2026-02-05",

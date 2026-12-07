@@ -35,17 +35,58 @@ interface ReportsChartsProps {
 export const ReportsCharts = React.memo(function ReportsCharts({
   charts,
 }: ReportsChartsProps) {
+  const hasChurches = (charts.byChurch ?? []).length > 0;
   const hasZones = charts.byCrossZone.some((d) => d.count > 0);
   const levelData = charts.byLevel.filter((d) => d.count > 0);
   const hasLevels = levelData.length > 0;
   const hasGrowth = charts.monthlyGrowth.length > 0;
 
-  if (!hasZones && !hasLevels && !hasGrowth) {
+  if (!hasChurches && !hasZones && !hasLevels && !hasGrowth) {
     return null;
   }
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* 0. People by Satellite Church (Bar Chart) */}
+      {hasChurches && (
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">
+              People by Satellite Church
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <div className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={charts.byChurch}
+                  margin={{ top: 8, right: 12, left: -16, bottom: 20 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                  <XAxis
+                    dataKey="satellite_church_name"
+                    tick={{ fontSize: 11 }}
+                    interval={0}
+                  />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: "0.5rem",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Bar
+                    dataKey="count"
+                    name="People"
+                    fill="#0ea5e9"
+                    radius={[4, 4, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+      )}
       {/* 1. People by Cross Zone (Bar Chart - Desktop/Tablet) */}
       {hasZones && (
         <Card className="hidden min-w-0 md:block">
