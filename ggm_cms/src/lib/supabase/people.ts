@@ -8,12 +8,14 @@ import {
   CROSS_ZONES,
   type ActionStep,
   type CrossZone,
+  type CrossZoneMonthlySummary,
   type CreatePersonInput,
   type MonthlyJourneyReport,
   type PaginatedPeopleResult,
   type PeopleFilterParams,
   type Person,
   type PersonActionStep,
+  type SaveMonthlySummaryInput,
   type UpdatePersonInput,
 } from "@/types/people";
 
@@ -466,4 +468,127 @@ export async function getMonthlyJourneyReport(
     regular_attendee_count,
     action_step_counts,
   };
+}
+
+/**
+ * Bulk-creates person_action_steps history records for multiple people
+ * and syncs each person's current_action_step.
+ */
+export async function bulkCreatePersonActionSteps(
+  supabase: SupabaseClient,
+  personIds: string[],
+  input: {
+    action_step: ActionStep;
+    action_date: string;
+    remarks?: string | null;
+  },
+  createdBy: string | null
+): Promise<{ updatedCount: number }> {
+  if (personIds.length === 0) return { updatedCount: 0 };
+
+  const uniqueIds = Array.from(new Set(personIds));
+  const payload = uniqueIds.map((personId) => ({
+    person_id: personId,
+    action_step: input.action_step,
+    action_date: input.action_date,
+    remarks: input.remarks?.trim() || null,
+    created_by: createdBy,
+  }));
+
+  const { error: insertError } = await supabase
+    .from("person_action_steps")
+    .insert(payload);
+
+  if (insertError) {
+    throw new Error(`Failed to save action steps: ${insertError.message}`);
+  }
+
+  // Sync current_action_step for each person based on their latest action_date
+  await Promise.all(uniqueIds.map((id) => syncCurrentActionStep(supabase, id)));
+
+  return { updatedCount: uniqueIds.length };
+}
+
+const MONTHLY_SUMMARY_COLUMNS =
+  "id, cross_zone, year, month, previous_update, challenges, next_plan, action_steps, prayer_requests, created_by, updated_by, created_at, updated_at";
+
+/**
+ * Fetch monthly summaries for a Cross Zone, newest first.
+ */
+export async function getCrossZoneMonthlySummaries(
+  supabase: SupabaseClient,
+  crossZone: CrossZone
+): Promise<CrossZoneMonthlySummary[]> {
+  const { data, error } = await supabase
+    .from("cross_zone_monthly_summaries")
+    .select(MONTHLY_SUMMARY_COLUMNS)
+    .eq("cross_zone", crossZone)
+    .order("year", { ascending: false })
+    .order("month", { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to load monthly summaries: ${error.message}`);
+  }
+
+  return (data ?? []) as CrossZoneMonthlySummary[];
+}
+
+/**
+ * Create or update a monthly summary for a Cross Zone + year + month.
+ */
+export async function saveCrossZoneMonthlySummary(
+  supabase: SupabaseClient,
+  input: SaveMonthlySummaryInput,
+  actorId: string
+): Promise<CrossZoneMonthlySummary> {
+  const { data: existing } = await supabase
+    .from("cross_zone_monthly_summaries")
+    .select("id")
+    .eq("cross_zone", input.cross_zone)
+    .eq("year", input.year)
+    .eq("month", input.month)
+    .maybeSingle();
+
+  if (existing?.id) {
+    const { data, error } = await supabase
+      .from("cross_zone_monthly_summaries")
+      .update({
+        previous_update: input.previous_update.trim(),
+        challenges: input.challenges.trim(),
+        next_plan: input.next_plan.trim(),
+        action_steps: input.action_steps.trim(),
+        prayer_requests: input.prayer_requests.trim(),
+        updated_by: actorId,
+      })
+      .eq("id", existing.id)
+      .select(MONTHLY_SUMMARY_COLUMNS)
+      .single();
+
+    if (error) {
+      throw new Error(`Failed to update monthly summary: ${error.message}`);
+    }
+    return data as CrossZoneMonthlySummary;
+  }
+
+  const { data, error } = await supabase
+    .from("cross_zone_monthly_summaries")
+    .insert({
+      cross_zone: input.cross_zone,
+      year: input.year,
+      month: input.month,
+      previous_update: input.previous_update.trim(),
+      challenges: input.challenges.trim(),
+      next_plan: input.next_plan.trim(),
+      action_steps: input.action_steps.trim(),
+      prayer_requests: input.prayer_requests.trim(),
+      created_by: actorId,
+      updated_by: actorId,
+    })
+    .select(MONTHLY_SUMMARY_COLUMNS)
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to save monthly summary: ${error.message}`);
+  }
+  return data as CrossZoneMonthlySummary;
 }

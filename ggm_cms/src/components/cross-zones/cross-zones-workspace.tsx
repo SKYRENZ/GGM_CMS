@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  Database,
   Download,
+  Footprints,
   Lock,
   MoreVertical,
+  NotebookPen,
   Plus,
   Printer,
   RotateCcw,
@@ -30,6 +33,8 @@ import {
 } from "@/components/ui/select";
 import { CrossZoneNav } from "@/components/cross-zones/cross-zone-nav";
 import { PeopleTable } from "@/components/cross-zones/people-table";
+import { ActionStepsTab } from "@/components/cross-zones/action-steps-tab";
+import { MonthlySummaryTab } from "@/components/cross-zones/monthly-summary-tab";
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
 import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
 import { DeletePersonDialog } from "@/components/cross-zones/delete-person-dialog";
@@ -84,6 +89,24 @@ export function CrossZonesWorkspace({
 
   const [selectedZone, setSelectedZone] =
     React.useState<CrossZone>(initialZone);
+
+  const initialTabParam = searchParams.get("tab");
+  const [activeTab, setActiveTab] = React.useState<
+    "database" | "action-steps" | "monthly-summary"
+  >(
+    initialTabParam === "action-steps" || initialTabParam === "monthly-summary"
+      ? initialTabParam
+      : "database"
+  );
+
+  function handleSelectTab(
+    tab: "database" | "action-steps" | "monthly-summary"
+  ) {
+    setActiveTab(tab);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", tab);
+    router.replace(`/cross-zones?${params.toString()}`, { scroll: false });
+  }
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [levelFilter, setLevelFilter] = React.useState<Level | "all">("all");
@@ -360,26 +383,18 @@ export function CrossZonesWorkspace({
   const safePage = Math.min(currentPage, totalPages);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 pb-20 sm:space-y-6 sm:pb-0">
-      {/* Page Header */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h1 className="text-xl font-bold tracking-tight sm:text-3xl">
-            Cross Zones
-          </h1>
-          {/* Mobile inline selected zone + count */}
-          <div className="flex items-center gap-1.5 sm:hidden">
-            <span className="text-sm font-semibold text-primary">
-              {selectedZone}
-            </span>
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
-              {totalCount}
-            </span>
-          </div>
+    <div className="w-full space-y-2.5 pb-20 sm:space-y-3 sm:pb-0">
+      {/* Mobile Header (hidden on desktop for data-first density) */}
+      <div className="flex items-center justify-between gap-2 sm:hidden">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h1 className="text-lg font-bold tracking-tight">{selectedZone}</h1>
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
+            {totalCount} {totalCount === 1 ? "person" : "people"}
+          </span>
         </div>
 
         {/* Mobile More Actions (⋮) */}
-        <div className="relative sm:hidden">
+        <div className="relative">
           <Button
             type="button"
             variant="ghost"
@@ -425,13 +440,8 @@ export function CrossZonesWorkspace({
         </div>
       </div>
 
-      <p className="hidden text-sm text-muted-foreground sm:block">
-        Manage people across evangelized communities, track spiritual levels,
-        and update ministry statuses.
-      </p>
-
       {/* Two-column Cross Zones layout */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:gap-4">
         {/* Left Panel: Cross Zones Navigation Menu */}
         <CrossZoneNav
           selectedZone={selectedZone}
@@ -440,45 +450,108 @@ export function CrossZonesWorkspace({
         />
 
         {/* Main Content */}
-        <section className="min-w-0 flex-1 space-y-3 sm:space-y-4">
-          {/* Desktop Zone Title & Primary Action */}
-          <div className="hidden flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs sm:flex sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-xl font-bold tracking-tight">
-                  {selectedZone}
-                </h2>
-                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary tabular-nums">
-                  {totalCount} {totalCount === 1 ? "person" : "people"}
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Showing active records in {selectedZone}
-              </p>
+        <section className="min-w-0 flex-1 space-y-2.5">
+          {/* Compact Desktop Zone Header */}
+          <div className="hidden items-center justify-between gap-3 sm:flex">
+            <div className="flex items-baseline gap-2.5">
+              <h2 className="text-lg font-bold tracking-tight">
+                {selectedZone}
+              </h2>
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
+                {totalCount} {totalCount === 1 ? "Person" : "People"}
+              </span>
             </div>
 
             <div className="flex items-center gap-2">
-              {canBulkImport(userRole) && (
-                <Button variant="outline" asChild>
+              {activeTab === "database" && canBulkImport(userRole) && (
+                <Button variant="outline" size="sm" asChild>
                   <Link href="/bulk-import">
-                    <Upload className="h-4 w-4" />
-                    Bulk Import
+                    <Upload className="h-3.5 w-3.5" />
+                    Import
                   </Link>
                 </Button>
               )}
-              {canAddRecords ? (
-                <Button onClick={handleOpenAdd}>
-                  <Plus className="h-4 w-4" />
-                  Add Person
-                </Button>
-              ) : (
-                <Badge variant="outline" className="gap-1.5 py-1.5 text-xs">
-                  <Lock className="h-3.5 w-3.5" />
-                  View only (Member)
-                </Badge>
-              )}
+              {activeTab === "database" &&
+                (canAddRecords ? (
+                  <Button size="sm" onClick={handleOpenAdd}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Person
+                  </Button>
+                ) : (
+                  <Badge variant="outline" className="gap-1.5 py-1 text-xs">
+                    <Lock className="h-3 w-3" />
+                    View only (Member)
+                  </Badge>
+                ))}
             </div>
           </div>
+
+          {/* Lightweight Underline Tab Navigation */}
+          <div
+            className="flex items-center gap-4 overflow-x-auto border-b border-border"
+            role="tablist"
+            aria-label="Cross Zone workspace tabs"
+          >
+            {(
+              [
+                {
+                  id: "database",
+                  label: "Database",
+                  icon: Database,
+                },
+                {
+                  id: "action-steps",
+                  label: "Action Steps",
+                  icon: Footprints,
+                },
+                {
+                  id: "monthly-summary",
+                  label: "Monthly Summary",
+                  icon: NotebookPen,
+                },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-1 py-2 text-xs font-medium transition-colors sm:text-sm ${
+                    isSelected
+                      ? "border-primary text-foreground font-semibold"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === "action-steps" && (
+            <ActionStepsTab
+              key={selectedZone}
+              selectedZone={selectedZone}
+              canModify={canAddRecords}
+              onUpdated={() => void loadPeople()}
+            />
+          )}
+
+          {activeTab === "monthly-summary" && (
+            <MonthlySummaryTab
+              key={selectedZone}
+              selectedZone={selectedZone}
+              canModify={canAddRecords}
+            />
+          )}
+
+          {activeTab === "database" && (
+            <>
 
           {/* Mobile Search + Single Filter Button */}
           <div className="flex items-center gap-2 md:hidden">
@@ -510,8 +583,8 @@ export function CrossZonesWorkspace({
             </Button>
           </div>
 
-          {/* Desktop Search & Visible Filters */}
-          <div className="hidden flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs md:flex lg:flex-row lg:items-center">
+          {/* Desktop Search & Visible Filters (Compact Data-First Bar) */}
+          <div className="hidden flex-col gap-2 rounded-lg border border-border bg-card p-2.5 shadow-xs md:flex lg:flex-row lg:items-center">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -701,6 +774,8 @@ export function CrossZonesWorkspace({
               onLoadMore={handleLoadMore}
             />
           )}
+            </>
+          )}
         </section>
       </div>
 
@@ -835,8 +910,8 @@ export function CrossZonesWorkspace({
         onJourneyUpdated={loadPeople}
       />
 
-      {/* Mobile Floating Action Button (+ Add Person) */}
-      {canAddRecords && (
+      {/* Mobile Floating Action Button (+ Add Person, Database tab only) */}
+      {activeTab === "database" && canAddRecords && (
         <Button
           type="button"
           onClick={handleOpenAdd}
