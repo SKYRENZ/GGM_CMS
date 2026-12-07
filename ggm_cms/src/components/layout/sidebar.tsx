@@ -6,6 +6,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  ChevronDown,
+  ChevronRight,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -18,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { REPORT_CATEGORIES } from "@/lib/reports/categories";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -44,12 +47,18 @@ function SidebarContent({
   profile,
   pendingUsersCount = 0,
   collapsed = false,
+  isMobileDrawer = false,
   onNavigate,
   onToggleCollapse,
-}: SidebarContentProps) {
+}: SidebarContentProps & { isMobileDrawer?: boolean }) {
   const isAdmin = profile?.role === "admin";
   const showReports = profile?.role !== "member";
   const showGatherings = profile?.role !== "member";
+  const isReportsRoute = pathname.startsWith("/reports");
+  const [reportsToggled, setReportsToggled] = React.useState<boolean | null>(
+    null
+  );
+  const reportsExpanded = reportsToggled ?? isReportsRoute;
 
   const navItems = [
     {
@@ -191,10 +200,64 @@ function SidebarContent({
                 : pathname.startsWith(item.href);
           const Icon = item.icon;
 
+          const isReportsItem = item.href === "/reports";
+          if (isReportsItem && !collapsed && !isMobileDrawer) {
+            return (
+              <div key={item.href} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReportsToggled((prev) => !(prev ?? isReportsRoute))
+                  }
+                  aria-expanded={reportsExpanded}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                    isActive
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {reportsExpanded ? (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+
+                {reportsExpanded && (
+                  <div className="ml-4 space-y-1 border-l border-border pl-3">
+                    {REPORT_CATEGORIES.map((sub) => {
+                      const subActive = pathname.startsWith(sub.href);
+                      return (
+                        <Link
+                          key={sub.id}
+                          href={sub.href}
+                          onClick={onNavigate}
+                          className={cn(
+                            "flex items-center rounded-md px-2.5 py-2 text-xs font-medium transition-colors",
+                            subActive
+                              ? "bg-primary text-primary-foreground shadow-xs"
+                              : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                          )}
+                        >
+                          {sub.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
           return (
             <Link
               key={item.href}
-              href={item.href}
+              href={isReportsItem ? "/reports/cross-zones" : item.href}
               onClick={onNavigate}
               title={collapsed ? item.label : undefined}
               aria-label={item.label}
@@ -350,6 +413,7 @@ export function DashboardShell({
               pathname={pathname}
               profile={profile}
               pendingUsersCount={pendingUsersCount}
+              isMobileDrawer
               onNavigate={() => setMobileOpen(false)}
             />
           </aside>

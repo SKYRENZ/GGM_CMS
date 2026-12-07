@@ -53,6 +53,7 @@ import {
 } from "@/app/(dashboard)/gatherings/actions";
 import { canManageGathering } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
+import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import type { UserRole } from "@/types/auth";
 import {
   type Gathering,
@@ -145,6 +146,13 @@ export function GatheringsWorkspace({
     },
     []
   );
+
+  const { recentUpdateLabel } = useRealtimeTableSync({
+    channelName: "gatherings-workspace-realtime",
+    tables: ["gathering_attendance", "gathering_members", "people"],
+    onSync: () => loadWorkspace(selectedGatheringId, attendanceDate),
+    statusMessage: "Attendance Updated",
+  });
 
   function handleSelectGathering(g: Gathering) {
     setSelectedGatheringId(g.id);
@@ -265,10 +273,20 @@ export function GatheringsWorkspace({
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
-            <Sparkles className="h-5 w-5 text-primary" />
-            Gatherings
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
+              <Sparkles className="h-5 w-5 text-primary" />
+              Gatherings
+            </h1>
+            {recentUpdateLabel && (
+              <Badge
+                variant="secondary"
+                className="border-emerald-500/30 bg-emerald-500/10 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+              >
+                {recentUpdateLabel}
+              </Badge>
+            )}
+          </div>
           <p className="text-xs text-muted-foreground sm:text-sm">
             Level-based evangelistic attendance and Cross Zone integration
             pipeline.

@@ -31,10 +31,16 @@ import {
   type DrilldownConfig,
 } from "@/components/reports/report-drilldown-dialog";
 import { FollowUpSection } from "@/components/reports/follow-up-section";
-import { GatheringsReportSection } from "@/components/reports/gatherings-report-section";
+import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
+import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
+import {
+  getWidgetTitle,
+  isWidgetVisibleForRole,
+  type ReportWidgetConfig,
+} from "@/lib/reports/builder-config";
+import type { UserRole } from "@/types/auth";
 import {
   fetchFollowUpReportAction,
-  fetchGatheringReportsAction,
   fetchReportDrilldownAction,
   fetchReportsChartsAction,
   fetchReportsSummaryAction,
@@ -46,7 +52,6 @@ import {
   LEVELS,
   type ActionStep,
   type CrossZone,
-  type GatheringReportsData,
   type Level,
   type SatelliteChurchWithZones,
 } from "@/types/people";
@@ -103,7 +108,8 @@ interface ReportsWorkspaceProps {
   initialFilters: ReportFilters;
   churches: SatelliteChurchWithZones[];
   initialFollowUp: FollowUpReportData;
-  initialGatheringReports: GatheringReportsData;
+  widgetConfig?: ReportWidgetConfig[];
+  userRole?: UserRole;
 }
 
 function getDefaultDateValue(row: ReportPersonRow): string | null {
@@ -116,13 +122,16 @@ function getDefaultDateValue(row: ReportPersonRow): string | null {
   );
 }
 
+const DEFAULT_WIDGET_CONFIG: ReportWidgetConfig[] = [];
+
 export function ReportsWorkspace({
   initialSummary,
   initialCharts,
   initialFilters,
   churches,
   initialFollowUp,
-  initialGatheringReports,
+  widgetConfig = DEFAULT_WIDGET_CONFIG,
+  userRole = "admin",
 }: ReportsWorkspaceProps) {
   const currentYear = new Date().getFullYear();
   const years = React.useMemo(
@@ -137,12 +146,8 @@ export function ReportsWorkspace({
   const [followUp, setFollowUp] = React.useState<FollowUpReportData | null>(
     initialFollowUp
   );
-  const [gatheringReports, setGatheringReports] =
-    React.useState<GatheringReportsData | null>(initialGatheringReports);
   const [isChartsLoading, setIsChartsLoading] = React.useState(false);
   const [isFollowUpLoading, setIsFollowUpLoading] = React.useState(false);
-  const [isGatheringReportsLoading, setIsGatheringReportsLoading] =
-    React.useState(false);
   const [filters, setFilters] = React.useState<ReportFilters>(initialFilters);
   const [isLoading, setIsLoading] = React.useState(false);
 
@@ -171,9 +176,8 @@ export function ReportsWorkspace({
     setIsLoading(true);
     setIsChartsLoading(true);
     setIsFollowUpLoading(true);
-    setIsGatheringReportsLoading(true);
 
-    // Stage 1 Summary, Follow-Up, Gatherings, and Stage 2 Charts in parallel
+    // Stage 1 Summary, Follow-Up, and Stage 2 Charts in parallel
     const summaryPromise = fetchReportsSummaryAction(next).then((res) => {
       setIsLoading(false);
       if (!res.success || !res.data) {
@@ -190,13 +194,6 @@ export function ReportsWorkspace({
       }
     });
 
-    const gatheringPromise = fetchGatheringReportsAction(next).then((res) => {
-      setIsGatheringReportsLoading(false);
-      if (res.success && res.data) {
-        setGatheringReports(res.data);
-      }
-    });
-
     const chartsPromise = fetchReportsChartsAction(next).then((res) => {
       setIsChartsLoading(false);
       if (res.success && res.data) {
@@ -204,31 +201,48 @@ export function ReportsWorkspace({
       }
     });
 
-    await Promise.all([
-      summaryPromise,
-      followUpPromise,
-      gatheringPromise,
-      chartsPromise,
-    ]);
+    await Promise.all([summaryPromise, followUpPromise, chartsPromise]);
   }, []);
 
-  const openDrilldown = React.useCallback(
-    async (config: DrilldownConfig) => {
-      setDrilldown(config);
-      setDrilldownRows([]);
-      setIsDrilldownLoading(true);
+  const refreshQuietly = React.useCallback(async () => {
+    const [sumRes, followRes, chartRes] = await Promise.all([
+      fetchReportsSummaryAction(filters),
+      fetchFollowUpReportAction(filters),
+      fetchReportsChartsAction(filters),
+    ]);
+    if (sumRes.success && sumRes.data) setData(sumRes.data);
+    if (followRes.success && followRes.data) setFollowUp(followRes.data);
+    if (chartRes.success && chartRes.data) setCharts(chartRes.data);
+  }, [filters]);
 
-      const res = await fetchReportDrilldownAction(filters, config.metricKey);
-      setIsDrilldownLoading(false);
+  const { recentUpdateLabel } = useRealtimeTableSync({
+    channelName: "reports-cross-zones-realtime",
+    tables: [
+      "people",
+      "person_action_steps",
+      "cross_zone_monthly_summaries",
+      "cross_zones",
+      "satellite_churches",
+      "profiles",
+    ],
+    onSync: refreshQuietly,
+    statusMessage: "Reports Updated",
+  });
 
-      if (!res.success || !res.data) {
-        toast.error(res.error ?? "Failed to load matching records.");
-        return;
-      }
-      setDrilldownRows(res.data);
-    },
-    [filters]
-  );
+  const openDrilldown = async (config: DrilldownConfig) => {
+    setDrilldown(config);
+    setDrilldownRows([]);
+    setIsDrilldownLoading(true);
+
+    const res = await fetchReportDrilldownAction(filters, config.metricKey);
+    setIsDrilldownLoading(false);
+
+    if (!res.success || !res.data) {
+      toast.error(res.error ?? "Failed to load matching records.");
+      return;
+    }
+    setDrilldownRows(res.data);
+  };
 
   const filterSummary = React.useMemo(() => {
     const parts: string[] = [];
@@ -432,6 +446,47 @@ export function ReportsWorkspace({
     return "All-Time Activity";
   }, [filters.month, filters.year]);
 
+  const stepWidgetIdMap: Record<string, string> = {
+    Kidstory: "kidstory",
+    "Nuggets of Truth": "nuggets_of_truth",
+    "Share the Gospel": "share_the_gospel",
+    "Seed Group": "seed_group",
+    Visitation: "visitation",
+    Discipleship: "discipleship",
+    "Special Events": "special_events",
+  };
+
+  const visiblePrimarySteps = primaryActivitySteps.filter((step) => {
+    const wid = stepWidgetIdMap[step];
+    return wid ? isWidgetVisibleForRole(widgetConfig, wid, userRole) : true;
+  });
+
+  const visibleSecondarySteps = secondaryActivitySteps.filter((step) => {
+    const wid = stepWidgetIdMap[step];
+    return wid ? isWidgetVisibleForRole(widgetConfig, wid, userRole) : true;
+  });
+
+  const showMonthlySummary = isWidgetVisibleForRole(
+    widgetConfig,
+    "monthly_summary_submission",
+    userRole
+  );
+  const showMissingZones = isWidgetVisibleForRole(
+    widgetConfig,
+    "cross_zones_missing_summary",
+    userRole
+  );
+  const showSpiritualProgress = isWidgetVisibleForRole(
+    widgetConfig,
+    "spiritual_progress",
+    userRole
+  );
+  const showTopPerformingZones = isWidgetVisibleForRole(
+    widgetConfig,
+    "top_performing_zones",
+    userRole
+  );
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {/* Clean Header: Title + Current Scope + [More Actions] */}
@@ -439,10 +494,18 @@ export function ReportsWorkspace({
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              Reports
+              Cross Zone Reports
             </h1>
             {(isLoading || isExporting) && (
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+            )}
+            {recentUpdateLabel && (
+              <Badge
+                variant="secondary"
+                className="border-emerald-500/30 bg-emerald-500/10 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+              >
+                {recentUpdateLabel}
+              </Badge>
             )}
           </div>
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -503,6 +566,9 @@ export function ReportsWorkspace({
           )}
         </div>
       </div>
+
+      {/* Mobile Report Type Dropdown */}
+      <ReportTypeSwitcher currentCategory="cross-zones" />
 
       {/* Filter Bar: Desktop (Month, Year, Filter Button) | Mobile (Month, Filter Button) */}
       <div className="flex flex-wrap items-center gap-2.5">
@@ -575,6 +641,7 @@ export function ReportsWorkspace({
       </div>
 
       {/* SECTION 1: Current Month Ministry Activity (Most Prominent) */}
+      {(visiblePrimarySteps.length > 0 || visibleSecondarySteps.length > 0) && (
       <section aria-label="Current Month Activity" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -585,9 +652,14 @@ export function ReportsWorkspace({
           </span>
         </div>
 
+        {visiblePrimarySteps.length > 0 && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {primaryActivitySteps.map((step) => {
+          {visiblePrimarySteps.map((step) => {
             const count = data?.summary?.action_steps?.[step] ?? 0;
+            const wid = stepWidgetIdMap[step];
+            const displayTitle = wid
+              ? getWidgetTitle(widgetConfig, wid, step)
+              : step;
             return (
               <button
                 key={step}
@@ -595,7 +667,7 @@ export function ReportsWorkspace({
                 onClick={() =>
                   openDrilldown({
                     metricKey: `action_step:${step}`,
-                    title: step,
+                    title: displayTitle,
                     dateLabel: "Date",
                     getDateValue: (r) => r.action_date ?? r.created_at,
                   })
@@ -604,7 +676,7 @@ export function ReportsWorkspace({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wide text-primary">
-                    {step}
+                    {displayTitle}
                   </span>
                   <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                 </div>
@@ -615,12 +687,18 @@ export function ReportsWorkspace({
             );
           })}
         </div>
+        )}
 
         {/* Other Action Steps */}
+        {visibleSecondarySteps.length > 0 && (
         <Card className="overflow-hidden">
           <div className="grid divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-            {secondaryActivitySteps.map((step) => {
+            {visibleSecondarySteps.map((step) => {
               const count = data?.summary?.action_steps?.[step] ?? 0;
+              const wid = stepWidgetIdMap[step];
+              const displayTitle = wid
+                ? getWidgetTitle(widgetConfig, wid, step)
+                : step;
               return (
                 <button
                   key={step}
@@ -628,7 +706,7 @@ export function ReportsWorkspace({
                   onClick={() =>
                     openDrilldown({
                       metricKey: `action_step:${step}`,
-                      title: step,
+                      title: displayTitle,
                       dateLabel: "Date",
                       getDateValue: (r) => r.action_date ?? r.created_at,
                     })
@@ -636,7 +714,7 @@ export function ReportsWorkspace({
                   className="group flex items-center justify-between px-4 py-3 text-left transition-colors hover:bg-accent/50 cursor-pointer"
                 >
                   <span className="truncate text-xs font-medium sm:text-sm">
-                    {step}
+                    {displayTitle}
                   </span>
                   <span className="ml-2 flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
                     {count.toLocaleString()}
@@ -647,15 +725,33 @@ export function ReportsWorkspace({
             })}
           </div>
         </Card>
+        )}
       </section>
+      )}
 
       {/* SECTION 2: Monthly Summary Submission */}
-      <FollowUpSection data={followUp} isLoading={isFollowUpLoading} />
+      {showMonthlySummary && (
+        <FollowUpSection
+          data={followUp}
+          isLoading={isFollowUpLoading}
+          title={getWidgetTitle(
+            widgetConfig,
+            "monthly_summary_submission",
+            "Monthly Summary Submission"
+          )}
+          showMissingList={showMissingZones}
+        />
+      )}
 
       {/* SECTION 3: Spiritual Progress */}
+      {showSpiritualProgress && (
       <section aria-label="Spiritual Progress" className="space-y-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Spiritual Progress
+          {getWidgetTitle(
+            widgetConfig,
+            "spiritual_progress",
+            "Spiritual Progress"
+          )}
         </h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {spiritualProgressCards.map((card) => (
@@ -685,9 +781,10 @@ export function ReportsWorkspace({
           ))}
         </div>
       </section>
+      )}
 
       {/* SECTION 4: Church Performance */}
-      {!lockedCrossZone && (charts?.byChurch?.length ?? 0) > 0 && (
+      {showTopPerformingZones && !lockedCrossZone && (charts?.byChurch?.length ?? 0) > 0 && (
         <section aria-label="Church Performance" className="space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Church Performance
@@ -726,10 +823,15 @@ export function ReportsWorkspace({
         </section>
       )}
 
-      {/* SECTION 4: Charts */}
-      <section aria-label="Charts" className="space-y-3">
+      {/* SECTION 4: Cross Zone Growth */}
+      {showTopPerformingZones && (
+      <section aria-label="Cross Zone Growth" className="space-y-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Charts
+          {getWidgetTitle(
+            widgetConfig,
+            "top_performing_zones",
+            "Cross Zone Growth"
+          )}
         </h2>
         {isChartsLoading || !charts ? (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -742,12 +844,7 @@ export function ReportsWorkspace({
           <ReportsCharts charts={charts} />
         )}
       </section>
-
-      {/* SECTION 6: Gathering Reports */}
-      <GatheringsReportSection
-        data={gatheringReports}
-        isLoading={isGatheringReportsLoading}
-      />
+      )}
 
       {/* SECTION 5: Overall Totals */}
       <section aria-label="Overall Totals" className="space-y-3 border-t border-border pt-6">

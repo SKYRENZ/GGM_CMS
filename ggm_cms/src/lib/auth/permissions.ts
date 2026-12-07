@@ -9,10 +9,25 @@ import {
 export const DEFAULT_TEMP_PASSWORD = "ILOVEJESUS";
 
 const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
-  admin: ["admin", "pastor", "level_pastor", "level_head", "leader", "member"],
-  pastor: ["level_pastor", "level_head", "leader", "member"],
+  admin: [
+    "admin",
+    "pastor",
+    "level_pastor",
+    "level_head",
+    "cross_zone_leader",
+    "leader",
+    "member",
+  ],
+  pastor: [
+    "level_pastor",
+    "level_head",
+    "cross_zone_leader",
+    "leader",
+    "member",
+  ],
   level_pastor: ["leader", "member"],
   level_head: ["leader", "member"],
+  cross_zone_leader: ["leader", "member"],
   leader: ["member"],
   member: [],
 };
@@ -68,7 +83,7 @@ export function canManageAccount(
       actor.assigned_level === target.assigned_level
     );
   }
-  if (actor.role === "leader") {
+  if (actor.role === "cross_zone_leader" || actor.role === "leader") {
     return actor.assigned_cross_zone === target.assigned_cross_zone;
   }
   return false;
@@ -83,6 +98,10 @@ export function canViewAuditLogs(role: UserRole): boolean {
 }
 
 export function canManageChurches(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
+
+export function canAssignCrossZoneLeader(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
 }
 
@@ -161,7 +180,7 @@ export function getReportScope(
         : "All Church Data",
     };
   }
-  if (profile.role === "leader") {
+  if (profile.role === "cross_zone_leader" || profile.role === "leader") {
     return {
       lockedCrossZone: profile.assigned_cross_zone,
       lockedLevel: null,

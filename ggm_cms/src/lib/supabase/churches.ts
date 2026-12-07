@@ -7,8 +7,10 @@ import type {
 } from "@/types/people";
 
 const CHURCH_COLUMNS = "id, name, location, is_active, created_at, updated_at";
-const ZONE_COLUMNS =
+const ZONE_COLUMNS_LEGACY =
   "id, name, satellite_church_id, sort_order, is_active, created_at, updated_at";
+const ZONE_COLUMNS =
+  "id, name, satellite_church_id, leader_id, sort_order, is_active, created_at, updated_at";
 
 const FALLBACK_CHURCH_STRUCTURE: SatelliteChurchWithZones[] = [
   {
@@ -126,18 +128,109 @@ export async function getSatelliteChurchesWithZones(
     zonesQuery = zonesQuery.eq("is_active", true);
   }
 
-  const [{ data: churches, error: cErr }, { data: zones, error: zErr }] =
-    await Promise.all([churchesQuery, zonesQuery]);
+  const [{ data: churches, error: cErr }, primaryZonesRes] = await Promise.all([
+    churchesQuery,
+    zonesQuery,
+  ]);
+
+  let zones = primaryZonesRes.data as CrossZoneRecord[] | null;
+  let zErr = primaryZonesRes.error;
+
+  // Graceful fallback if migration 026 (leader_id) has not yet been applied
+  if (zErr && zErr.message.includes("leader_id")) {
+    let legacyZonesQuery = supabase
+      .from("cross_zones")
+      .select(ZONE_COLUMNS_LEGACY)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true });
+    if (!options.includeArchived) {
+      legacyZonesQuery = legacyZonesQuery.eq("is_active", true);
+    }
+    const legacyRes = await legacyZonesQuery;
+    zones = legacyRes.data as CrossZoneRecord[] | null;
+    zErr = legacyRes.error;
+  }
 
   if (cErr || zErr) {
     // Graceful fallback if migration 021 has not yet been applied
     return FALLBACK_CHURCH_STRUCTURE;
   }
 
+  const leaderIds = Array.from(
+    new Set(
+      (zones ?? [])
+        .map((z) => z.leader_id)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+
+  const leaderNameMap = new Map<string, string>();
+  if (leaderIds.length > 0) {
+    const { data: leaderProfiles } = await supabase
+      .from("profiles")
+      .select("id, full_name, username")
+      .in("id", leaderIds);
+    for (const lp of leaderProfiles ?? []) {
+      const display =
+        (lp.full_name as string | null)?.trim() ||
+        (lp.username as string) ||
+        "";
+      if (display) {
+        leaderNameMap.set(lp.id as string, display);
+      }
+    }
+  }
+
+  // Collect all active users who hold the cross_zone_leader role (single or multi-role)
+  // per Cross Zone so multiple Cross Zone Leaders per zone are supported.
+  const allZoneNames = (zones ?? []).map((z) => z.name);
+  const roleLeadersByZone = new Map<string, Array<{ id: string; name: string }>>();
+  if (allZoneNames.length > 0) {
+    const { data: roleProfiles } = await supabase
+      .from("profiles")
+      .select("id, full_name, username, assigned_cross_zone")
+      .eq("approval_status", "approved")
+      .eq("status", "Active")
+      .in("assigned_cross_zone", allZoneNames)
+      .or("role.eq.cross_zone_leader,roles.cs.{cross_zone_leader}");
+
+    for (const fp of roleProfiles ?? []) {
+      const zoneName = fp.assigned_cross_zone as string | null;
+      if (!zoneName) continue;
+      const display =
+        (fp.full_name as string | null)?.trim() ||
+        (fp.username as string) ||
+        "";
+      if (!display) continue;
+      const list = roleLeadersByZone.get(zoneName) ?? [];
+      if (!list.some((item) => item.id === (fp.id as string))) {
+        list.push({ id: fp.id as string, name: display });
+      }
+      roleLeadersByZone.set(zoneName, list);
+    }
+  }
+
   const zonesByChurch = new Map<string, CrossZoneRecord[]>();
-  for (const zone of (zones ?? []) as CrossZoneRecord[]) {
+  for (const zone of zones ?? []) {
+    const explicitName = zone.leader_id
+      ? leaderNameMap.get(zone.leader_id) ?? null
+      : null;
+    const roleLeaders = roleLeadersByZone.get(zone.name) ?? [];
+    const combinedNames: string[] = [];
+    if (explicitName) combinedNames.push(explicitName);
+    for (const rl of roleLeaders) {
+      if (!combinedNames.includes(rl.name)) {
+        combinedNames.push(rl.name);
+      }
+    }
+    const enriched: CrossZoneRecord = {
+      ...zone,
+      leader_id: zone.leader_id ?? roleLeaders[0]?.id ?? null,
+      leader_name: combinedNames.length > 0 ? combinedNames.join(", ") : null,
+      leader_names: combinedNames,
+    };
     const list = zonesByChurch.get(zone.satellite_church_id) ?? [];
-    list.push(zone);
+    list.push(enriched);
     zonesByChurch.set(zone.satellite_church_id, list);
   }
 
@@ -359,4 +452,80 @@ export async function deleteCrossZone(
   }
 
   return { name: impact.cross_zone_name };
+}
+
+export interface CrossZoneLeaderCandidate {
+  id: string;
+  full_name: string | null;
+  username: string;
+  role: string;
+  roles?: string[] | null;
+  assigned_cross_zone: string | null;
+}
+
+export async function getCrossZoneLeaderCandidates(
+  supabase: SupabaseClient
+): Promise<CrossZoneLeaderCandidate[]> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("id, full_name, username, role, roles, assigned_cross_zone")
+    .eq("approval_status", "approved")
+    .eq("status", "Active")
+    .neq("role", "member")
+    .order("full_name", { ascending: true, nullsFirst: false });
+
+  if (error || !data) return [];
+
+  const rows = data as CrossZoneLeaderCandidate[];
+  return rows.sort((a, b) => {
+    const aIsCZL =
+      a.role === "cross_zone_leader" || a.roles?.includes("cross_zone_leader")
+        ? 0
+        : 1;
+    const bIsCZL =
+      b.role === "cross_zone_leader" || b.roles?.includes("cross_zone_leader")
+        ? 0
+        : 1;
+    if (aIsCZL !== bIsCZL) return aIsCZL - bIsCZL;
+    const aName = (a.full_name || a.username).toLowerCase();
+    const bName = (b.full_name || b.username).toLowerCase();
+    return aName.localeCompare(bName);
+  });
+}
+
+export async function assignCrossZoneLeader(
+  supabase: SupabaseClient,
+  crossZoneId: string,
+  leaderId: string | null
+): Promise<CrossZoneRecord> {
+  const { data, error } = await supabase
+    .from("cross_zones")
+    .update({ leader_id: leaderId })
+    .eq("id", crossZoneId)
+    .select(ZONE_COLUMNS)
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to update Cross Zone Leader: ${error.message}`);
+  }
+
+  let leaderName: string | null = null;
+  if (leaderId) {
+    const { data: lp } = await supabase
+      .from("profiles")
+      .select("full_name, username")
+      .eq("id", leaderId)
+      .maybeSingle();
+    if (lp) {
+      leaderName =
+        (lp.full_name as string | null)?.trim() ||
+        (lp.username as string) ||
+        null;
+    }
+  }
+
+  return {
+    ...(data as CrossZoneRecord),
+    leader_name: leaderName,
+  };
 }

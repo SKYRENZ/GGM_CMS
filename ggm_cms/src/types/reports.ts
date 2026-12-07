@@ -130,6 +130,7 @@ export interface ZoneFollowUpItem {
   cross_zone: CrossZone;
   church_id: string;
   church_name: string;
+  cross_zone_leader: string | null;
   assigned_leaders: string[];
   expected_period_label: string;
   has_monthly_summary: boolean;
