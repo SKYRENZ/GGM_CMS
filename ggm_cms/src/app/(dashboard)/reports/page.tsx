@@ -8,7 +8,9 @@ import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
+import { getGatheringReportsData } from "@/lib/supabase/gatherings";
 import {
+  getFollowUpReportData,
   getReportsChartsStage,
   getReportsSummaryStage,
 } from "@/lib/supabase/reports";
@@ -39,9 +41,10 @@ async function ReportsContent() {
 
   const supabase = await createServerSupabaseClient();
   const scope = getReportScope(profile);
+  const now = new Date();
   const initialFilters: ReportFilters = {
-    month: "all",
-    year: "all",
+    month: now.getMonth() + 1,
+    year: now.getFullYear(),
     satellite_church_id: "all",
     cross_zone: scope.lockedCrossZone ?? "all",
     level: scope.lockedLevel ?? "all",
@@ -49,11 +52,14 @@ async function ReportsContent() {
     action_step: "all",
   };
 
-  const [initialSummary, initialCharts, churches] = await Promise.all([
-    getReportsSummaryStage(supabase, profile, initialFilters),
-    getReportsChartsStage(supabase, profile, initialFilters),
-    getSatelliteChurchesWithZones(supabase),
-  ]);
+  const [initialSummary, initialCharts, churches, initialFollowUp, initialGatheringReports] =
+    await Promise.all([
+      getReportsSummaryStage(supabase, profile, initialFilters),
+      getReportsChartsStage(supabase, profile, initialFilters),
+      getSatelliteChurchesWithZones(supabase),
+      getFollowUpReportData(supabase, profile, initialFilters),
+      getGatheringReportsData(supabase, profile, initialFilters),
+    ]);
 
   return (
     <ReportsWorkspace
@@ -61,6 +67,8 @@ async function ReportsContent() {
       initialCharts={initialCharts}
       initialFilters={initialFilters}
       churches={churches}
+      initialFollowUp={initialFollowUp}
+      initialGatheringReports={initialGatheringReports}
     />
   );
 }

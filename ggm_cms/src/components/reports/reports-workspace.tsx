@@ -30,7 +30,11 @@ import {
   printReportRows,
   type DrilldownConfig,
 } from "@/components/reports/report-drilldown-dialog";
+import { FollowUpSection } from "@/components/reports/follow-up-section";
+import { GatheringsReportSection } from "@/components/reports/gatherings-report-section";
 import {
+  fetchFollowUpReportAction,
+  fetchGatheringReportsAction,
   fetchReportDrilldownAction,
   fetchReportsChartsAction,
   fetchReportsSummaryAction,
@@ -42,10 +46,12 @@ import {
   LEVELS,
   type ActionStep,
   type CrossZone,
+  type GatheringReportsData,
   type Level,
   type SatelliteChurchWithZones,
 } from "@/types/people";
 import type {
+  FollowUpReportData,
   ReportFilters,
   ReportPersonRow,
   ReportStatusFilter,
@@ -96,6 +102,8 @@ interface ReportsWorkspaceProps {
   initialCharts: ReportsChartsStageData;
   initialFilters: ReportFilters;
   churches: SatelliteChurchWithZones[];
+  initialFollowUp: FollowUpReportData;
+  initialGatheringReports: GatheringReportsData;
 }
 
 function getDefaultDateValue(row: ReportPersonRow): string | null {
@@ -113,6 +121,8 @@ export function ReportsWorkspace({
   initialCharts,
   initialFilters,
   churches,
+  initialFollowUp,
+  initialGatheringReports,
 }: ReportsWorkspaceProps) {
   const currentYear = new Date().getFullYear();
   const years = React.useMemo(
@@ -124,7 +134,15 @@ export function ReportsWorkspace({
   const [charts, setCharts] = React.useState<ReportsChartsStageData | null>(
     initialCharts
   );
+  const [followUp, setFollowUp] = React.useState<FollowUpReportData | null>(
+    initialFollowUp
+  );
+  const [gatheringReports, setGatheringReports] =
+    React.useState<GatheringReportsData | null>(initialGatheringReports);
   const [isChartsLoading, setIsChartsLoading] = React.useState(false);
+  const [isFollowUpLoading, setIsFollowUpLoading] = React.useState(false);
+  const [isGatheringReportsLoading, setIsGatheringReportsLoading] =
+    React.useState(false);
   const [filters, setFilters] = React.useState<ReportFilters>(initialFilters);
   const [isLoading, setIsLoading] = React.useState(false);
 
@@ -152,8 +170,10 @@ export function ReportsWorkspace({
     setFilters(next);
     setIsLoading(true);
     setIsChartsLoading(true);
+    setIsFollowUpLoading(true);
+    setIsGatheringReportsLoading(true);
 
-    // Stage 1 Summary first, Stage 2 Charts in parallel
+    // Stage 1 Summary, Follow-Up, Gatherings, and Stage 2 Charts in parallel
     const summaryPromise = fetchReportsSummaryAction(next).then((res) => {
       setIsLoading(false);
       if (!res.success || !res.data) {
@@ -163,6 +183,20 @@ export function ReportsWorkspace({
       setData(res.data);
     });
 
+    const followUpPromise = fetchFollowUpReportAction(next).then((res) => {
+      setIsFollowUpLoading(false);
+      if (res.success && res.data) {
+        setFollowUp(res.data);
+      }
+    });
+
+    const gatheringPromise = fetchGatheringReportsAction(next).then((res) => {
+      setIsGatheringReportsLoading(false);
+      if (res.success && res.data) {
+        setGatheringReports(res.data);
+      }
+    });
+
     const chartsPromise = fetchReportsChartsAction(next).then((res) => {
       setIsChartsLoading(false);
       if (res.success && res.data) {
@@ -170,7 +204,12 @@ export function ReportsWorkspace({
       }
     });
 
-    await Promise.all([summaryPromise, chartsPromise]);
+    await Promise.all([
+      summaryPromise,
+      followUpPromise,
+      gatheringPromise,
+      chartsPromise,
+    ]);
   }, []);
 
   const openDrilldown = React.useCallback(
@@ -280,7 +319,59 @@ export function ReportsWorkspace({
     return fromChurches.length > 0 ? fromChurches : [...CROSS_ZONES];
   }, [churches, draftFilters.satellite_church_id]);
 
-  const summaryCards = React.useMemo<
+  const primaryActivitySteps: ActionStep[] = [
+    "Kidstory",
+    "Nuggets of Truth",
+    "Share the Gospel",
+    "Seed Group",
+  ];
+  const secondaryActivitySteps = ACTION_STEPS.filter(
+    (s) => !primaryActivitySteps.includes(s)
+  );
+
+  const spiritualProgressCards = React.useMemo<
+    Array<{
+      key: string;
+      label: string;
+      value: number;
+      dateLabel: string;
+      getDateValue: (r: ReportPersonRow) => string | null;
+    }>
+  >(
+    () => [
+      {
+        key: "regular_attendees",
+        label: "Regular Attendees",
+        value: data?.summary?.regular_attendees ?? 0,
+        dateLabel: "Regular Since",
+        getDateValue: (r) => r.regular_attendee_date,
+      },
+      {
+        key: "salvation_shared",
+        label: "Gospel Shared",
+        value: data?.summary?.salvation_shared ?? 0,
+        dateLabel: "Date Gospel Shared",
+        getDateValue: (r) => r.salvation_shared_date,
+      },
+      {
+        key: "accepted_christ",
+        label: "Accepted Christ",
+        value: data?.summary?.accepted_christ ?? 0,
+        dateLabel: "Date Accepted Christ",
+        getDateValue: (r) => r.accepted_christ_date,
+      },
+      {
+        key: "members",
+        label: "New Members",
+        value: data?.summary?.members ?? 0,
+        dateLabel: "Date Joined",
+        getDateValue: (r) => r.created_at,
+      },
+    ],
+    [data.summary]
+  );
+
+  const overallTotalCards = React.useMemo<
     Array<{
       key: string;
       label: string;
@@ -318,23 +409,28 @@ export function ReportsWorkspace({
         dateLabel: "Date Joined",
         getDateValue: (r) => r.created_at,
       },
-      {
-        key: "salvation_shared",
-        label: "Gospel Shared",
-        value: data?.summary?.salvation_shared ?? 0,
-        dateLabel: "Date Gospel Shared",
-        getDateValue: (r) => r.salvation_shared_date,
-      },
-      {
-        key: "accepted_christ",
-        label: "Accepted Christ",
-        value: data?.summary?.accepted_christ ?? 0,
-        dateLabel: "Date Accepted Christ",
-        getDateValue: (r) => r.accepted_christ_date,
-      },
     ],
     [data.summary]
   );
+
+  const churchByZone = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const church of churches) {
+      for (const zone of church.cross_zones) {
+        map[zone.name] = church.name;
+      }
+    }
+    return map;
+  }, [churches]);
+
+  const periodHeading = React.useMemo(() => {
+    if (filters.month !== "all" && filters.year !== "all") {
+      const m = MONTHS.find((mo) => mo.value === filters.month)?.label;
+      return m ? `${m} ${filters.year} Activity` : "Selected Period Activity";
+    }
+    if (filters.year !== "all") return `${filters.year} Activity`;
+    return "All-Time Activity";
+  }, [filters.month, filters.year]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -478,10 +574,91 @@ export function ReportsWorkspace({
         </Button>
       </div>
 
-      {/* 6 Primary Summary Cards (2 cols on mobile, 3 cols on tablet/desktop) */}
-      <section aria-label="Report Summary">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {summaryCards.map((card) => (
+      {/* SECTION 1: Current Month Ministry Activity (Most Prominent) */}
+      <section aria-label="Current Month Activity" className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {periodHeading}
+          </h2>
+          <span className="text-xs text-muted-foreground">
+            Click any card to view names
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {primaryActivitySteps.map((step) => {
+            const count = data?.summary?.action_steps?.[step] ?? 0;
+            return (
+              <button
+                key={step}
+                type="button"
+                onClick={() =>
+                  openDrilldown({
+                    metricKey: `action_step:${step}`,
+                    title: step,
+                    dateLabel: "Date",
+                    getDateValue: (r) => r.action_date ?? r.created_at,
+                  })
+                }
+                className="group flex flex-col justify-between rounded-xl border border-primary/20 bg-card p-5 text-left shadow-xs transition-all hover:border-primary hover:shadow-md cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-primary">
+                    {step}
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                </div>
+                <p className="mt-3 text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
+                  {count.toLocaleString()}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Other Action Steps */}
+        <Card className="overflow-hidden">
+          <div className="grid divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+            {secondaryActivitySteps.map((step) => {
+              const count = data?.summary?.action_steps?.[step] ?? 0;
+              return (
+                <button
+                  key={step}
+                  type="button"
+                  onClick={() =>
+                    openDrilldown({
+                      metricKey: `action_step:${step}`,
+                      title: step,
+                      dateLabel: "Date",
+                      getDateValue: (r) => r.action_date ?? r.created_at,
+                    })
+                  }
+                  className="group flex items-center justify-between px-4 py-3 text-left transition-colors hover:bg-accent/50 cursor-pointer"
+                >
+                  <span className="truncate text-xs font-medium sm:text-sm">
+                    {step}
+                  </span>
+                  <span className="ml-2 flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
+                    {count.toLocaleString()}
+                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Card>
+      </section>
+
+      {/* SECTION 2: Follow-Up Needed (Compliance & Reporting Health) */}
+      <FollowUpSection data={followUp} isLoading={isFollowUpLoading} />
+
+      {/* SECTION 3: Spiritual Progress */}
+      <section aria-label="Spiritual Progress" className="space-y-3">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Spiritual Progress
+        </h2>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {spiritualProgressCards.map((card) => (
             <button
               key={card.key}
               type="button"
@@ -509,58 +686,98 @@ export function ReportsWorkspace({
         </div>
       </section>
 
-      {/* Visual Insights (Stage 2: Progressive & Lazy-loaded Recharts) */}
-      <section aria-label="Visual Insights" className="space-y-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Visual Insights
-        </h2>
+      {/* SECTION 4: Church Performance */}
+      {!lockedCrossZone && (charts?.byChurch?.length ?? 0) > 0 && (
+        <section aria-label="Church Performance" className="space-y-3">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Church Performance
+          </h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {(charts?.byChurch ?? []).map((church) => (
+              <button
+                key={church.satellite_church_id}
+                type="button"
+                onClick={() =>
+                  applyFilters({
+                    ...filters,
+                    satellite_church_id:
+                      filters.satellite_church_id ===
+                      church.satellite_church_id
+                        ? "all"
+                        : church.satellite_church_id,
+                    cross_zone: "all",
+                  })
+                }
+                className={`rounded-xl border p-4 text-left shadow-xs transition-all cursor-pointer ${
+                  filters.satellite_church_id === church.satellite_church_id
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-card hover:border-primary/40"
+                }`}
+              >
+                <p className="truncate text-xs font-semibold text-muted-foreground">
+                  {church.satellite_church_name}
+                </p>
+                <p className="mt-1.5 text-2xl font-bold tabular-nums">
+                  {church.count.toLocaleString()}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* SECTION 5: Growth Trends & Breakdowns */}
+      <section aria-label="Growth Trends" className="space-y-3">
         {isChartsLoading || !charts ? (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Skeleton className="hidden h-[260px] w-full md:block" />
-            <Skeleton className="h-[230px] w-full" />
-            <Skeleton className="h-[230px] w-full lg:col-span-2" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Skeleton className="h-[220px] w-full" />
+            <Skeleton className="h-[220px] w-full" />
+            <Skeleton className="h-[220px] w-full" />
+            <Skeleton className="h-[220px] w-full" />
           </div>
         ) : (
           <ReportsCharts charts={charts} />
         )}
       </section>
 
-      {/* Action Step Reports (Simple Clickable List) */}
-      <section aria-label="Action Steps" className="space-y-3">
+      {/* SECTION 6: Gathering Reports */}
+      <GatheringsReportSection
+        data={gatheringReports}
+        isLoading={isGatheringReportsLoading}
+      />
+
+      {/* LOW PRIORITY SECTION: Overall Totals */}
+      <section aria-label="Overall Totals" className="space-y-3 border-t border-border pt-6">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Action Steps
+          Overall Totals
         </h2>
-        <Card className="overflow-hidden">
-          <div className="divide-y divide-border">
-            {ACTION_STEPS.map((step) => {
-              const count = data?.summary?.action_steps?.[step] ?? 0;
-              return (
-                <button
-                  key={step}
-                  type="button"
-                  onClick={() =>
-                    openDrilldown({
-                      metricKey: `action_step:${step}`,
-                      title: step,
-                      dateLabel: "Date",
-                      getDateValue: (r) => r.action_date ?? r.created_at,
-                    })
-                  }
-                  className="group flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors hover:bg-accent/50 cursor-pointer"
-                >
-                  <span className="text-sm font-medium">{step}</span>
-                  <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <span className="tabular-nums font-medium text-foreground">
-                      {count.toLocaleString()}
-                    </span>{" "}
-                    {count === 1 ? "person" : "people"}
-                    <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {overallTotalCards.map((card) => (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() =>
+                openDrilldown({
+                  metricKey: card.key,
+                  title: card.label,
+                  dateLabel: card.dateLabel,
+                  getDateValue: card.getDateValue,
+                })
+              }
+              className="group flex items-center justify-between rounded-xl border border-border bg-muted/20 p-4 text-left transition-all hover:border-primary/50 hover:bg-card cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
+                  {card.value.toLocaleString()}
+                </p>
+                <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+                  {card.label}
+                </p>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Filter Panel (Desktop Modal / Mobile Bottom Sheet) */}
@@ -791,6 +1008,7 @@ export function ReportsWorkspace({
           }}
           config={drilldown}
           rows={drilldownRows}
+          churchByZone={churchByZone}
           isLoading={isDrilldownLoading}
           filterSummary={filterSummary}
         />

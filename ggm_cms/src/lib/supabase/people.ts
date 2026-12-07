@@ -20,7 +20,7 @@ import {
 } from "@/types/people";
 
 const PEOPLE_COLUMNS =
-  "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
+  "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
 
 const ACTION_STEP_COLUMNS =
   "id, person_id, action_step, action_date, remarks, created_by, deleted_at, deleted_by, deletion_reason, unlocked_at, unlocked_by, unlock_reason, created_at, updated_at";
@@ -199,15 +199,27 @@ export async function createPerson(
   supabase: SupabaseClient,
   input: CreatePersonInput
 ): Promise<Person> {
+  const normalizedZone = input.cross_zone?.trim() || null;
+  const derivedStage =
+    input.engagement_stage ??
+    (normalizedZone
+      ? input.status === "Member"
+        ? "Member"
+        : input.status === "Person of Peace"
+          ? "Person of Peace"
+          : "Community"
+      : "Gathering Attendee");
+
   const payload = {
     full_name: input.full_name.trim(),
     age: input.age,
     gender: input.gender,
     mobile_number: input.mobile_number?.trim() || null,
     social_media: input.social_media?.trim() || null,
-    cross_zone: input.cross_zone,
+    cross_zone: normalizedZone,
     level: input.level,
     status: input.status,
+    engagement_stage: derivedStage,
     regular_attendee_date: input.regular_attendee_date?.trim() || null,
     salvation_shared_date: input.salvation_shared_date?.trim() || null,
     accepted_christ_date: input.accepted_christ_date?.trim() || null,
@@ -243,9 +255,14 @@ export async function updatePerson(
   if (input.social_media !== undefined) {
     payload.social_media = input.social_media?.trim() || null;
   }
-  if (input.cross_zone !== undefined) payload.cross_zone = input.cross_zone;
+  if (input.cross_zone !== undefined) {
+    payload.cross_zone = input.cross_zone?.trim() || null;
+  }
   if (input.level !== undefined) payload.level = input.level;
   if (input.status !== undefined) payload.status = input.status;
+  if (input.engagement_stage !== undefined) {
+    payload.engagement_stage = input.engagement_stage;
+  }
   if (input.regular_attendee_date !== undefined) {
     payload.regular_attendee_date = input.regular_attendee_date?.trim() || null;
   }

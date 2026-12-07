@@ -44,12 +44,14 @@ import { cn } from "@/lib/utils";
 interface PersonFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  defaultCrossZone: CrossZone;
+  defaultCrossZone?: CrossZone | null;
   availableCrossZones?: CrossZone[];
+  allowNoCrossZone?: boolean;
   defaultLevel?: PersonFormValues["level"] | null;
   lockLevel?: boolean;
   person?: Person | null;
   onSuccess: () => void;
+  onCreatedPerson?: (person: Person) => Promise<void> | void;
 }
 
 type FieldErrors = Partial<Record<keyof PersonFormValues, string>>;
@@ -64,8 +66,9 @@ const STEP_1_SCHEMA = personFormSchema.pick({
 
 function getInitialValues(
   person: Person | null | undefined,
-  defaultCrossZone: CrossZone,
-  defaultLevel?: PersonFormValues["level"] | null
+  defaultCrossZone?: CrossZone | null,
+  defaultLevel?: PersonFormValues["level"] | null,
+  allowNoCrossZone = false
 ): PersonFormValues {
   if (person) {
     return {
@@ -74,9 +77,10 @@ function getInitialValues(
       gender: person.gender,
       mobile_number: person.mobile_number ?? "",
       social_media: person.social_media ?? "",
-      cross_zone: person.cross_zone,
+      cross_zone: person.cross_zone ?? "",
       level: person.level,
       status: person.status,
+      engagement_stage: person.engagement_stage,
       regular_attendee_date: person.regular_attendee_date ?? "",
       salvation_shared_date: person.salvation_shared_date ?? "",
       accepted_christ_date: person.accepted_christ_date ?? "",
@@ -90,9 +94,10 @@ function getInitialValues(
     gender: "Male",
     mobile_number: "",
     social_media: "",
-    cross_zone: defaultCrossZone,
+    cross_zone: allowNoCrossZone ? "" : defaultCrossZone ?? "",
     level: defaultLevel ?? "Youth",
     status: "Community",
+    engagement_stage: allowNoCrossZone ? "Gathering Attendee" : undefined,
     regular_attendee_date: "",
     salvation_shared_date: "",
     accepted_christ_date: "",
@@ -105,10 +110,12 @@ export function PersonFormModal({
   onOpenChange,
   defaultCrossZone,
   availableCrossZones,
+  allowNoCrossZone = false,
   defaultLevel,
   lockLevel = false,
   person,
   onSuccess,
+  onCreatedPerson,
 }: PersonFormModalProps) {
   const zoneOptions =
     availableCrossZones && availableCrossZones.length > 0
@@ -117,7 +124,7 @@ export function PersonFormModal({
   const isEditing = Boolean(person);
   const [step, setStep] = React.useState<1 | 2>(1);
   const [values, setValues] = React.useState<PersonFormValues>(() =>
-    getInitialValues(person, defaultCrossZone, defaultLevel)
+    getInitialValues(person, defaultCrossZone, defaultLevel, allowNoCrossZone)
   );
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -180,10 +187,14 @@ export function PersonFormModal({
         return;
       }
 
+      if (!isEditing && result.data && onCreatedPerson) {
+        await onCreatedPerson(result.data);
+      }
+
       toast.success(
         isEditing
           ? `${parsed.data.full_name} has been updated.`
-          : `${parsed.data.full_name} has been added to ${parsed.data.cross_zone}.`
+          : `${parsed.data.full_name} has been added${parsed.data.cross_zone ? ` to ${parsed.data.cross_zone}` : ""}.`
       );
       onOpenChange(false);
       onSuccess();
@@ -416,18 +427,30 @@ export function PersonFormModal({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="cross_zone">
-                      Cross Zone <RequiredTag />
+                      Cross Zone {!allowNoCrossZone && <RequiredTag />}
                     </Label>
                     <Select
-                      value={values.cross_zone}
+                      value={
+                        allowNoCrossZone
+                          ? values.cross_zone || "__none__"
+                          : values.cross_zone ?? ""
+                      }
                       onValueChange={(val) =>
-                        updateField("cross_zone", val as CrossZone)
+                        updateField(
+                          "cross_zone",
+                          val === "__none__" ? "" : (val as CrossZone)
+                        )
                       }
                     >
                       <SelectTrigger id="cross_zone">
                         <SelectValue placeholder="Select zone" />
                       </SelectTrigger>
                       <SelectContent>
+                        {allowNoCrossZone && (
+                          <SelectItem value="__none__">
+                            No Cross Zone
+                          </SelectItem>
+                        )}
                         {zoneOptions.map((zone) => (
                           <SelectItem key={zone} value={zone}>
                             {zone}

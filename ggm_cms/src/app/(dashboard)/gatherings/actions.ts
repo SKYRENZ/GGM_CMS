@@ -1,0 +1,317 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { canManageGathering, canViewGatherings } from "@/lib/auth/permissions";
+import { requireApprovedProfile } from "@/lib/auth/session";
+import { invalidatePeopleCaches } from "@/lib/cache/tags";
+import {
+  addPersonToGatheringDatabase,
+  assignPersonToCrossZone,
+  getGatheringAttendanceForDate,
+  getGatheringPeople,
+  getGatherings,
+  saveGatheringAttendance,
+  searchExistingPeopleForGathering,
+} from "@/lib/supabase/gatherings";
+import { createPerson } from "@/lib/supabase/people";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type {
+  CrossZone,
+  GatheringPersonRow,
+  Gender,
+  Level,
+  Person,
+} from "@/types/people";
+
+export interface GatheringActionResult<T = void> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+export async function fetchGatheringWorkspaceAction(
+  gatheringId: string,
+  date: string,
+  search?: string
+): Promise<
+  GatheringActionResult<{
+    people: GatheringPersonRow[];
+    presentIds: string[];
+  }>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewGatherings(profile.role)) {
+      return {
+        success: false,
+        error: "Members do not have access to Gatherings.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const gatherings = await getGatherings(supabase);
+    const gathering = gatherings.find((g) => g.id === gatheringId);
+    if (!gathering) {
+      return { success: false, error: "Gathering not found." };
+    }
+
+    const scopedZone =
+      profile.role === "leader" ? profile.assigned_cross_zone : null;
+
+    const [people, presentIds] = await Promise.all([
+      getGatheringPeople(
+        supabase,
+        gatheringId,
+        gathering.levels,
+        search,
+        scopedZone
+      ),
+      getGatheringAttendanceForDate(supabase, gatheringId, date),
+    ]);
+
+    return { success: true, data: { people, presentIds } };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to load gathering workspace.",
+    };
+  }
+}
+
+export async function saveGatheringAttendanceAction(
+  gatheringId: string,
+  date: string,
+  presentPersonIds: string[]
+): Promise<
+  GatheringActionResult<{ presentCount: number; firstTimeCount: number }>
+> {
+  if (!date) {
+    return { success: false, error: "Please select a gathering date." };
+  }
+  try {
+    const profile = await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const gatherings = await getGatherings(supabase);
+    const gathering = gatherings.find((g) => g.id === gatheringId);
+
+    if (!gathering) {
+      return { success: false, error: "Gathering not found." };
+    }
+
+    if (!canManageGathering(profile, gathering.levels)) {
+      return {
+        success: false,
+        error: "You do not have permission to record attendance for this gathering.",
+      };
+    }
+
+    const result = await saveGatheringAttendance(
+      supabase,
+      gatheringId,
+      date,
+      presentPersonIds,
+      profile.id
+    );
+    revalidatePath("/gatherings");
+    revalidatePath("/reports");
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to save attendance.",
+    };
+  }
+}
+
+export async function searchExistingPeopleForGatheringAction(
+  search: string
+): Promise<GatheringActionResult<Person[]>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewGatherings(profile.role)) {
+      return { success: false, error: "Permission denied." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const people = await searchExistingPeopleForGathering(supabase, search);
+    return { success: true, data: people };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to search people.",
+    };
+  }
+}
+
+export async function addExistingAttendeeToGatheringAction(
+  gatheringId: string,
+  personId: string,
+  date?: string
+): Promise<GatheringActionResult<{ presentCount: number; firstTimeCount: number }>> {
+  try {
+    const profile = await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const gatherings = await getGatherings(supabase);
+    const gathering = gatherings.find((g) => g.id === gatheringId);
+
+    if (!gathering || !canManageGathering(profile, gathering.levels)) {
+      return {
+        success: false,
+        error: "You do not have permission to add attendees to this gathering.",
+      };
+    }
+
+    await addPersonToGatheringDatabase(
+      supabase,
+      gatheringId,
+      personId,
+      profile.id
+    );
+
+    let result = { presentCount: 0, firstTimeCount: 0 };
+    if (date) {
+      const currentPresent = await getGatheringAttendanceForDate(
+        supabase,
+        gatheringId,
+        date
+      );
+      const merged = Array.from(new Set([...currentPresent, personId]));
+      result = await saveGatheringAttendance(
+        supabase,
+        gatheringId,
+        date,
+        merged,
+        profile.id
+      );
+    }
+
+    revalidatePath("/gatherings");
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to add attendee.",
+    };
+  }
+}
+
+export async function quickAddGatheringPersonAction(input: {
+  gatheringId: string;
+  full_name: string;
+  age?: number;
+  gender?: Gender;
+  level: Level;
+  mobile_number?: string;
+  notes?: string;
+  cross_zone?: CrossZone | null;
+  markPresentDate?: string;
+}): Promise<GatheringActionResult<Person>> {
+  if (!input.full_name.trim() || input.full_name.trim().length < 2) {
+    return { success: false, error: "Full name must be at least 2 characters." };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const gatherings = await getGatherings(supabase);
+    const gathering = gatherings.find((g) => g.id === input.gatheringId);
+
+    if (!gathering || !canManageGathering(profile, gathering.levels)) {
+      return {
+        success: false,
+        error: "You do not have permission to add attendees to this gathering.",
+      };
+    }
+
+    const normalizedZone = input.cross_zone?.trim() || null;
+    const person = await createPerson(supabase, {
+      full_name: input.full_name,
+      age: input.age ?? 0,
+      gender: input.gender ?? "Male",
+      mobile_number: input.mobile_number ?? null,
+      social_media: input.notes?.trim() ? input.notes.trim() : null,
+      cross_zone: normalizedZone,
+      level: input.level,
+      status: "Community",
+      engagement_stage: normalizedZone
+        ? "Cross Zone Contact"
+        : "Gathering Attendee",
+    });
+
+    await addPersonToGatheringDatabase(
+      supabase,
+      input.gatheringId,
+      person.id,
+      profile.id
+    );
+
+    if (input.markPresentDate) {
+      const currentPresent = await getGatheringAttendanceForDate(
+        supabase,
+        input.gatheringId,
+        input.markPresentDate
+      );
+      await saveGatheringAttendance(
+        supabase,
+        input.gatheringId,
+        input.markPresentDate,
+        [...currentPresent, person.id],
+        profile.id
+      );
+    }
+
+    invalidatePeopleCaches({
+      crossZone: person.cross_zone,
+      level: person.level,
+    });
+    revalidatePath("/gatherings");
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: person };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to add attendee.",
+    };
+  }
+}
+
+export async function assignPersonCrossZoneAction(
+  personId: string,
+  crossZone: CrossZone
+): Promise<GatheringActionResult<Person>> {
+  if (!crossZone.trim()) {
+    return { success: false, error: "Please select a Cross Zone." };
+  }
+
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewGatherings(profile.role)) {
+      return { success: false, error: "Permission denied." };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const updated = await assignPersonToCrossZone(supabase, personId, crossZone);
+
+    invalidatePeopleCaches({
+      crossZone: updated.cross_zone,
+      level: updated.level,
+    });
+    revalidatePath("/gatherings");
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to assign Cross Zone.",
+    };
+  }
+}

@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   Settings,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ function SidebarContent({
 }: SidebarContentProps) {
   const isAdmin = profile?.role === "admin";
   const showReports = profile?.role !== "member";
+  const showGatherings = profile?.role !== "member";
 
   const navItems = [
     {
@@ -62,6 +64,16 @@ function SidebarContent({
       icon: MapPin,
       badge: 0,
     },
+    ...(showGatherings
+      ? [
+          {
+            label: "Gatherings",
+            href: "/gatherings",
+            icon: Sparkles,
+            badge: 0,
+          },
+        ]
+      : []),
     {
       label: "Ministers",
       href: "/ministers",

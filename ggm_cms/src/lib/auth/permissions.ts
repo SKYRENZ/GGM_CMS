@@ -45,7 +45,7 @@ export function isFullAccessRole(role: UserRole): boolean {
 
 export function canEditPeopleRecord(
   profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">,
-  _targetZone: CrossZone,
+  _targetZone: CrossZone | null | undefined,
   _targetLevel: Level
 ): boolean {
   void _targetZone;
@@ -90,6 +90,23 @@ export function canAccessAdministration(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
 }
 
+export function canViewGatherings(role: UserRole): boolean {
+  return role !== "member";
+}
+
+export function canManageGathering(
+  profile: Pick<UserProfile, "role" | "assigned_level">,
+  gatheringLevels: readonly Level[]
+): boolean {
+  if (profile.role === "admin" || profile.role === "pastor") return true;
+  if (profile.role === "level_pastor" || profile.role === "level_head") {
+    return Boolean(
+      profile.assigned_level && gatheringLevels.includes(profile.assigned_level)
+    );
+  }
+  return false;
+}
+
 export function canBypassActionStepLock(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
 }
@@ -128,16 +145,20 @@ export function getReportScope(
   lockedLevel: Level | null;
   scopeLabel: string;
 } {
-  if (
-    profile.role === "admin" ||
-    profile.role === "pastor" ||
-    profile.role === "level_pastor" ||
-    profile.role === "level_head"
-  ) {
+  if (profile.role === "admin" || profile.role === "pastor") {
     return {
       lockedCrossZone: null,
       lockedLevel: null,
       scopeLabel: "All Church Data",
+    };
+  }
+  if (profile.role === "level_pastor" || profile.role === "level_head") {
+    return {
+      lockedCrossZone: null,
+      lockedLevel: profile.assigned_level ?? null,
+      scopeLabel: profile.assigned_level
+        ? `${profile.assigned_level} Level (All Churches)`
+        : "All Church Data",
     };
   }
   if (profile.role === "leader") {
