@@ -11,7 +11,40 @@ export const CROSS_ZONES = [
   "Shiloh",
 ] as const;
 
-export type CrossZone = (typeof CROSS_ZONES)[number];
+export type CrossZone = string;
+
+export interface SatelliteChurch {
+  id: string;
+  name: string;
+  location: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CrossZoneRecord {
+  id: string;
+  name: string;
+  satellite_church_id: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SatelliteChurchWithZones extends SatelliteChurch {
+  cross_zones: CrossZoneRecord[];
+}
+
+export interface CrossZoneImpactSummary {
+  cross_zone_id: string;
+  cross_zone_name: string;
+  people_count: number;
+  action_steps_count: number;
+  monthly_summaries_count: number;
+  profiles_count: number;
+  can_hard_delete: boolean;
+}
 
 export const GENDERS = ["Male", "Female"] as const;
 export type Gender = (typeof GENDERS)[number];
@@ -111,6 +144,28 @@ export interface PaginatedPeopleResult {
   offset: number;
 }
 
+export const ACTION_STEP_DELETE_REASONS = [
+  "Duplicate Entry",
+  "Wrong Person",
+  "Wrong Date",
+  "Wrong Action Step",
+  "Other",
+] as const;
+export type ActionStepDeleteReason =
+  (typeof ACTION_STEP_DELETE_REASONS)[number];
+
+export const ACTION_STEP_EDIT_WINDOW_DAYS = 30;
+
+export function isActionStepWithinEditWindow(
+  createdAt: string,
+  now: Date = new Date()
+): boolean {
+  const createdMs = new Date(createdAt).getTime();
+  if (Number.isNaN(createdMs)) return false;
+  const diffMs = now.getTime() - createdMs;
+  return diffMs <= ACTION_STEP_EDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+}
+
 export interface PersonActionStep {
   id: string;
   person_id: string;
@@ -118,6 +173,12 @@ export interface PersonActionStep {
   action_date: string;
   remarks: string | null;
   created_by: string | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  deletion_reason?: string | null;
+  unlocked_at?: string | null;
+  unlocked_by?: string | null;
+  unlock_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

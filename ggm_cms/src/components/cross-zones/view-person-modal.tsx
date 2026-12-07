@@ -6,6 +6,8 @@ import {
   Clock,
   Globe,
   Loader2,
+  Lock,
+  LockOpen,
   MapPin,
   Pencil,
   Phone,
@@ -40,14 +42,24 @@ import {
   StatusBadge,
 } from "@/components/cross-zones/status-badge";
 import {
+  ACTION_STEP_DELETE_REASONS,
   ACTION_STEPS,
+  isActionStepWithinEditWindow,
   type ActionStep,
+  type ActionStepDeleteReason,
   type Person,
   type PersonActionStep,
 } from "@/types/people";
+import type { UserRole } from "@/types/auth";
+import {
+  canBypassActionStepLock,
+  canModifyActionStep,
+} from "@/lib/auth/permissions";
 import {
   createPersonActionStepAction,
+  deletePersonActionStepAction,
   fetchPersonActionStepsAction,
+  unlockPersonActionStepAction,
   updatePersonActionStepAction,
 } from "@/app/(dashboard)/cross-zones/actions";
 import { cn } from "@/lib/utils";
@@ -55,6 +67,7 @@ import { cn } from "@/lib/utils";
 interface ViewPersonModalProps {
   person: Person | null;
   open: boolean;
+  userRole?: UserRole;
   canEdit: boolean;
   onOpenChange: (open: boolean) => void;
   onEdit: (person: Person) => void;
@@ -82,6 +95,7 @@ function getTodayDateString() {
 export function ViewPersonModal({
   person,
   open,
+  userRole = "member",
   canEdit,
   onOpenChange,
   onEdit,
@@ -101,6 +115,21 @@ export function ViewPersonModal({
   const [isSavingStep, setIsSavingStep] = React.useState(false);
   const [localCurrentStep, setLocalCurrentStep] =
     React.useState<ActionStep | null>(person?.current_action_step ?? null);
+
+  // Soft delete & Admin unlock inline states
+  const [deletingStepId, setDeletingStepId] = React.useState<string | null>(
+    null
+  );
+  const [deleteReason, setDeleteReason] =
+    React.useState<ActionStepDeleteReason>(ACTION_STEP_DELETE_REASONS[0]);
+  const [deleteOtherNote, setDeleteOtherNote] = React.useState("");
+  const [isDeletingStep, setIsDeletingStep] = React.useState(false);
+
+  const [unlockingStepId, setUnlockingStepId] = React.useState<string | null>(
+    null
+  );
+  const [unlockReason, setUnlockReason] = React.useState("");
+  const [isUnlockingStep, setIsUnlockingStep] = React.useState(false);
 
   React.useEffect(() => {
     if (!open || !person) return;
@@ -178,6 +207,73 @@ export function ViewPersonModal({
       onJourneyUpdated?.();
     } finally {
       setIsSavingStep(false);
+    }
+  }
+
+  async function handleConfirmDeleteStep(stepId: string) {
+    if (!person) return;
+    const finalReason =
+      deleteReason === "Other"
+        ? deleteOtherNote.trim()
+          ? `Other: ${deleteOtherNote.trim()}`
+          : ""
+        : deleteReason;
+
+    if (!finalReason) {
+      toast.error("Please enter a deletion reason.");
+      return;
+    }
+
+    setIsDeletingStep(true);
+    try {
+      const res = await deletePersonActionStepAction(
+        stepId,
+        person.id,
+        finalReason
+      );
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to delete action step.");
+        return;
+      }
+
+      setSteps((prev) => prev.filter((s) => s.id !== stepId));
+      setLocalCurrentStep(res.data.current_action_step);
+      setDeletingStepId(null);
+      setDeleteOtherNote("");
+      toast.success("Action step removed and recorded in audit log.");
+      onJourneyUpdated?.();
+    } finally {
+      setIsDeletingStep(false);
+    }
+  }
+
+  async function handleConfirmUnlockStep(stepId: string) {
+    if (!person) return;
+    if (!unlockReason.trim()) {
+      toast.error("Please provide a reason to unlock this record.");
+      return;
+    }
+
+    setIsUnlockingStep(true);
+    try {
+      const res = await unlockPersonActionStepAction(
+        stepId,
+        person.id,
+        unlockReason
+      );
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to unlock action step.");
+        return;
+      }
+
+      setSteps((prev) =>
+        prev.map((s) => (s.id === stepId ? res.data! : s))
+      );
+      setUnlockingStepId(null);
+      setUnlockReason("");
+      toast.success("Action step unlocked and recorded in audit log.");
+    } finally {
+      setIsUnlockingStep(false);
     }
   }
 
@@ -295,7 +391,7 @@ export function ViewPersonModal({
                   </div>
                   <div className="flex items-center justify-between px-3.5 py-2.5">
                     <span className="text-muted-foreground">
-                      Salvation Shared Date
+                      Gospel Shared Date
                     </span>
                     <span className="font-medium">
                       {formatDate(person.salvation_shared_date)}
@@ -422,39 +518,224 @@ export function ViewPersonModal({
                 </div>
               ) : (
                 <div className="relative space-y-4 pl-5 before:absolute before:bottom-2 before:left-2 before:top-2 before:w-px before:bg-border">
-                  {steps.map((step) => (
-                    <div
-                      key={step.id}
-                      className="relative rounded-lg border border-border bg-card p-3.5 shadow-xs"
-                    >
-                      <span className="absolute -left-[17px] top-4 h-2.5 w-2.5 rounded-full border-2 border-card bg-primary" />
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-1">
-                          <p className="text-xs font-medium text-muted-foreground">
-                            {formatDate(step.action_date)}
-                          </p>
-                          <ActionStepBadge step={step.action_step} />
+                  {steps.map((step) => {
+                    const withinWindow = isActionStepWithinEditWindow(
+                      step.created_at
+                    );
+                    const isUnlocked = Boolean(step.unlocked_at);
+                    const isLocked = !withinWindow && !isUnlocked;
+                    const canModifyThisStep =
+                      canEdit && canModifyActionStep(userRole, step);
+                    const canAdminUnlock =
+                      canEdit && isLocked && canBypassActionStepLock(userRole);
+
+                    return (
+                      <div
+                        key={step.id}
+                        className="relative rounded-lg border border-border bg-card p-3.5 shadow-xs"
+                      >
+                        <span className="absolute -left-[17px] top-4 h-2.5 w-2.5 rounded-full border-2 border-card bg-primary" />
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-xs font-medium text-muted-foreground">
+                                {formatDate(step.action_date)}
+                              </p>
+                              {isLocked && (
+                                <span
+                                  title="This record is older than 30 days and can no longer be modified."
+                                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                                >
+                                  <Lock className="h-2.5 w-2.5" />
+                                  Locked
+                                </span>
+                              )}
+                              {isUnlocked && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                  <LockOpen className="h-2.5 w-2.5" />
+                                  Unlocked
+                                </span>
+                              )}
+                            </div>
+                            <ActionStepBadge step={step.action_step} />
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {canAdminUnlock && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs text-amber-600 hover:text-amber-700 dark:text-amber-400"
+                                onClick={() => {
+                                  setDeletingStepId(null);
+                                  setUnlockingStepId(step.id);
+                                  setUnlockReason("");
+                                }}
+                                title="Unlock record for correction"
+                              >
+                                <LockOpen className="h-3 w-3" />
+                                Unlock
+                              </Button>
+                            )}
+                            {canModifyThisStep && (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  onClick={() => openEditStepForm(step)}
+                                  title="Edit action step"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-destructive hover:text-destructive"
+                                  onClick={() => {
+                                    setUnlockingStepId(null);
+                                    setDeletingStepId(step.id);
+                                    setDeleteReason(
+                                      ACTION_STEP_DELETE_REASONS[0]
+                                    );
+                                    setDeleteOtherNote("");
+                                  }}
+                                  title="Delete action step"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
                         </div>
-                        {canEdit && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            onClick={() => openEditStepForm(step)}
-                            title="Edit action step"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
+
+                        {step.remarks && (
+                          <p className="mt-2 whitespace-pre-wrap text-sm text-foreground/90">
+                            {step.remarks}
+                          </p>
+                        )}
+
+                        {isLocked && !canBypassActionStepLock(userRole) && (
+                          <p className="mt-2 text-[11px] text-muted-foreground">
+                            This record is older than 30 days and can no longer
+                            be modified.
+                          </p>
+                        )}
+
+                        {/* Inline Unlock Confirmation (Admin/Pastor) */}
+                        {unlockingStepId === step.id && (
+                          <div className="mt-3 space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+                            <p className="text-xs font-semibold">
+                              Unlock Record (Audited)
+                            </p>
+                            <Input
+                              placeholder="Reason for unlocking this >30-day record..."
+                              value={unlockReason}
+                              onChange={(e) => setUnlockReason(e.target.value)}
+                              className="h-8 text-xs"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => setUnlockingStepId(null)}
+                                disabled={isUnlockingStep}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() =>
+                                  void handleConfirmUnlockStep(step.id)
+                                }
+                                disabled={isUnlockingStep}
+                              >
+                                {isUnlockingStep && (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                )}
+                                Confirm Unlock
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Inline Soft Delete Confirmation with Required Reason */}
+                        {deletingStepId === step.id && (
+                          <div className="mt-3 space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                            <p className="text-xs font-semibold text-destructive">
+                              Remove Action Step (Soft Delete)
+                            </p>
+                            <div className="space-y-1.5">
+                              <Label className="text-[11px]">
+                                Deletion Reason (Required)
+                              </Label>
+                              <Select
+                                value={deleteReason}
+                                onValueChange={(val) =>
+                                  setDeleteReason(val as ActionStepDeleteReason)
+                                }
+                              >
+                                <SelectTrigger className="h-8 text-xs">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {ACTION_STEP_DELETE_REASONS.map((r) => (
+                                    <SelectItem key={r} value={r}>
+                                      {r}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            {deleteReason === "Other" && (
+                              <Input
+                                placeholder="Specify reason..."
+                                value={deleteOtherNote}
+                                onChange={(e) =>
+                                  setDeleteOtherNote(e.target.value)
+                                }
+                                className="h-8 text-xs"
+                              />
+                            )}
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() => setDeletingStepId(null)}
+                                disabled={isDeletingStep}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={() =>
+                                  void handleConfirmDeleteStep(step.id)
+                                }
+                                disabled={isDeletingStep}
+                              >
+                                {isDeletingStep && (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                )}
+                                Confirm Delete
+                              </Button>
+                            </div>
+                          </div>
                         )}
                       </div>
-                      {step.remarks && (
-                        <p className="mt-2 text-sm text-foreground/90 whitespace-pre-wrap">
-                          {step.remarks}
-                        </p>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

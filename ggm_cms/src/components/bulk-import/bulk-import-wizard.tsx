@@ -670,7 +670,7 @@ export function BulkImportWizard() {
                     <TableHead>Status</TableHead>
                     <TableHead>Cross Zone</TableHead>
                     <TableHead>Regular Attendee Date</TableHead>
-                    <TableHead>Salvation Shared Date</TableHead>
+                    <TableHead>Gospel Shared Date</TableHead>
                     <TableHead>Accepted Christ Date</TableHead>
                     <TableHead>Current Action Step</TableHead>
                   </TableRow>

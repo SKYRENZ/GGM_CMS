@@ -45,6 +45,7 @@ interface PersonFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultCrossZone: CrossZone;
+  availableCrossZones?: CrossZone[];
   defaultLevel?: PersonFormValues["level"] | null;
   lockLevel?: boolean;
   person?: Person | null;
@@ -103,11 +104,16 @@ export function PersonFormModal({
   open,
   onOpenChange,
   defaultCrossZone,
+  availableCrossZones,
   defaultLevel,
   lockLevel = false,
   person,
   onSuccess,
 }: PersonFormModalProps) {
+  const zoneOptions =
+    availableCrossZones && availableCrossZones.length > 0
+      ? availableCrossZones
+      : [...CROSS_ZONES];
   const isEditing = Boolean(person);
   const [step, setStep] = React.useState<1 | 2>(1);
   const [values, setValues] = React.useState<PersonFormValues>(() =>
@@ -422,7 +428,7 @@ export function PersonFormModal({
                         <SelectValue placeholder="Select zone" />
                       </SelectTrigger>
                       <SelectContent>
-                        {CROSS_ZONES.map((zone) => (
+                        {zoneOptions.map((zone) => (
                           <SelectItem key={zone} value={zone}>
                             {zone}
                           </SelectItem>
@@ -516,7 +522,7 @@ export function PersonFormModal({
 
                   <div className="space-y-1.5">
                     <Label htmlFor="salvation_shared_date">
-                      Salvation Shared Date
+                      Gospel Shared Date
                     </Label>
                     <Input
                       id="salvation_shared_date"

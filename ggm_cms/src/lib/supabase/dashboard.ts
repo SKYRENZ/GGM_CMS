@@ -18,6 +18,7 @@ async function queryRecentMinistryActivity(
     supabase
       .from("person_action_steps")
       .select("id, action_step, created_at, people(full_name)")
+      .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(limit),
     supabase

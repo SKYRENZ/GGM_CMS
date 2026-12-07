@@ -23,7 +23,7 @@ const PEOPLE_COLUMNS =
   "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
 
 const ACTION_STEP_COLUMNS =
-  "id, person_id, action_step, action_date, remarks, created_by, created_at, updated_at";
+  "id, person_id, action_step, action_date, remarks, created_by, deleted_at, deleted_by, deletion_reason, unlocked_at, unlocked_by, unlock_reason, created_at, updated_at";
 
 function applyPeopleFilters<T>(query: T, filters: PeopleFilterParams): T {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -168,9 +168,7 @@ async function queryCrossZoneCounts(
 
   for (const row of data ?? []) {
     const zone = row.cross_zone as CrossZone;
-    if (zone in counts) {
-      counts[zone] += 1;
-    }
+    counts[zone] = (counts[zone] ?? 0) + 1;
   }
 
   return counts;
@@ -299,6 +297,7 @@ export async function getPersonActionSteps(
     .from("person_action_steps")
     .select(ACTION_STEP_COLUMNS)
     .eq("person_id", personId)
+    .is("deleted_at", null)
     .order("action_date", { ascending: false })
     .order("created_at", { ascending: false });
 
@@ -309,6 +308,22 @@ export async function getPersonActionSteps(
   return (data ?? []) as PersonActionStep[];
 }
 
+export async function getPersonActionStepById(
+  supabase: SupabaseClient,
+  stepId: string,
+  personId: string
+): Promise<PersonActionStep | null> {
+  const { data, error } = await supabase
+    .from("person_action_steps")
+    .select(ACTION_STEP_COLUMNS)
+    .eq("id", stepId)
+    .eq("person_id", personId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return data as PersonActionStep;
+}
+
 async function syncCurrentActionStep(
   supabase: SupabaseClient,
   personId: string
@@ -317,6 +332,7 @@ async function syncCurrentActionStep(
     .from("person_action_steps")
     .select("action_step")
     .eq("person_id", personId)
+    .is("deleted_at", null)
     .order("action_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(1)
@@ -384,6 +400,82 @@ export async function updatePersonActionStep(
   return { step: data as PersonActionStep, current_action_step };
 }
 
+export async function softDeletePersonActionStep(
+  supabase: SupabaseClient,
+  stepId: string,
+  personId: string,
+  deletedBy: string,
+  reason: string
+): Promise<{ current_action_step: ActionStep | null }> {
+  const { error } = await supabase
+    .from("person_action_steps")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: deletedBy,
+      deletion_reason: reason.trim(),
+    })
+    .eq("id", stepId)
+    .eq("person_id", personId);
+
+  if (error) {
+    throw new Error(`Failed to delete action step: ${error.message}`);
+  }
+
+  const current_action_step = await syncCurrentActionStep(supabase, personId);
+  return { current_action_step };
+}
+
+export async function restorePersonActionStep(
+  supabase: SupabaseClient,
+  stepId: string,
+  personId: string
+): Promise<{ step: PersonActionStep; current_action_step: ActionStep | null }> {
+  const { data, error } = await supabase
+    .from("person_action_steps")
+    .update({
+      deleted_at: null,
+      deleted_by: null,
+      deletion_reason: null,
+    })
+    .eq("id", stepId)
+    .eq("person_id", personId)
+    .select(ACTION_STEP_COLUMNS)
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to restore action step: ${error.message}`);
+  }
+
+  const current_action_step = await syncCurrentActionStep(supabase, personId);
+  return { step: data as PersonActionStep, current_action_step };
+}
+
+export async function unlockPersonActionStep(
+  supabase: SupabaseClient,
+  stepId: string,
+  personId: string,
+  unlockedBy: string,
+  reason: string
+): Promise<PersonActionStep> {
+  const { data, error } = await supabase
+    .from("person_action_steps")
+    .update({
+      unlocked_at: new Date().toISOString(),
+      unlocked_by: unlockedBy,
+      unlock_reason: reason.trim(),
+    })
+    .eq("id", stepId)
+    .eq("person_id", personId)
+    .select(ACTION_STEP_COLUMNS)
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to unlock action step: ${error.message}`);
+  }
+
+  return data as PersonActionStep;
+}
+
 /**
  * Dynamically compute monthly journey & action step report for a given year/month.
  */
@@ -437,6 +529,7 @@ export async function getMonthlyJourneyReport(
     let stepsQuery = supabase
       .from("person_action_steps")
       .select("action_step, person_id")
+      .is("deleted_at", null)
       .gte("action_date", startDate)
       .lte("action_date", endDate);
 

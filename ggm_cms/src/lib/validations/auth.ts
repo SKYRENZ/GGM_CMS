@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { CROSS_ZONES } from "@/types/people";
 
 const usernameSchema = z
   .string()
@@ -22,9 +21,7 @@ export const signupSchema = z
     username: usernameSchema,
     password: z.string().min(6, "Password must be at least 6 characters"),
     confirm_password: z.string().min(6, "Please confirm your password"),
-    assigned_cross_zone: z.enum(CROSS_ZONES, {
-      message: "Please select your Cross Zone",
-    }),
+    assigned_cross_zone: z.string().trim().min(1, "Please select your Cross Zone"),
   })
   .refine((data) => data.password === data.confirm_password, {
     message: "Passwords do not match",

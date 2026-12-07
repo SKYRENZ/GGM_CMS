@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CrossZoneNav } from "@/components/cross-zones/cross-zone-nav";
+import { ChurchManagementModal } from "@/components/cross-zones/church-management-modal";
 import { PeopleTable } from "@/components/cross-zones/people-table";
 import { ActionStepsTab } from "@/components/cross-zones/action-steps-tab";
 import { MonthlySummaryTab } from "@/components/cross-zones/monthly-summary-tab";
@@ -56,20 +57,26 @@ import {
   type Level,
   type Person,
   type PersonStatus,
+  type SatelliteChurchWithZones,
 } from "@/types/people";
 import type { UserRole } from "@/types/auth";
 import {
   canBulkImport,
   canEditPeopleRecord,
+  canManageChurches,
   canModifyRecords,
 } from "@/lib/auth/permissions";
-import { fetchPeopleAction } from "@/app/(dashboard)/cross-zones/actions";
+import {
+  fetchChurchesWithZonesAction,
+  fetchPeopleAction,
+} from "@/app/(dashboard)/cross-zones/actions";
 
 interface CrossZonesWorkspaceProps {
   userRole: UserRole;
   assignedCrossZone: CrossZone;
   assignedLevel: Level | null;
   initialZone: CrossZone;
+  initialChurches: SatelliteChurchWithZones[];
   initialPeople: Person[];
   initialTotalCount: number;
   initialCounts: Record<CrossZone, number>;
@@ -80,6 +87,7 @@ export function CrossZonesWorkspace({
   assignedCrossZone,
   assignedLevel,
   initialZone,
+  initialChurches,
   initialPeople,
   initialTotalCount,
   initialCounts,
@@ -87,6 +95,10 @@ export function CrossZonesWorkspace({
   const router = useRouter();
   const searchParams = useSearchParams();
 
+  const [churches, setChurches] =
+    React.useState<SatelliteChurchWithZones[]>(initialChurches);
+  const [isChurchManagementOpen, setIsChurchManagementOpen] =
+    React.useState(false);
   const [selectedZone, setSelectedZone] =
     React.useState<CrossZone>(initialZone);
 
@@ -357,6 +369,32 @@ export function CrossZonesWorkspace({
   }
 
   const canAddRecords = canModifyRecords(userRole);
+  const hasChurchManagementAccess = canManageChurches(userRole);
+
+  const availableCrossZones = React.useMemo(
+    () => churches.flatMap((c) => c.cross_zones.map((z) => z.name)),
+    [churches]
+  );
+
+  const selectedChurchName = React.useMemo(
+    () =>
+      churches.find((c) =>
+        c.cross_zones.some((z) => z.name === selectedZone)
+      )?.name ?? null,
+    [churches, selectedZone]
+  );
+
+  const refreshChurchesAndCounts = React.useCallback(async () => {
+    const res = await fetchChurchesWithZonesAction(false);
+    if (res.success && res.data) {
+      setChurches(res.data);
+      const nextZones = res.data.flatMap((c) => c.cross_zones.map((z) => z.name));
+      if (nextZones.length > 0 && !nextZones.includes(selectedZone)) {
+        setSelectedZone(nextZones[0]);
+      }
+    }
+    await loadPeople();
+  }, [loadPeople, selectedZone]);
   const canEditPerson = React.useCallback(
     (person: Person) =>
       canEditPeopleRecord(
@@ -444,9 +482,12 @@ export function CrossZonesWorkspace({
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:gap-4">
         {/* Left Panel: Cross Zones Navigation Menu */}
         <CrossZoneNav
+          churches={churches}
           selectedZone={selectedZone}
           onSelectZone={handleSelectZone}
           counts={counts}
+          canManageChurches={hasChurchManagementAccess}
+          onOpenChurchManagement={() => setIsChurchManagementOpen(true)}
         />
 
         {/* Main Content */}
@@ -457,6 +498,11 @@ export function CrossZonesWorkspace({
               <h2 className="text-lg font-bold tracking-tight">
                 {selectedZone}
               </h2>
+              {selectedChurchName && (
+                <Badge variant="outline" className="text-xs font-medium">
+                  {selectedChurchName}
+                </Badge>
+              )}
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
                 {totalCount} {totalCount === 1 ? "Person" : "People"}
               </span>
@@ -891,16 +937,26 @@ export function CrossZonesWorkspace({
           if (!open) setEditingPerson(null);
         }}
         defaultCrossZone={selectedZone}
+        availableCrossZones={availableCrossZones}
         lockLevel={false}
         person={editingPerson}
         onSuccess={loadPeople}
       />
+
+      {hasChurchManagementAccess && (
+        <ChurchManagementModal
+          open={isChurchManagementOpen}
+          onOpenChange={setIsChurchManagementOpen}
+          onChanged={refreshChurchesAndCounts}
+        />
+      )}
 
       {/* View Person / Journey Profile Drawer */}
       <ViewPersonModal
         key={viewingPerson?.id ?? "none"}
         person={viewingPerson}
         open={Boolean(viewingPerson)}
+        userRole={userRole}
         canEdit={viewingPerson ? canEditPerson(viewingPerson) : false}
         onOpenChange={(open) => {
           if (!open) setViewingPerson(null);

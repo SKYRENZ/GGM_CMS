@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CROSS_ZONES, LEVELS } from "@/types/people";
+import { LEVELS } from "@/types/people";
 import { ACCOUNT_STATUSES, USER_ROLES } from "@/types/auth";
 
 const baseMinisterSchema = z.object({
@@ -34,9 +34,7 @@ const baseMinisterSchema = z.object({
   roles: z
     .array(z.enum(USER_ROLES))
     .min(1, "Please select at least one role"),
-  assigned_cross_zone: z.enum(CROSS_ZONES, {
-    message: "Please select a Cross Zone",
-  }),
+  assigned_cross_zone: z.string().trim().min(1, "Please select a Cross Zone"),
   assigned_level: z.enum(LEVELS).nullable().optional(),
   status: z.enum(ACCOUNT_STATUSES).default("Active"),
   position_title: z
