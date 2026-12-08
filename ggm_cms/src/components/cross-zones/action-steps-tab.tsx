@@ -45,6 +45,7 @@ import {
   bulkUpdateActionStepsAction,
   fetchActionStepsPeopleAction,
 } from "@/app/(dashboard)/cross-zones/actions";
+import { useSyncStatus } from "@/components/providers/query-provider";
 
 interface ActionStepsTabProps {
   selectedZone: CrossZone;
@@ -60,6 +61,7 @@ export function ActionStepsTab({
   const [people, setPeople] = React.useState<Person[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
+  const { runWithBackgroundSync } = useSyncStatus();
 
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
@@ -196,34 +198,52 @@ export function ActionStepsTab({
       return;
     }
 
-    setIsSaving(true);
-    try {
-      const res = await bulkUpdateActionStepsAction(ids, selectedZone, {
+    // Optimistic UI update immediately
+    const idSet = new Set(ids);
+    setPeople((prev) =>
+      prev.map((p) =>
+        idSet.has(p.id) ? { ...p, current_action_step: chosenStep } : p
+      )
+    );
+    setSelectedIds(new Set());
+    setRemarks("");
+    setIsMobileSheetOpen(false);
+    setShowMobileDatePicker(false);
+    setShowMobileAdvanced(false);
+
+    toast.success(
+      `Updated Action Step to "${chosenStep}" for ${ids.length} ${
+        ids.length === 1 ? "person" : "people"
+      }.`
+    );
+
+    void runWithBackgroundSync({
+      action: () =>
+        bulkUpdateActionStepsAction(ids, selectedZone, {
+          action_step: chosenStep,
+          action_date: actionDate,
+          remarks,
+        }),
+      offlineKind: "action_step_add",
+      offlinePayload: {
+        personIds: ids,
+        crossZone: selectedZone,
         action_step: chosenStep,
         action_date: actionDate,
         remarks,
-      });
-
-      if (!res.success || !res.data) {
-        toast.error(res.error ?? "Failed to update action steps.");
-        return;
-      }
-
-      toast.success(
-        `Updated Action Step to "${chosenStep}" for ${res.data.updatedCount} ${
-          res.data.updatedCount === 1 ? "person" : "people"
-        }.`
-      );
-      setSelectedIds(new Set());
-      setRemarks("");
-      setIsMobileSheetOpen(false);
-      setShowMobileDatePicker(false);
-      setShowMobileAdvanced(false);
-      await loadPeople();
-      onUpdated?.();
-    } finally {
-      setIsSaving(false);
-    }
+      },
+      onSynced: () => {
+        void loadPeople();
+        onUpdated?.();
+      },
+      onQueuedOffline: () => {
+        toast.info("Action Step saved offline — will sync when connected.");
+      },
+      onError: (msg) => {
+        toast.error(msg);
+        void loadPeople();
+      },
+    });
   }
 
   const hasActiveFilters =

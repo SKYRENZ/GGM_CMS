@@ -39,6 +39,7 @@ import {
   createPersonAction,
   updatePersonAction,
 } from "@/app/(dashboard)/cross-zones/actions";
+import { useSyncStatus } from "@/components/providers/query-provider";
 import { cn } from "@/lib/utils";
 
 interface PersonFormModalProps {
@@ -128,6 +129,7 @@ export function PersonFormModal({
   );
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const { runWithBackgroundSync } = useSyncStatus();
 
   function updateField<K extends keyof PersonFormValues>(
     key: K,
@@ -176,32 +178,39 @@ export function PersonFormModal({
     }
 
     setIsSubmitting(true);
-    try {
-      const result =
+    const data = parsed.data;
+
+    const res = await runWithBackgroundSync({
+      action: () =>
         isEditing && person
-          ? await updatePersonAction(person.id, parsed.data)
-          : await createPersonAction(parsed.data);
+          ? updatePersonAction(person.id, data)
+          : createPersonAction(data),
+      offlineKind: isEditing && person ? "person_update" : "person_create",
+      offlinePayload:
+        isEditing && person ? { id: person.id, values: data } : { values: data },
+      onSynced: async (savedPerson) => {
+        if (!isEditing && savedPerson && onCreatedPerson) {
+          await onCreatedPerson(savedPerson);
+        }
+        onSuccess();
+      },
+      onQueuedOffline: () => {
+        toast.info("Saved offline — will sync automatically when connected.");
+        onSuccess();
+      },
+      onError: (msg) => {
+        toast.error(msg);
+      },
+    });
 
-      if (!result.success) {
-        toast.error(result.error ?? "Something went wrong.");
-        return;
-      }
-
-      if (!isEditing && result.data && onCreatedPerson) {
-        await onCreatedPerson(result.data);
-      }
-
+    setIsSubmitting(false);
+    if (res.success) {
       toast.success(
         isEditing
-          ? `${parsed.data.full_name} has been updated.`
-          : `${parsed.data.full_name} has been added${parsed.data.cross_zone ? ` to ${parsed.data.cross_zone}` : ""}.`
+          ? `${data.full_name} has been updated.`
+          : `${data.full_name} has been added${data.cross_zone ? ` to ${data.cross_zone}` : ""}.`
       );
       onOpenChange(false);
-      onSuccess();
-    } catch {
-      toast.error("An unexpected error occurred. Please try again.");
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
