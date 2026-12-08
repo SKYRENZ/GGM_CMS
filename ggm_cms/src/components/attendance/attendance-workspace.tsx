@@ -244,6 +244,7 @@ export function AttendanceWorkspace({
   const [includeMinisters, setIncludeMinisters] = React.useState(true);
   const [includeMembers, setIncludeMembers] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
   const [searchResults, setSearchResults] = React.useState<
     UnifiedAttendanceSubject[]
   >([]);
@@ -1271,12 +1272,28 @@ export function AttendanceWorkspace({
                       <div className="relative">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
+                          ref={searchInputRef}
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Search person by name..."
-                          className="pl-9"
+                          className={searchQuery ? "pl-9 pr-9" : "pl-9"}
                           autoFocus
                         />
+                        {searchQuery.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery("");
+                              setSearchResults([]);
+                              searchInputRef.current?.focus();
+                            }}
+                            aria-label="Clear search"
+                            title="Clear search"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
