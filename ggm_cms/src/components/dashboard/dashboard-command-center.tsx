@@ -3,6 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  fetchAttendanceEventsAction,
+  fetchAttendanceReportsAction,
+} from "@/app/(dashboard)/attendance/actions";
+import { idbSetCache } from "@/lib/offline/idb";
 import {
   Activity,
   ArrowRight,
@@ -52,8 +58,50 @@ export function DashboardCommandCenter({
   recentActivity,
 }: DashboardCommandCenterProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [isAddPersonOpen, setIsAddPersonOpen] = React.useState(false);
   const [isAddMinisterOpen, setIsAddMinisterOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const routes = [
+      "/cross-zones",
+      "/gatherings",
+      "/attendance",
+      "/reports/cross-zones",
+      "/reports/attendance",
+    ];
+    for (const r of routes) {
+      router.prefetch(r);
+    }
+
+    const now = new Date();
+    const month = now.getMonth() + 1;
+    const year = now.getFullYear();
+
+    void queryClient.prefetchQuery({
+      queryKey: ["attendance", "events"],
+      queryFn: async () => {
+        const res = await fetchAttendanceEventsAction();
+        if (res.success && res.data) {
+          await idbSetCache("attendance:events", res.data);
+          return res.data;
+        }
+        return [];
+      },
+    });
+
+    void queryClient.prefetchQuery({
+      queryKey: ["reports", "attendance", year, month],
+      queryFn: async () => {
+        const res = await fetchAttendanceReportsAction({ month, year });
+        if (res.success && res.data) {
+          await idbSetCache(`reports:attendance:${year}:${month}`, res.data);
+          return res.data;
+        }
+        return null;
+      },
+    });
+  }, [queryClient, router]);
 
   const displayName = profile.full_name || profile.username;
   const roleLabel = ROLE_LABELS[profile.role];

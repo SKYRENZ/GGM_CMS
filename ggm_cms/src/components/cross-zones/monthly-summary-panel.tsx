@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { saveMonthlySummaryAction } from "@/app/(dashboard)/cross-zones/actions";
+import { useSyncStatus } from "@/components/providers/query-provider";
 import type { CrossZone, CrossZoneMonthlySummary } from "@/types/people";
 
 export const MONTH_NAMES = [
@@ -172,6 +173,7 @@ export function MonthlySummaryPanel({
     fieldsFromSummary(initialExisting)
   );
   const [saveStatus, setSaveStatus] = React.useState<SaveStatus>("idle");
+  const { runWithBackgroundSync } = useSyncStatus();
   const [isClosingSave, setIsClosingSave] = React.useState(false);
 
   const autosaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
@@ -245,44 +247,50 @@ export function MonthlySummaryPanel({
       }
 
       setSaveStatus("saving");
-      try {
-        const res = await saveMonthlySummaryAction({
-          cross_zone: selectedZone,
-          year: target.year,
-          month: target.month,
-          previous_update: target.fields.previous_update,
-          challenges: target.fields.challenges,
-          next_plan: target.fields.next_plan,
-          action_steps: target.fields.action_steps,
-          prayer_requests: target.fields.prayer_requests,
-        });
+      const payload = {
+        cross_zone: selectedZone,
+        year: target.year,
+        month: target.month,
+        previous_update: target.fields.previous_update,
+        challenges: target.fields.challenges,
+        next_plan: target.fields.next_plan,
+        action_steps: target.fields.action_steps,
+        prayer_requests: target.fields.prayer_requests,
+      };
 
-        if (!res.success || !res.data) {
+      const res = await runWithBackgroundSync({
+        action: () => saveMonthlySummaryAction(payload),
+        offlineKind: "monthly_summary_submit",
+        offlinePayload: payload as unknown as Record<string, unknown>,
+        onSynced: (saved) => {
+          onSummarySaved(saved);
+        },
+        onQueuedOffline: () => {
+          toast.info("Monthly summary saved offline — will sync when online.");
+        },
+        onError: (msg) => {
           setSaveStatus("error");
-          toast.error(res.error ?? "Failed to save monthly summary.");
-          return false;
-        }
+          toast.error(msg);
+        },
+      });
 
-        onSummarySaved(res.data);
-
-        const current = latestStateRef.current;
-        const stillSame =
-          current.year === target.year &&
-          current.month === target.month &&
-          areFieldsEqual(current.fields, target.fields);
-
-        if (stillSame) {
-          isDirtyRef.current = false;
-          setSaveStatus("saved");
-        } else {
-          setSaveStatus("dirty");
-        }
-        return true;
-      } catch {
-        setSaveStatus("error");
-        toast.error("Failed to save monthly summary.");
+      if (!res.success) {
         return false;
       }
+
+      const current = latestStateRef.current;
+      const stillSame =
+        current.year === target.year &&
+        current.month === target.month &&
+        areFieldsEqual(current.fields, target.fields);
+
+      if (stillSame) {
+        isDirtyRef.current = false;
+        setSaveStatus("saved");
+      } else {
+        setSaveStatus("dirty");
+      }
+      return true;
     },
     [canModify, onSummarySaved, selectedZone]
   );

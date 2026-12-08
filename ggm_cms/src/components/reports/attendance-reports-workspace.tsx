@@ -35,6 +35,7 @@ import {
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
 import { fetchAttendanceReportsAction } from "@/app/(dashboard)/attendance/actions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
+import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
 import type { AttendanceReportData } from "@/types/attendance";
 import type { ReportFilters } from "@/types/reports";
 
@@ -74,17 +75,33 @@ export function AttendanceReportsWorkspace({
   const [filters, setFilters] = React.useState(initialFilters);
   const [isLoading, setIsLoading] = React.useState(false);
 
+  React.useEffect(() => {
+    const key = `reports:attendance:${initialFilters.year}:${initialFilters.month}`;
+    void idbSetCache(key, initialData);
+  }, [initialData, initialFilters.month, initialFilters.year]);
+
   const applyFilters = React.useCallback(
     async (next: Pick<ReportFilters, "month" | "year">) => {
       setFilters(next);
-      setIsLoading(true);
+      const cacheKey = `reports:attendance:${next.year}:${next.month}`;
+      const cached = await idbGetCache<AttendanceReportData>(cacheKey);
+      if (cached?.data) {
+        setData(cached.data);
+        setIsLoading(false);
+      } else {
+        setIsLoading(true);
+      }
+
       const res = await fetchAttendanceReportsAction(next);
       setIsLoading(false);
       if (!res.success || !res.data) {
-        toast.error(res.error ?? "Failed to load attendance reports.");
+        if (!cached?.data) {
+          toast.error(res.error ?? "Failed to load attendance reports.");
+        }
         return;
       }
       setData(res.data);
+      void idbSetCache(cacheKey, res.data);
     },
     []
   );

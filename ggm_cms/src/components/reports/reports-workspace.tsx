@@ -33,6 +33,7 @@ import {
 import { FollowUpSection } from "@/components/reports/follow-up-section";
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
+import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
 import {
   getWidgetTitle,
   isWidgetVisibleForRole,
@@ -171,25 +172,58 @@ export function ReportsWorkspace({
   const lockedLevel = data.appliedScope.lockedLevel;
   const scopeLabel = data.appliedScope.scopeLabel;
 
+  React.useEffect(() => {
+    const cacheKey = `reports:main:${JSON.stringify(initialFilters)}`;
+    void idbSetCache(cacheKey, {
+      summary: initialSummary,
+      charts: initialCharts,
+      followUp: initialFollowUp,
+    });
+  }, [initialCharts, initialFilters, initialFollowUp, initialSummary]);
+
   const applyFilters = React.useCallback(async (next: ReportFilters) => {
     setFilters(next);
-    setIsLoading(true);
-    setIsChartsLoading(true);
-    setIsFollowUpLoading(true);
+    const cacheKey = `reports:main:${JSON.stringify(next)}`;
+    const cached = await idbGetCache<{
+      summary: ReportsSummaryStageData;
+      charts: ReportsChartsStageData | null;
+      followUp: FollowUpReportData | null;
+    }>(cacheKey);
+
+    if (cached?.data) {
+      setData(cached.data.summary);
+      if (cached.data.charts) setCharts(cached.data.charts);
+      if (cached.data.followUp) setFollowUp(cached.data.followUp);
+      setIsLoading(false);
+      setIsChartsLoading(false);
+      setIsFollowUpLoading(false);
+    } else {
+      setIsLoading(true);
+      setIsChartsLoading(true);
+      setIsFollowUpLoading(true);
+    }
+
+    let latestSummary = cached?.data?.summary;
+    let latestCharts = cached?.data?.charts ?? null;
+    let latestFollowUp = cached?.data?.followUp ?? null;
 
     // Stage 1 Summary, Follow-Up, and Stage 2 Charts in parallel
     const summaryPromise = fetchReportsSummaryAction(next).then((res) => {
       setIsLoading(false);
       if (!res.success || !res.data) {
-        toast.error(res.error ?? "Failed to load report summary.");
+        if (!cached?.data) {
+          toast.error(res.error ?? "Failed to load report summary.");
+        }
         return;
       }
+      latestSummary = res.data;
       setData(res.data);
     });
 
     const followUpPromise = fetchFollowUpReportAction(next).then((res) => {
       setIsFollowUpLoading(false);
       if (res.success && res.data) {
+        latestFollowUp = res.data;
         setFollowUp(res.data);
       }
     });
@@ -197,11 +231,19 @@ export function ReportsWorkspace({
     const chartsPromise = fetchReportsChartsAction(next).then((res) => {
       setIsChartsLoading(false);
       if (res.success && res.data) {
+        latestCharts = res.data;
         setCharts(res.data);
       }
     });
 
     await Promise.all([summaryPromise, followUpPromise, chartsPromise]);
+    if (latestSummary) {
+      void idbSetCache(cacheKey, {
+        summary: latestSummary,
+        charts: latestCharts,
+        followUp: latestFollowUp,
+      });
+    }
   }, []);
 
   const refreshQuietly = React.useCallback(async () => {

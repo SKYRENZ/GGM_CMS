@@ -65,6 +65,13 @@ import {
   updateAttendanceEventAction,
 } from "@/app/(dashboard)/attendance/actions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
+import { useSyncStatus } from "@/components/providers/query-provider";
+import {
+  idbGetAttendanceDraft,
+  idbGetCache,
+  idbSetAttendanceDraft,
+  idbSetCache,
+} from "@/lib/offline/idb";
 import {
   canCreateSpecialEvent,
   canManageClosedAttendanceEvent,
@@ -144,6 +151,7 @@ export function AttendanceWorkspace({
   const canCreateSpecial = canCreateSpecialEvent(userRole);
   const canReopen = canReopenAttendanceEvent(userRole);
   const canManageClosed = canManageClosedAttendanceEvent(userRole);
+  const { runWithBackgroundSync } = useSyncStatus();
   const currentSundayIso = React.useMemo(
     () => getCurrentSundayIso(initialDate),
     [initialDate]
@@ -236,6 +244,7 @@ export function AttendanceWorkspace({
   const [includeMinisters, setIncludeMinisters] = React.useState(true);
   const [includeMembers, setIncludeMembers] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState("");
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
   const [searchResults, setSearchResults] = React.useState<
     UnifiedAttendanceSubject[]
   >([]);
@@ -260,11 +269,33 @@ export function AttendanceWorkspace({
   const [isAddingVisitor, setIsAddingVisitor] = React.useState(false);
 
   const loadRecords = React.useCallback(async (eventId: string) => {
+    const cacheKey = `attendance:records:${eventId}`;
+    const [cached, draft] = await Promise.all([
+      idbGetCache<AttendanceRecord[]>(cacheKey),
+      idbGetAttendanceDraft(eventId),
+    ]);
+    if (cached?.data) {
+      setRecords(cached.data);
+    }
+    if (draft?.queue && draft.queue.length > 0) {
+      setQueue(draft.queue as UnifiedAttendanceSubject[]);
+    }
+
     const res = await fetchEventAttendanceRecordsAction(eventId);
     if (res.success && res.data) {
       setRecords(res.data);
+      void idbSetCache(cacheKey, res.data);
     }
   }, []);
+
+  React.useEffect(() => {
+    void idbSetCache("attendance:events", events);
+  }, [events]);
+
+  React.useEffect(() => {
+    if (!activeEvent) return;
+    void idbSetAttendanceDraft(activeEvent.id, queue);
+  }, [activeEvent, queue]);
 
   const refreshAllQuietly = React.useCallback(async () => {
     const eventsRes = await fetchAttendanceEventsAction();
@@ -721,27 +752,99 @@ export function AttendanceWorkspace({
 
   async function handleMarkQueuePresent() {
     if (!activeEvent || queue.length === 0 || !canCheckIn) return;
-    setIsSubmittingQueue(true);
-    const res = await markAttendanceBatchAction({
-      eventId: activeEvent.id,
-      subjects: queue,
-      method: "manual",
-    });
-    setIsSubmittingQueue(false);
-    if (!res.success || !res.data) {
-      toast.error(res.error ?? "Failed to mark attendees present.");
-      return;
-    }
-    const addedCount = res.data.length;
+    const subjectsToSync = [...queue];
+    const eventId = activeEvent.id;
+    const nowIso = new Date().toISOString();
+    const optimisticRecords: AttendanceRecord[] = subjectsToSync.map(
+      (subj, idx) => ({
+        id: `optimistic-${Date.now()}-${idx}-${subj.subject_key}`,
+        event_id: eventId,
+        person_id: subj.person_id,
+        profile_id: subj.profile_id,
+        person_name: subj.name,
+        level: subj.level,
+        cross_zone: subj.cross_zone,
+        engagement_stage: subj.engagement_stage,
+        check_in_method: "manual",
+        qr_token: null,
+        checked_in_by: null,
+        checked_in_at: nowIso,
+      })
+    );
+
+    const optimisticIds = new Set(optimisticRecords.map((r) => r.id));
+
+    // Optimistic UI update immediately
     setRecords((prev) => {
-      const existingIds = new Set(prev.map((r) => r.id));
-      const fresh = res.data!.filter((r) => !existingIds.has(r.id));
-      return [...fresh, ...prev];
+      const next = [...optimisticRecords, ...prev];
+      void idbSetCache(`attendance:records:${eventId}`, next);
+      return next;
     });
     setQueue([]);
+    void idbSetAttendanceDraft(eventId, []);
+
+    const addedCount = subjectsToSync.length;
     toast.success(
       `Marked ${addedCount} ${addedCount === 1 ? "person" : "people"} present.`
     );
+
+    void runWithBackgroundSync({
+      action: () =>
+        markAttendanceBatchAction({
+          eventId,
+          subjects: subjectsToSync,
+          method: "manual",
+        }),
+      offlineKind: "attendance_checkin",
+      offlinePayload: {
+        eventId,
+        subjects: subjectsToSync,
+        method: "manual",
+      },
+      onSynced: (serverRecords) => {
+        setRecords((prev) => {
+          const withoutOptimistic = prev.filter(
+            (r) => !optimisticIds.has(r.id)
+          );
+          const existingIds = new Set(withoutOptimistic.map((r) => r.id));
+          const fresh = serverRecords.filter((r) => !existingIds.has(r.id));
+          const next = [...fresh, ...withoutOptimistic];
+          void idbSetCache(`attendance:records:${eventId}`, next);
+          return next;
+        });
+      },
+      onQueuedOffline: () => {
+        toast.info("Saved offline — will sync automatically when connected.");
+      },
+      onError: (msg) => {
+        setRecords((prev) => prev.filter((r) => !optimisticIds.has(r.id)));
+        toast.error(msg);
+      },
+    });
+  }
+
+  function handleRemoveRecordOptimistic(rec: AttendanceRecord) {
+    if (!activeEvent || !canCheckIn) return;
+    const eventId = activeEvent.id;
+    setRecords((prev) => {
+      const next = prev.filter((item) => item.id !== rec.id);
+      void idbSetCache(`attendance:records:${eventId}`, next);
+      return next;
+    });
+
+    if (rec.id.startsWith("optimistic-")) {
+      return;
+    }
+
+    void runWithBackgroundSync({
+      action: () => removeAttendanceCheckInAction(rec.id),
+      offlineKind: "attendance_remove",
+      offlinePayload: { recordId: rec.id },
+      onError: (msg) => {
+        setRecords((prev) => [rec, ...prev]);
+        toast.error(msg);
+      },
+    });
   }
 
   const levelBreakdown = React.useMemo(() => {
@@ -1169,12 +1272,28 @@ export function AttendanceWorkspace({
                       <div className="relative">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
+                          ref={searchInputRef}
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Search person by name..."
-                          className="pl-9"
+                          className={searchQuery ? "pl-9 pr-9" : "pl-9"}
                           autoFocus
                         />
+                        {searchQuery.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery("");
+                              setSearchResults([]);
+                              searchInputRef.current?.focus();
+                            }}
+                            aria-label="Clear search"
+                            title="Clear search"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1399,19 +1518,7 @@ export function AttendanceWorkspace({
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                              onClick={() =>
-                                void removeAttendanceCheckInAction(rec.id).then(
-                                  (r) => {
-                                    if (r.success) {
-                                      setRecords((prev) =>
-                                        prev.filter(
-                                          (item) => item.id !== rec.id
-                                        )
-                                      );
-                                    }
-                                  }
-                                )
-                              }
+                              onClick={() => handleRemoveRecordOptimistic(rec)}
                               aria-label={`Remove ${rec.person_name}`}
                             >
                               <X className="h-3.5 w-3.5" />
@@ -1491,19 +1598,7 @@ export function AttendanceWorkspace({
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                              onClick={() =>
-                                void removeAttendanceCheckInAction(rec.id).then(
-                                  (r) => {
-                                    if (r.success) {
-                                      setRecords((prev) =>
-                                        prev.filter(
-                                          (item) => item.id !== rec.id
-                                        )
-                                      );
-                                    }
-                                  }
-                                )
-                              }
+                              onClick={() => handleRemoveRecordOptimistic(rec)}
                               aria-label={`Remove ${rec.person_name}`}
                             >
                               <X className="h-3.5 w-3.5" />

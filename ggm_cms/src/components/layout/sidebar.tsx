@@ -6,10 +6,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  CloudOff,
   LayoutDashboard,
+  Loader2,
   LogOut,
   MapPin,
   Menu,
@@ -25,6 +28,7 @@ import { REPORT_CATEGORIES } from "@/lib/reports/categories";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 
@@ -348,6 +352,7 @@ function SidebarContent({
             </p>
           </div>
         )}
+        <SyncStatusPill collapsed={collapsed} />
 
         {collapsed ? (
           <>
@@ -382,6 +387,54 @@ function SidebarContent({
         )}
       </div>
     </div>
+  );
+}
+
+function SyncStatusPill({ collapsed }: { collapsed: boolean }) {
+  const { state, pendingCount, isOnline, syncNow } = useSyncStatus();
+
+  if (state === "idle" && pendingCount === 0) return null;
+
+  const label =
+    state === "syncing"
+      ? "Syncing..."
+      : state === "synced"
+        ? "Synced"
+        : !isOnline || state === "offline"
+          ? pendingCount > 0
+            ? `Offline (${pendingCount} queued)`
+            : "Offline"
+          : pendingCount > 0
+            ? `Sync pending (${pendingCount})`
+            : "Sync error";
+
+  return (
+    <button
+      type="button"
+      onClick={() => void syncNow()}
+      title={label}
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+        collapsed && "justify-center px-1.5",
+        state === "synced" &&
+          "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+        state === "syncing" &&
+          "border-primary/30 bg-primary/10 text-primary",
+        (state === "offline" || state === "error" || pendingCount > 0) &&
+          state !== "syncing" &&
+          state !== "synced" &&
+          "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+      )}
+    >
+      {state === "syncing" ? (
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+      ) : state === "synced" ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+      ) : (
+        <CloudOff className="h-3.5 w-3.5 shrink-0" />
+      )}
+      {!collapsed && <span className="truncate">{label}</span>}
+    </button>
   );
 }
 
