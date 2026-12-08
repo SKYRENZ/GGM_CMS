@@ -136,15 +136,23 @@ export async function saveGatheringAttendanceAction(
 }
 
 export async function searchExistingPeopleForGatheringAction(
-  search: string
+  search: string,
+  priorityLevels: readonly Level[] = []
 ): Promise<GatheringActionResult<Person[]>> {
   try {
     const profile = await requireApprovedProfile();
     if (!canViewGatherings(profile.role)) {
       return { success: false, error: "Permission denied." };
     }
+    if (search.trim().length === 0) {
+      return { success: true, data: [] };
+    }
     const supabase = await createServerSupabaseClient();
-    const people = await searchExistingPeopleForGathering(supabase, search);
+    const people = await searchExistingPeopleForGathering(
+      supabase,
+      search,
+      priorityLevels
+    );
     return { success: true, data: people };
   } catch (err) {
     return {

@@ -221,21 +221,30 @@ export function GatheringsWorkspace({
 
   React.useEffect(() => {
     if (!isAddOpen) return;
+    const trimmed = existingSearch.trim();
+    if (trimmed.length === 0) {
+      setExistingResults([]);
+      setIsSearchingExisting(false);
+      return;
+    }
     let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearchingExisting(true);
-      const res = await searchExistingPeopleForGatheringAction(existingSearch);
+      const res = await searchExistingPeopleForGatheringAction(
+        trimmed,
+        selectedGathering?.levels ?? []
+      );
       if (cancelled) return;
       setIsSearchingExisting(false);
       if (res.success && res.data) {
         setExistingResults(res.data);
       }
-    }, 200);
+    }, 350);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isAddOpen, existingSearch]);
+  }, [isAddOpen, existingSearch, selectedGathering]);
 
   async function handleSelectExistingPerson(person: Person) {
     if (!selectedGathering) return;
@@ -1180,7 +1189,11 @@ export function GatheringsWorkspace({
             </div>
 
             <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-              {isSearchingExisting ? (
+              {existingSearch.trim().length === 0 ? (
+                <p className="py-8 text-center text-xs text-muted-foreground">
+                  Type a name, mobile number, or Cross Zone to search.
+                </p>
+              ) : isSearchingExisting ? (
                 <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Searching...
@@ -1190,37 +1203,46 @@ export function GatheringsWorkspace({
                   No matching people found.
                 </p>
               ) : (
-                existingResults.map((person) => {
-                  const alreadyInGathering = people.some(
-                    (p) => p.id === person.id
-                  );
-                  return (
-                    <div
-                      key={person.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          {person.full_name}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {person.level} &bull;{" "}
-                          {person.cross_zone ?? "No Cross Zone"} &bull;{" "}
-                          {person.mobile_number || "No mobile"}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={alreadyInGathering ? "secondary" : "outline"}
-                        disabled={isAdding || alreadyInGathering}
-                        onClick={() => void handleSelectExistingPerson(person)}
+                <>
+                  {existingResults.length >= 20 && (
+                    <p className="px-1 text-[11px] text-muted-foreground">
+                      Showing top 20 matches
+                    </p>
+                  )}
+                  {existingResults.map((person) => {
+                    const alreadyInGathering = people.some(
+                      (p) => p.id === person.id
+                    );
+                    return (
+                      <div
+                        key={person.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
                       >
-                        {alreadyInGathering ? "Added" : "Add"}
-                      </Button>
-                    </div>
-                  );
-                })
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">
+                            {person.full_name}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {person.level} &bull;{" "}
+                            {person.cross_zone ?? "No Cross Zone"} &bull;{" "}
+                            {person.mobile_number || "No mobile"}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={alreadyInGathering ? "secondary" : "outline"}
+                          disabled={isAdding || alreadyInGathering}
+                          onClick={() =>
+                            void handleSelectExistingPerson(person)
+                          }
+                        >
+                          {alreadyInGathering ? "Added" : "Add"}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </>
               )}
             </div>
           </div>
