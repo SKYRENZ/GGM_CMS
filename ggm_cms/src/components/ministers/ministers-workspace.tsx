@@ -35,12 +35,14 @@ import {
   ListScrollViewport,
   useListSlice,
 } from "@/components/ui/list-container";
-import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
+import { CROSS_ZONES, type CrossZone } from "@/types/people";
 import {
   ACCOUNT_STATUSES,
+  ASSIGNED_MINISTRIES,
   ROLE_LABELS,
   USER_ROLES,
   type AccountStatus,
+  type AssignedMinistry,
   type UserProfile,
   type UserRole,
 } from "@/types/auth";
@@ -52,7 +54,11 @@ import { fetchMinistersAction } from "@/app/(dashboard)/ministers/actions";
 interface MinistersWorkspaceProps {
   actorProfile: Pick<
     UserProfile,
-    "id" | "role" | "assigned_cross_zone" | "assigned_level"
+    | "id"
+    | "role"
+    | "assigned_cross_zone"
+    | "assigned_ministry"
+    | "assigned_level"
   >;
   initialMinisters: UserProfile[];
   initialStats: MinisterSummaryStats;
@@ -66,7 +72,9 @@ export function MinistersWorkspace({
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [zoneFilter, setZoneFilter] = React.useState<CrossZone | "all">("all");
-  const [levelFilter, setLevelFilter] = React.useState<Level | "all">("all");
+  const [ministryFilter, setMinistryFilter] = React.useState<
+    AssignedMinistry | "all"
+  >("all");
   const [roleFilter, setRoleFilter] = React.useState<UserRole | "all">("all");
   const [statusFilter, setStatusFilter] = React.useState<AccountStatus | "all">(
     "all"
@@ -75,7 +83,9 @@ export function MinistersWorkspace({
   // Mobile Filter Bottom Sheet draft states
   const [isFilterSheetOpen, setIsFilterSheetOpen] = React.useState(false);
   const [draftZone, setDraftZone] = React.useState<CrossZone | "all">("all");
-  const [draftLevel, setDraftLevel] = React.useState<Level | "all">("all");
+  const [draftMinistry, setDraftMinistry] = React.useState<
+    AssignedMinistry | "all"
+  >("all");
   const [draftRole, setDraftRole] = React.useState<UserRole | "all">("all");
   const [draftStatus, setDraftStatus] = React.useState<AccountStatus | "all">(
     "all"
@@ -108,7 +118,7 @@ export function MinistersWorkspace({
     const result = await fetchMinistersAction({
       search: debouncedSearch,
       cross_zone: zoneFilter,
-      level: levelFilter,
+      ministry: ministryFilter,
       role: roleFilter,
       status: statusFilter,
     });
@@ -125,7 +135,7 @@ export function MinistersWorkspace({
     setMinisters(result.data.ministers);
     setStats(result.data.stats);
     setIsLoading(false);
-  }, [debouncedSearch, zoneFilter, levelFilter, roleFilter, statusFilter]);
+  }, [debouncedSearch, zoneFilter, ministryFilter, roleFilter, statusFilter]);
 
   React.useEffect(() => {
     if (!hasSkippedInitialFetch.current) {
@@ -139,7 +149,7 @@ export function MinistersWorkspace({
       const result = await fetchMinistersAction({
         search: debouncedSearch,
         cross_zone: zoneFilter,
-        level: levelFilter,
+        ministry: ministryFilter,
         role: roleFilter,
         status: statusFilter,
       });
@@ -164,7 +174,7 @@ export function MinistersWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, zoneFilter, levelFilter, roleFilter, statusFilter]);
+  }, [debouncedSearch, zoneFilter, ministryFilter, roleFilter, statusFilter]);
 
   const canCreateAny = getCreatableRoles(actorProfile.role).length > 0;
   const canEditMinister = React.useCallback(
@@ -174,7 +184,7 @@ export function MinistersWorkspace({
 
   const activeSheetFilterCount =
     (zoneFilter !== "all" ? 1 : 0) +
-    (levelFilter !== "all" ? 1 : 0) +
+    (ministryFilter !== "all" ? 1 : 0) +
     (roleFilter !== "all" ? 1 : 0) +
     (statusFilter !== "all" ? 1 : 0);
 
@@ -183,21 +193,21 @@ export function MinistersWorkspace({
 
   const listSlice = useListSlice(
     ministers,
-    `${debouncedSearch}-${zoneFilter}-${levelFilter}-${roleFilter}-${statusFilter}`
+    `${debouncedSearch}-${zoneFilter}-${ministryFilter}-${roleFilter}-${statusFilter}`
   );
 
   function handleResetFilters() {
     setSearchInput("");
     setDebouncedSearch("");
     setZoneFilter("all");
-    setLevelFilter("all");
+    setMinistryFilter("all");
     setRoleFilter("all");
     setStatusFilter("all");
   }
 
   function openMobileFilterSheet() {
     setDraftZone(zoneFilter);
-    setDraftLevel(levelFilter);
+    setDraftMinistry(ministryFilter);
     setDraftRole(roleFilter);
     setDraftStatus(statusFilter);
     setIsFilterSheetOpen(true);
@@ -205,7 +215,7 @@ export function MinistersWorkspace({
 
   function applyMobileFilters() {
     setZoneFilter(draftZone);
-    setLevelFilter(draftLevel);
+    setMinistryFilter(draftMinistry);
     setRoleFilter(draftRole);
     setStatusFilter(draftStatus);
     setIsFilterSheetOpen(false);
@@ -213,11 +223,11 @@ export function MinistersWorkspace({
 
   function clearMobileFilters() {
     setDraftZone("all");
-    setDraftLevel("all");
+    setDraftMinistry("all");
     setDraftRole("all");
     setDraftStatus("all");
     setZoneFilter("all");
-    setLevelFilter("all");
+    setMinistryFilter("all");
     setRoleFilter("all");
     setStatusFilter("all");
     setIsFilterSheetOpen(false);
@@ -383,17 +393,19 @@ export function MinistersWorkspace({
           </Select>
 
           <Select
-            value={levelFilter}
-            onValueChange={(val) => setLevelFilter(val as Level | "all")}
+            value={ministryFilter}
+            onValueChange={(val) =>
+              setMinistryFilter(val as AssignedMinistry | "all")
+            }
           >
-            <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="All Levels" />
+            <SelectTrigger className="w-[175px]">
+              <SelectValue placeholder="All Ministries" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Levels</SelectItem>
-              {LEVELS.map((lvl) => (
-                <SelectItem key={lvl} value={lvl}>
-                  {lvl}
+              <SelectItem value="all">All Ministries</SelectItem>
+              {ASSIGNED_MINISTRIES.map((ministry) => (
+                <SelectItem key={ministry} value={ministry}>
+                  {ministry}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -539,19 +551,21 @@ export function MinistersWorkspace({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="m-filter-level">Level</Label>
+                <Label htmlFor="m-filter-ministry">Assigned Ministry</Label>
                 <Select
-                  value={draftLevel}
-                  onValueChange={(val) => setDraftLevel(val as Level | "all")}
+                  value={draftMinistry}
+                  onValueChange={(val) =>
+                    setDraftMinistry(val as AssignedMinistry | "all")
+                  }
                 >
-                  <SelectTrigger id="m-filter-level">
-                    <SelectValue placeholder="All Levels" />
+                  <SelectTrigger id="m-filter-ministry">
+                    <SelectValue placeholder="All Ministries" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Levels</SelectItem>
-                    {LEVELS.map((lvl) => (
-                      <SelectItem key={lvl} value={lvl}>
-                        {lvl}
+                    <SelectItem value="all">All Ministries</SelectItem>
+                    {ASSIGNED_MINISTRIES.map((ministry) => (
+                      <SelectItem key={ministry} value={ministry}>
+                        {ministry}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -646,6 +660,7 @@ export function MinistersWorkspace({
         actorRole={actorProfile.role}
         actorCrossZone={actorProfile.assigned_cross_zone}
         actorLevel={actorProfile.assigned_level}
+        actorMinistry={actorProfile.assigned_ministry}
         minister={editingMinister}
         onSuccess={loadMinisters}
       />

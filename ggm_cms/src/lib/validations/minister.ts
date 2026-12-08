@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { LEVELS } from "@/types/people";
-import { ACCOUNT_STATUSES, USER_ROLES } from "@/types/auth";
+import {
+  ACCOUNT_STATUSES,
+  ASSIGNED_MINISTRIES,
+  USER_ROLES,
+} from "@/types/auth";
 
 const baseMinisterSchema = z.object({
   full_name: z
@@ -35,6 +39,8 @@ const baseMinisterSchema = z.object({
     .array(z.enum(USER_ROLES))
     .min(1, "Please select at least one role"),
   assigned_cross_zone: z.string().trim().min(1, "Please select a Cross Zone"),
+  personal_level: z.enum(LEVELS).nullable().optional(),
+  assigned_ministry: z.enum(ASSIGNED_MINISTRIES).nullable().optional(),
   assigned_level: z.enum(LEVELS).nullable().optional(),
   status: z.enum(ACCOUNT_STATUSES).default("Active"),
   position_title: z
@@ -59,18 +65,19 @@ const baseMinisterSchema = z.object({
 function validateRoleAssignment(
   data: {
     roles: (typeof USER_ROLES)[number][];
+    assigned_ministry?: (typeof ASSIGNED_MINISTRIES)[number] | null;
     assigned_level?: (typeof LEVELS)[number] | null;
   },
   ctx: z.RefinementCtx
 ) {
-  const needsLevel = data.roles.some(
+  const needsMinistry = data.roles.some(
     (r) => r === "level_pastor" || r === "level_head"
   );
-  if (needsLevel && !data.assigned_level) {
+  if (needsMinistry && !data.assigned_ministry && !data.assigned_level) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ["assigned_level"],
-      message: "Assigned Level is required for Level Pastor / Level Head",
+      path: ["assigned_ministry"],
+      message: "Assigned Ministry is required for Level Pastor / Level Head",
     });
   }
 }

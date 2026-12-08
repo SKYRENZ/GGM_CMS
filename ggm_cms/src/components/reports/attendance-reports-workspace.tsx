@@ -257,7 +257,16 @@ export function AttendanceReportsWorkspace({
                   key={g.title}
                   className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
                 >
-                  <span className="text-sm font-medium">{g.title}</span>
+                  <div>
+                    <p className="text-sm font-medium">
+                      {g.level ?? g.title}
+                    </p>
+                    {g.gathering_type && (
+                      <p className="text-[11px] text-muted-foreground">
+                        {g.gathering_type}
+                      </p>
+                    )}
+                  </div>
                   <span className="text-base font-bold tabular-nums">
                     {g.count.toLocaleString()}
                   </span>

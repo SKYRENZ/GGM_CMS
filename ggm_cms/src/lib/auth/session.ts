@@ -7,6 +7,9 @@ import { CACHE_TAGS } from "@/lib/cache/tags";
 import type { UserProfile } from "@/types/auth";
 
 export const PROFILE_SELECT_COLUMNS =
+  "id, username, full_name, mobile_number, social_media, role, roles, assigned_cross_zone, personal_level, assigned_ministry, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
+
+const LEGACY_PROFILE_SELECT_COLUMNS =
   "id, username, full_name, mobile_number, social_media, role, roles, assigned_cross_zone, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
 
 export function usernameToInternalEmail(username: string): string {
@@ -40,7 +43,29 @@ async function getCachedProfileById(
     .eq("id", userId)
     .single();
 
-  if (error || !profile) {
+  if (error) {
+    // Fallback if migration 031 (personal_level, assigned_ministry) is not yet applied
+    const { data: legacyProfile, error: legacyError } = await adminClient
+      .from("profiles")
+      .select(LEGACY_PROFILE_SELECT_COLUMNS)
+      .eq("id", userId)
+      .single();
+
+    if (legacyError || !legacyProfile) {
+      return null;
+    }
+
+    return {
+      ...(legacyProfile as Omit<
+        UserProfile,
+        "personal_level" | "assigned_ministry"
+      >),
+      personal_level: null,
+      assigned_ministry: null,
+    };
+  }
+
+  if (!profile) {
     return null;
   }
 
@@ -64,7 +89,28 @@ export const getCurrentUserProfile = cache(
       .eq("id", user.id)
       .single();
 
-    if (error || !profile) {
+    if (error) {
+      const { data: legacyProfile, error: legacyError } = await supabase
+        .from("profiles")
+        .select(LEGACY_PROFILE_SELECT_COLUMNS)
+        .eq("id", user.id)
+        .single();
+
+      if (legacyError || !legacyProfile) {
+        return null;
+      }
+
+      return {
+        ...(legacyProfile as Omit<
+          UserProfile,
+          "personal_level" | "assigned_ministry"
+        >),
+        personal_level: null,
+        assigned_ministry: null,
+      };
+    }
+
+    if (!profile) {
       return null;
     }
 

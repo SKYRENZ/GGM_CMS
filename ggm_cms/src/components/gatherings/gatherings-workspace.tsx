@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   BarChart3,
   Database,
   Eye,
@@ -16,6 +17,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  UserMinus,
   UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -54,8 +56,10 @@ import {
   deleteGatheringMinistryNoteAction,
   fetchGatheringMinistryNotesAction,
   fetchGatheringWorkspaceAction,
+  removePersonFromGatheringAction,
   searchExistingPeopleForGatheringAction,
   toggleGatheringFollowUpFlagAction,
+  transferGatheringMemberAction,
 } from "@/app/(dashboard)/gatherings/actions";
 import { canManageGathering } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
@@ -107,6 +111,18 @@ export function GatheringsWorkspace({
     React.useState<GatheringPersonRow[]>(initialPeople);
   const [isLoading, setIsLoading] = React.useState(false);
 
+  // Transfer & Remove from Gathering modals
+  const [transferringPerson, setTransferringPerson] =
+    React.useState<GatheringPersonRow | null>(null);
+  const [targetGatheringId, setTargetGatheringId] = React.useState<string>("");
+  const [isTransferring, setIsTransferring] = React.useState(false);
+
+  const [removingPerson, setRemovingPerson] =
+    React.useState<GatheringPersonRow | null>(null);
+  const [isRemoving, setIsRemoving] = React.useState(false);
+
+  const workspaceRequestIdRef = React.useRef(0);
+
   // Care & Follow-Ups filter
   const [careFilter, setCareFilter] = React.useState<
     "all" | "missing_contact" | "no_cross_zone" | "pending_profile" | "flagged"
@@ -149,8 +165,10 @@ export function GatheringsWorkspace({
 
   const loadWorkspace = React.useCallback(
     async (gId: string) => {
+      const requestId = ++workspaceRequestIdRef.current;
       setIsLoading(true);
       const res = await fetchGatheringWorkspaceAction(gId, initialDate);
+      if (requestId !== workspaceRequestIdRef.current) return;
       setIsLoading(false);
       if (!res.success || !res.data) {
         toast.error(res.error ?? "Failed to load gathering data.");
@@ -174,6 +192,8 @@ export function GatheringsWorkspace({
     setActiveTab(tab);
     if (tab === "notes" && selectedGatheringId) {
       void loadNotes(selectedGatheringId);
+    } else if (selectedGatheringId) {
+      void loadWorkspace(selectedGatheringId);
     }
   }
 
@@ -191,6 +211,8 @@ export function GatheringsWorkspace({
 
   function handleSelectGathering(g: Gathering) {
     setSelectedGatheringId(g.id);
+    setPeople([]);
+    setNotes([]);
     void loadWorkspace(g.id);
     if (activeTab === "notes") {
       void loadNotes(g.id);
@@ -256,6 +278,52 @@ export function GatheringsWorkspace({
         ? `Flagged ${person.full_name} for follow-up.`
         : `Cleared follow-up flag for ${person.full_name}.`
     );
+  }
+
+  function openTransferModal(person: GatheringPersonRow) {
+    const firstOther = gatherings.find((g) => g.id !== selectedGatheringId);
+    setTargetGatheringId(firstOther?.id ?? "");
+    setTransferringPerson(person);
+  }
+
+  async function handleConfirmTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!transferringPerson || !selectedGathering || !targetGatheringId) return;
+    setIsTransferring(true);
+    const res = await transferGatheringMemberAction({
+      personId: transferringPerson.id,
+      fromGatheringId: selectedGathering.id,
+      toGatheringId: targetGatheringId,
+    });
+    setIsTransferring(false);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to transfer member.");
+      return;
+    }
+    const targetName =
+      gatherings.find((g) => g.id === targetGatheringId)?.name ?? "gathering";
+    toast.success(`Transferred ${transferringPerson.full_name} to ${targetName}.`);
+    setPeople((prev) => prev.filter((p) => p.id !== transferringPerson.id));
+    setTransferringPerson(null);
+  }
+
+  async function handleConfirmRemove() {
+    if (!removingPerson || !selectedGathering) return;
+    setIsRemoving(true);
+    const res = await removePersonFromGatheringAction(
+      selectedGathering.id,
+      removingPerson.id
+    );
+    setIsRemoving(false);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to remove member from gathering.");
+      return;
+    }
+    toast.success(
+      `Removed ${removingPerson.full_name} from ${selectedGathering.name}.`
+    );
+    setPeople((prev) => prev.filter((p) => p.id !== removingPerson.id));
+    setRemovingPerson(null);
   }
 
   async function handleCreateNote(e: React.FormEvent) {
@@ -592,6 +660,32 @@ export function GatheringsWorkspace({
                               {canManage && (
                                 <Button
                                   type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7"
+                                  onClick={() => openTransferModal(p)}
+                                  title="Transfer Gathering"
+                                  aria-label={`Transfer ${p.full_name}`}
+                                >
+                                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                  onClick={() => setRemovingPerson(p)}
+                                  title="Remove From Gathering"
+                                  aria-label={`Remove ${p.full_name} from gathering`}
+                                >
+                                  <UserMinus className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                              {canManage && (
+                                <Button
+                                  type="button"
                                   size="sm"
                                   variant={
                                     p.follow_up_flagged ? "default" : "outline"
@@ -692,6 +786,32 @@ export function GatheringsWorkspace({
                                       onClick={() => setCompletingPerson(p)}
                                     >
                                       Complete Profile
+                                    </Button>
+                                  )}
+                                  {canManage && (
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-7 w-7"
+                                      onClick={() => openTransferModal(p)}
+                                      title="Transfer Gathering"
+                                      aria-label={`Transfer ${p.full_name}`}
+                                    >
+                                      <ArrowRightLeft className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                  {canManage && (
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                      onClick={() => setRemovingPerson(p)}
+                                      title="Remove From Gathering"
+                                      aria-label={`Remove ${p.full_name} from gathering`}
+                                    >
+                                      <UserMinus className="h-3.5 w-3.5" />
                                     </Button>
                                   )}
                                   {canManage && (
@@ -1189,6 +1309,115 @@ export function GatheringsWorkspace({
           }
         }}
       />
+
+      {/* Transfer Gathering Modal */}
+      <Dialog
+        open={Boolean(transferringPerson)}
+        onOpenChange={(open) => {
+          if (!open) setTransferringPerson(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Transfer Gathering</DialogTitle>
+            <DialogDescription>
+              Move {transferringPerson?.full_name} from{" "}
+              <strong>{selectedGathering?.name}</strong> to another gathering.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleConfirmTransfer} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="transfer-target-gathering" className="text-xs">
+                Target Gathering
+              </Label>
+              <Select
+                value={targetGatheringId}
+                onValueChange={setTargetGatheringId}
+              >
+                <SelectTrigger id="transfer-target-gathering">
+                  <SelectValue placeholder="Select gathering" />
+                </SelectTrigger>
+                <SelectContent>
+                  {gatherings
+                    .filter((g) => g.id !== selectedGatheringId)
+                    .map((g) => (
+                      <SelectItem key={g.id} value={g.id}>
+                        {g.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Attendance history, ministry notes, journey history, and profile
+              information are preserved.
+            </p>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTransferringPerson(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isTransferring || !targetGatheringId}
+              >
+                {isTransferring && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                Confirm Transfer
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Remove From Gathering Confirmation Modal */}
+      <Dialog
+        open={Boolean(removingPerson)}
+        onOpenChange={(open) => {
+          if (!open) setRemovingPerson(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remove From Gathering</DialogTitle>
+            <DialogDescription>
+              Remove <strong>{removingPerson?.full_name}</strong> from{" "}
+              <strong>{selectedGathering?.name}</strong>?
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-xs text-muted-foreground">
+              This only removes their membership from this gathering. Their
+              person record, Cross Zone membership, attendance history, and
+              action steps are preserved.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRemovingPerson(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={isRemoving}
+                onClick={() => void handleConfirmRemove()}
+              >
+                {isRemoving && <Loader2 className="h-4 w-4 animate-spin" />}
+                Remove From Gathering
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

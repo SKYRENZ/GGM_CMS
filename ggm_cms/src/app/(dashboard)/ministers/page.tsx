@@ -26,6 +26,7 @@ async function MinistersContent() {
         id: profile.id,
         role: profile.role,
         assigned_cross_zone: profile.assigned_cross_zone,
+        assigned_ministry: profile.assigned_ministry,
         assigned_level: profile.assigned_level,
       }}
       initialMinisters={initialMinisters}

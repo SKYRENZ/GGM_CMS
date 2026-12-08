@@ -25,9 +25,11 @@ import { cn } from "@/lib/utils";
 import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
 import {
   ACCOUNT_STATUSES,
+  ASSIGNED_MINISTRIES,
   getUserRoles,
   ROLE_LABELS,
   type AccountStatus,
+  type AssignedMinistry,
   type UserProfile,
   type UserRole,
 } from "@/types/auth";
@@ -50,6 +52,7 @@ interface MinisterFormModalProps {
   actorRole: UserRole;
   actorCrossZone: CrossZone;
   actorLevel: Level | null;
+  actorMinistry?: AssignedMinistry | null;
   minister?: UserProfile | null;
   onSuccess: () => void;
 }
@@ -61,7 +64,8 @@ interface FormState {
   social_media: string;
   roles: UserRole[];
   assigned_cross_zone: CrossZone;
-  assigned_level: Level | null;
+  personal_level: Level | null;
+  assigned_ministry: AssignedMinistry | null;
   status: AccountStatus;
   position_title: string;
   notes: string;
@@ -73,8 +77,8 @@ type FieldErrors = Partial<Record<keyof FormState, string>>;
 interface RoleFieldConfig {
   showCrossZone: boolean;
   crossZoneRequired: boolean;
-  showLevel: boolean;
-  levelRequired: boolean;
+  showMinistry: boolean;
+  ministryRequired: boolean;
   showPositionTitle: boolean;
 }
 
@@ -83,8 +87,8 @@ function getRoleFieldConfig(roles: UserRole[]): RoleFieldConfig {
     return {
       showCrossZone: true,
       crossZoneRequired: false,
-      showLevel: false,
-      levelRequired: false,
+      showMinistry: true,
+      ministryRequired: false,
       showPositionTitle: true,
     };
   }
@@ -92,25 +96,36 @@ function getRoleFieldConfig(roles: UserRole[]): RoleFieldConfig {
   return {
     showCrossZone: roles.some((r) => r !== "admin"),
     crossZoneRequired: roles.some((r) => r === "member" || r === "leader"),
-    showLevel: roles.some(
-      (r) =>
-        r === "pastor" ||
-        r === "level_pastor" ||
-        r === "level_head" ||
-        r === "leader"
-    ),
-    levelRequired: roles.some(
+    showMinistry: roles.some((r) => r !== "admin"),
+    ministryRequired: roles.some(
       (r) => r === "level_pastor" || r === "level_head"
     ),
     showPositionTitle: roles.some((r) => r !== "member"),
   };
 }
 
+function deriveLegacyMinistry(
+  level: Level | null | undefined
+): AssignedMinistry | null {
+  if (!level) return null;
+  if (level === "Adult" || level === "Young Adult") return "Adult & Young Adult";
+  if (
+    level === "Singles" ||
+    level === "Youth" ||
+    level === "Bridging" ||
+    level === "Kids"
+  ) {
+    return level;
+  }
+  return null;
+}
+
 function getInitialValues(
   minister: UserProfile | null | undefined,
   creatableRoles: UserRole[],
   actorCrossZone: CrossZone,
-  actorLevel: Level | null
+  actorLevel: Level | null,
+  actorMinistry?: AssignedMinistry | null
 ): FormState {
   if (minister) {
     return {
@@ -120,7 +135,10 @@ function getInitialValues(
       social_media: minister.social_media ?? "",
       roles: getUserRoles(minister),
       assigned_cross_zone: minister.assigned_cross_zone,
-      assigned_level: minister.assigned_level ?? null,
+      personal_level: minister.personal_level ?? null,
+      assigned_ministry:
+        minister.assigned_ministry ??
+        deriveLegacyMinistry(minister.assigned_level),
       status: minister.status,
       position_title: minister.position_title ?? "",
       notes: minister.notes ?? "",
@@ -132,6 +150,7 @@ function getInitialValues(
     ? "member"
     : (creatableRoles[0] ?? "member");
   const config = getRoleFieldConfig([defaultRole]);
+  const defaultMinistry = actorMinistry ?? deriveLegacyMinistry(actorLevel);
 
   return {
     full_name: "",
@@ -140,7 +159,8 @@ function getInitialValues(
     social_media: "",
     roles: [defaultRole],
     assigned_cross_zone: actorCrossZone ?? CROSS_ZONES[0],
-    assigned_level: config.showLevel ? (actorLevel ?? null) : null,
+    personal_level: null,
+    assigned_ministry: config.showMinistry ? defaultMinistry : null,
     status: "Active",
     position_title: "",
     notes: "",
@@ -167,6 +187,7 @@ function MinisterFormContent({
   actorRole,
   actorCrossZone,
   actorLevel,
+  actorMinistry,
   minister,
   onSuccess,
 }: MinisterFormModalProps) {
@@ -177,7 +198,13 @@ function MinisterFormContent({
   );
 
   const [values, setValues] = React.useState<FormState>(() =>
-    getInitialValues(minister, creatableRoles, actorCrossZone, actorLevel)
+    getInitialValues(
+      minister,
+      creatableRoles,
+      actorCrossZone,
+      actorLevel,
+      actorMinistry
+    )
   );
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const [isAdvancedOpen, setIsAdvancedOpen] = React.useState(false);
@@ -202,14 +229,14 @@ function MinisterFormContent({
     setValues((prev) => ({
       ...prev,
       roles: nextRoles,
-      assigned_level: nextConfig.showLevel ? prev.assigned_level : null,
+      assigned_ministry: nextConfig.showMinistry ? prev.assigned_ministry : null,
       position_title: nextConfig.showPositionTitle ? prev.position_title : "",
     }));
     setErrors((prev) => ({
       ...prev,
       roles: undefined,
       assigned_cross_zone: undefined,
-      assigned_level: undefined,
+      assigned_ministry: undefined,
       position_title: undefined,
     }));
   }
@@ -502,11 +529,44 @@ function MinisterFormContent({
                   </div>
                 )}
 
-                {roleConfig.showLevel && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="m-personal-level">
+                    Personal Level{" "}
+                    <span className="text-xs font-normal text-muted-foreground">
+                      (Optional)
+                    </span>
+                  </Label>
+                  <Select
+                    value={values.personal_level ?? "none"}
+                    onValueChange={(val) =>
+                      updateField(
+                        "personal_level",
+                        val === "none" ? null : (val as Level)
+                      )
+                    }
+                  >
+                    <SelectTrigger id="m-personal-level">
+                      <SelectValue placeholder="Unspecified" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Unspecified</SelectItem>
+                      {LEVELS.map((lvl) => (
+                        <SelectItem key={lvl} value={lvl}>
+                          {lvl}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Life-stage level they belong to (who they are).
+                  </p>
+                </div>
+
+                {roleConfig.showMinistry && (
                   <div className="space-y-1.5">
-                    <Label htmlFor="m-level">
-                      Assigned Level{" "}
-                      {roleConfig.levelRequired ? (
+                    <Label htmlFor="m-ministry">
+                      Assigned Ministry{" "}
+                      {roleConfig.ministryRequired ? (
                         <RequiredTag />
                       ) : (
                         <span className="text-xs font-normal text-muted-foreground">
@@ -515,37 +575,40 @@ function MinisterFormContent({
                       )}
                     </Label>
                     <Select
-                      value={values.assigned_level ?? "none"}
+                      value={values.assigned_ministry ?? "none"}
                       onValueChange={(val) =>
                         updateField(
-                          "assigned_level",
-                          val === "none" ? null : (val as Level)
+                          "assigned_ministry",
+                          val === "none" ? null : (val as AssignedMinistry)
                         )
                       }
                     >
-                      <SelectTrigger id="m-level">
+                      <SelectTrigger id="m-ministry">
                         <SelectValue
                           placeholder={
-                            roleConfig.levelRequired
-                              ? "Select a level"
+                            roleConfig.ministryRequired
+                              ? "Select a ministry"
                               : "All / None"
                           }
                         />
                       </SelectTrigger>
                       <SelectContent>
-                        {!roleConfig.levelRequired && (
+                        {!roleConfig.ministryRequired && (
                           <SelectItem value="none">All / None</SelectItem>
                         )}
-                        {LEVELS.map((lvl) => (
-                          <SelectItem key={lvl} value={lvl}>
-                            {lvl}
+                        {ASSIGNED_MINISTRIES.map((ministry) => (
+                          <SelectItem key={ministry} value={ministry}>
+                            {ministry}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
-                    {errors.assigned_level && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Ministry level they serve, lead, or oversee.
+                    </p>
+                    {errors.assigned_ministry && (
                       <p className="text-xs text-destructive">
-                        {errors.assigned_level}
+                        {errors.assigned_ministry}
                       </p>
                     )}
                   </div>

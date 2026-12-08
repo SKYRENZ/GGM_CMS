@@ -196,11 +196,19 @@ export function SettingsWorkspace({
                     </p>
                     <p className="font-medium">
                       {profile.assigned_cross_zone}
-                      {profile.assigned_level
-                        ? ` (${profile.assigned_level})`
+                      {profile.assigned_ministry || profile.assigned_level
+                        ? ` (${profile.assigned_ministry ?? profile.assigned_level})`
                         : ""}
                     </p>
                   </div>
+                  {profile.personal_level && (
+                    <div>
+                      <p className="text-xs text-muted-foreground">
+                        Personal Level
+                      </p>
+                      <p className="font-medium">{profile.personal_level}</p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">

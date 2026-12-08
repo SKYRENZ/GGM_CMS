@@ -10,8 +10,45 @@ export const ATTENDANCE_GATHERING_LEVELS = [
   "Singles",
   "Youth",
   "Bridging",
-  "Kids Story",
+  "Kids",
 ] as const;
+
+export type AttendanceLevelBucket =
+  (typeof ATTENDANCE_GATHERING_LEVELS)[number];
+
+export const GATHERING_TYPES_BY_LEVEL: Partial<
+  Record<AttendanceLevelBucket, readonly string[]>
+> = {
+  Youth: ["JGEN Proof Service", "Katruepa Gathering"],
+};
+
+export type AttendanceEventStatus = "Open" | "Closed";
+
+/**
+ * Maps a person's Personal Level (e.g. "Adult", "Young Adult", "Kids")
+ * to its Attendance Visualizer bucket (e.g. "Adult & Young Adult", "Kids").
+ */
+export function personalLevelToAttendanceBucket(
+  level: string | null | undefined
+): AttendanceLevelBucket | null {
+  if (!level) return null;
+  if (
+    level === "Adult" ||
+    level === "Young Adult" ||
+    level === "Adult & Young Adult"
+  ) {
+    return "Adult & Young Adult";
+  }
+  if (
+    level === "Singles" ||
+    level === "Youth" ||
+    level === "Bridging" ||
+    level === "Kids"
+  ) {
+    return level;
+  }
+  return null;
+}
 
 export const SPECIAL_EVENT_PRESETS = [
   "Youth Camp",
@@ -26,8 +63,15 @@ export interface AttendanceEvent {
   event_type: AttendanceEventType;
   title: string;
   level: string | null;
+  gathering_type: string | null;
   event_date: string;
   description: string | null;
+  status: AttendanceEventStatus;
+  closed_at: string | null;
+  closed_by: string | null;
+  is_archived: boolean;
+  archived_at: string | null;
+  archived_by: string | null;
   is_active: boolean;
   created_by: string | null;
   created_at: string;
@@ -60,9 +104,35 @@ export interface UnifiedAttendanceSubject {
   source: "person" | "minister";
 }
 
+export type AttendanceEventHistoryAction =
+  | "Created"
+  | "Edited"
+  | "Closed"
+  | "Reopened"
+  | "Archived"
+  | "Restored"
+  | "Deleted";
+
+export interface AttendanceEventHistory {
+  id: string;
+  event_id: string | null;
+  event_title: string;
+  action: AttendanceEventHistoryAction;
+  performed_by: string | null;
+  performed_by_name: string;
+  reason: string | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
 export interface AttendanceReportData {
   sundayTrends: Array<{ date: string; label: string; count: number }>;
-  gatheringTotals: Array<{ title: string; count: number }>;
+  gatheringTotals: Array<{
+    title: string;
+    level: string | null;
+    gathering_type: string | null;
+    count: number;
+  }>;
   specialEventTotals: Array<{ title: string; event_date: string; count: number }>;
   byLevel: Array<{ level: string; count: number }>;
   byChurch: Array<{ church: string; count: number }>;

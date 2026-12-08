@@ -208,10 +208,21 @@ export function ViewMinisterModal({
                 <div className="flex items-center justify-between px-3.5 py-2.5">
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <Layers className="h-4 w-4" />
-                    Assigned Level
+                    Personal Level
                   </span>
                   <span className="font-medium">
-                    {minister.assigned_level || "All / Unassigned"}
+                    {minister.personal_level || "Unspecified"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between px-3.5 py-2.5">
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <ShieldCheck className="h-4 w-4" />
+                    Assigned Ministry
+                  </span>
+                  <span className="font-medium">
+                    {minister.assigned_ministry ||
+                      minister.assigned_level ||
+                      "All / Unassigned"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between px-3.5 py-2.5">

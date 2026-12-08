@@ -3,12 +3,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PROFILE_SELECT_COLUMNS } from "@/lib/auth/session";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS } from "@/lib/cache/tags";
-import type { AccountStatus, UserProfile, UserRole } from "@/types/auth";
+import type {
+  AccountStatus,
+  AssignedMinistry,
+  UserProfile,
+  UserRole,
+} from "@/types/auth";
 import type { CrossZone, Level } from "@/types/people";
 
 export interface MinisterFilterParams {
   search?: string;
   cross_zone?: CrossZone | "all";
+  ministry?: AssignedMinistry | "all";
+  personal_level?: Level | "all";
   level?: Level | "all";
   role?: UserRole | "all";
   status?: AccountStatus | "all";
@@ -32,6 +39,14 @@ async function queryMinisterAccounts(
 
   if (filters.cross_zone && filters.cross_zone !== "all") {
     query = query.eq("assigned_cross_zone", filters.cross_zone);
+  }
+
+  if (filters.ministry && filters.ministry !== "all") {
+    query = query.eq("assigned_ministry", filters.ministry);
+  }
+
+  if (filters.personal_level && filters.personal_level !== "all") {
+    query = query.eq("personal_level", filters.personal_level);
   }
 
   if (filters.level && filters.level !== "all") {

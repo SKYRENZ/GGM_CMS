@@ -32,6 +32,7 @@ import {
   type UpdateMinisterAccountValues,
 } from "@/lib/validations/minister";
 import {
+  assignedMinistryToLevel,
   getPrimaryRole,
   getUserRoles,
   type AccountStatus,
@@ -137,6 +138,11 @@ export async function createMinisterAccountAction(
       };
     }
 
+    const syncedLevel =
+      assignedMinistryToLevel(data.assigned_ministry) ??
+      data.assigned_level ??
+      null;
+
     const { data: profile, error: profileError } = await admin
       .from("profiles")
       .upsert({
@@ -148,7 +154,9 @@ export async function createMinisterAccountAction(
         role: primaryRole,
         roles: data.roles,
         assigned_cross_zone: data.assigned_cross_zone,
-        assigned_level: data.assigned_level ?? null,
+        personal_level: data.personal_level ?? null,
+        assigned_ministry: data.assigned_ministry ?? null,
+        assigned_level: syncedLevel,
         status: data.status,
         approval_status: "approved",
         must_change_password: true,
@@ -176,7 +184,9 @@ export async function createMinisterAccountAction(
         role: primaryRole,
         roles: data.roles,
         assigned_cross_zone: data.assigned_cross_zone,
-        assigned_level: data.assigned_level ?? null,
+        personal_level: data.personal_level ?? null,
+        assigned_ministry: data.assigned_ministry ?? null,
+        assigned_level: syncedLevel,
       },
     });
 
@@ -184,7 +194,7 @@ export async function createMinisterAccountAction(
     invalidateProfileCaches({
       userId: createdAuth.user.id,
       crossZone: data.assigned_cross_zone,
-      level: data.assigned_level ?? null,
+      level: syncedLevel,
     });
     revalidatePath("/ministers");
     revalidatePath("/users");
@@ -245,6 +255,11 @@ export async function updateMinisterAccountAction(
       };
     }
 
+    const syncedLevel =
+      assignedMinistryToLevel(data.assigned_ministry) ??
+      data.assigned_level ??
+      null;
+
     const { data: updated, error } = await db
       .from("profiles")
       .update({
@@ -254,7 +269,9 @@ export async function updateMinisterAccountAction(
         role: primaryRole,
         roles: data.roles,
         assigned_cross_zone: data.assigned_cross_zone,
-        assigned_level: data.assigned_level ?? null,
+        personal_level: data.personal_level ?? null,
+        assigned_ministry: data.assigned_ministry ?? null,
+        assigned_level: syncedLevel,
         status: data.status,
         position_title: data.position_title?.trim() || null,
         notes: data.notes?.trim() || null,
@@ -298,7 +315,23 @@ export async function updateMinisterAccountAction(
         },
       });
     }
-    if ((data.assigned_level ?? null) !== (existing.assigned_level ?? null)) {
+    if (
+      (data.assigned_ministry ?? null) !==
+      (existing.assigned_ministry ?? null)
+    ) {
+      await recordAuditLog(db, {
+        action: "Level Reassigned",
+        performedBy: actor.id,
+        performedByUsername: actor.username,
+        targetUserId: id,
+        targetUsername: existing.username,
+        details: {
+          field: "assigned_ministry",
+          from: existing.assigned_ministry ?? null,
+          to: data.assigned_ministry ?? null,
+        },
+      });
+    } else if (syncedLevel !== (existing.assigned_level ?? null)) {
       await recordAuditLog(db, {
         action: "Level Reassigned",
         performedBy: actor.id,
@@ -307,7 +340,7 @@ export async function updateMinisterAccountAction(
         targetUsername: existing.username,
         details: {
           from: existing.assigned_level ?? null,
-          to: data.assigned_level ?? null,
+          to: syncedLevel,
         },
       });
     }

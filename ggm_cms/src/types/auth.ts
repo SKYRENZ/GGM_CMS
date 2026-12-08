@@ -23,6 +23,42 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   member: "Member",
 };
 
+export const ASSIGNED_MINISTRIES = [
+  "Adult & Young Adult",
+  "Singles",
+  "Youth",
+  "Bridging",
+  "Kids",
+] as const;
+export type AssignedMinistry = (typeof ASSIGNED_MINISTRIES)[number];
+
+export function assignedMinistryToLevel(
+  ministry: AssignedMinistry | string | null | undefined
+): Level | null {
+  if (!ministry) return null;
+  if (ministry === "Adult & Young Adult") return "Adult";
+  if (
+    ministry === "Singles" ||
+    ministry === "Youth" ||
+    ministry === "Bridging" ||
+    ministry === "Adult" ||
+    ministry === "Young Adult" ||
+    ministry === "Kids"
+  ) {
+    return ministry;
+  }
+  return null;
+}
+
+export function assignedMinistryToLevels(
+  ministry: AssignedMinistry | string | null | undefined
+): Level[] {
+  if (!ministry) return [];
+  if (ministry === "Adult & Young Adult") return ["Adult", "Young Adult"];
+  const single = assignedMinistryToLevel(ministry);
+  return single ? [single] : [];
+}
+
 export const ACCOUNT_STATUSES = ["Active", "Inactive"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 
@@ -38,6 +74,8 @@ export interface UserProfile {
   role: UserRole;
   roles?: UserRole[];
   assigned_cross_zone: CrossZone;
+  personal_level: Level | null;
+  assigned_ministry: AssignedMinistry | null;
   assigned_level: Level | null;
   status: AccountStatus;
   approval_status: ApprovalStatus;
