@@ -135,6 +135,15 @@ function getSundayOptions(currentSundayIso: string): string[] {
   return sundays;
 }
 
+const PRESENT_FILTER_OPTIONS = [
+  "all",
+  ...ATTENDANCE_GATHERING_LEVELS,
+] as const;
+
+type PresentFilter = (typeof PRESENT_FILTER_OPTIONS)[number];
+
+const PRESENT_GROUPS_STORAGE_KEY = "attendance:present-groups:desktop";
+
 interface AttendanceWorkspaceProps {
   userRole: UserRole;
   initialEvents: AttendanceEvent[];
@@ -257,6 +266,15 @@ export function AttendanceWorkspace({
 
   // Mobile expandable Attendance Summary
   const [mobileSummaryOpen, setMobileSummaryOpen] = React.useState(false);
+  const [presentFilter, setPresentFilter] = React.useState<PresentFilter>("all");
+  const [mobileExpandedGroups, setMobileExpandedGroups] = React.useState<
+    Record<string, boolean>
+  >({});
+  const [desktopExpandedGroups, setDesktopExpandedGroups] = React.useState<
+    Record<string, boolean>
+  >({});
+  const [hasLoadedDesktopGroupPrefs, setHasLoadedDesktopGroupPrefs] =
+    React.useState(false);
 
   // Create Special Event modal
   const [isCreateSpecialOpen, setIsCreateSpecialOpen] = React.useState(false);
@@ -794,6 +812,35 @@ export function AttendanceWorkspace({
   );
 
   React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(PRESENT_GROUPS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      setDesktopExpandedGroups(parsed);
+    } catch {
+      // Ignore malformed stored values.
+    } finally {
+      setHasLoadedDesktopGroupPrefs(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!hasLoadedDesktopGroupPrefs) return;
+    window.localStorage.setItem(
+      PRESENT_GROUPS_STORAGE_KEY,
+      JSON.stringify(desktopExpandedGroups)
+    );
+  }, [desktopExpandedGroups, hasLoadedDesktopGroupPrefs]);
+
+  React.useEffect(() => {
+    // On event switch, reset mobile groups to collapsed by default.
+    setMobileExpandedGroups({});
+    setPresentFilter("all");
+  }, [activeEvent?.id]);
+
+  React.useEffect(() => {
     if (!isSearchSheetOpen || checkInMode !== "manual") {
       setActiveSearchIndex(-1);
       return;
@@ -967,6 +1014,60 @@ export function AttendanceWorkspace({
   );
 
   const hasAttendanceStarted = records.length > 0;
+
+  const groupedPresentRecords = React.useMemo(() => {
+    const levelMap = new Map<string, AttendanceRecord[]>();
+    for (const lvl of ATTENDANCE_GATHERING_LEVELS) {
+      levelMap.set(lvl, []);
+    }
+
+    const unassigned: AttendanceRecord[] = [];
+    for (const rec of records) {
+      const bucket = personalLevelToAttendanceBucket(rec.level);
+      if (!bucket) {
+        unassigned.push(rec);
+        continue;
+      }
+      const arr = levelMap.get(bucket);
+      if (arr) arr.push(rec);
+    }
+
+    const ordered = ATTENDANCE_GATHERING_LEVELS.map((level) => ({
+      level,
+      items: levelMap.get(level) ?? [],
+    }));
+
+    if (unassigned.length > 0) {
+      ordered.push({ level: "Unassigned", items: unassigned });
+    }
+
+    return ordered;
+  }, [records]);
+
+  const groupedPresentForView = React.useMemo(() => {
+    if (presentFilter === "all") {
+      return groupedPresentRecords.filter((group) => group.items.length > 0);
+    }
+    return groupedPresentRecords.filter((group) => group.level === presentFilter);
+  }, [groupedPresentRecords, presentFilter]);
+
+  const presentFilterCount = React.useMemo(() => {
+    if (presentFilter === "all") return records.length;
+    const group = groupedPresentRecords.find((g) => g.level === presentFilter);
+    return group?.items.length ?? 0;
+  }, [presentFilter, groupedPresentRecords, records.length]);
+
+  const presentFilters = React.useMemo(
+    () =>
+      PRESENT_FILTER_OPTIONS.map((option) => {
+        if (option === "all") {
+          return { option, label: "All", count: records.length };
+        }
+        const group = groupedPresentRecords.find((g) => g.level === option);
+        return { option, label: option, count: group?.items.length ?? 0 };
+      }),
+    [groupedPresentRecords, records.length]
+  );
 
   const searchExperienceContent = (
     <div className="space-y-3">
@@ -1637,37 +1738,100 @@ export function AttendanceWorkspace({
                       </Badge>
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="pt-0">
-                    <div className="max-h-120 space-y-1.5 overflow-y-auto pr-1">
-                      {records.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {rec.person_name}
-                            </p>
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              {rec.level ?? "No Level"} &bull;{" "}
-                              {rec.cross_zone ?? "No Cross Zone"}
-                            </p>
-                          </div>
-                          {canCheckIn && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                              onClick={() => handleRemoveRecordOptimistic(rec)}
-                              aria-label={`Remove ${rec.person_name}`}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </Button>
+                  <CardContent className="space-y-3 pt-0">
+                    <div className="flex flex-wrap gap-1.5">
+                      {presentFilters.map(({ option, label, count }) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => setPresentFilter(option)}
+                          className={cn(
+                            "cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                            presentFilter === option
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border bg-muted/20 text-muted-foreground hover:border-primary/40 hover:text-foreground"
                           )}
-                        </div>
+                        >
+                          {label} ({count})
+                        </button>
                       ))}
                     </div>
+
+                    <div className="max-h-120 space-y-2 overflow-y-auto pr-1">
+                      {groupedPresentForView.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
+                          No present records for this filter.
+                        </p>
+                      ) : (
+                        groupedPresentForView.map((group) => {
+                          const isOpen =
+                            desktopExpandedGroups[group.level] ?? true;
+                          return (
+                            <div
+                              key={group.level}
+                              className="rounded-lg border border-border"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDesktopExpandedGroups((prev) => ({
+                                    ...prev,
+                                    [group.level]: !isOpen,
+                                  }))
+                                }
+                                className="flex w-full items-center justify-between px-3 py-2 text-left"
+                              >
+                                <span className="text-sm font-semibold">
+                                  {group.level} ({group.items.length})
+                                </span>
+                                {isOpen ? (
+                                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                ) : (
+                                  <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
+                                )}
+                              </button>
+
+                              {isOpen && (
+                                <div className="space-y-1 border-t border-border p-2">
+                                  {group.items.map((rec) => (
+                                    <div
+                                      key={rec.id}
+                                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="truncate text-sm font-medium">
+                                          {rec.person_name}
+                                        </p>
+                                        <p className="truncate text-[11px] text-muted-foreground">
+                                          {rec.cross_zone ?? "No Cross Zone"}
+                                        </p>
+                                      </div>
+                                      {canCheckIn && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                                          onClick={() =>
+                                            handleRemoveRecordOptimistic(rec)
+                                          }
+                                          aria-label={`Remove ${rec.person_name}`}
+                                        >
+                                          <X className="h-3.5 w-3.5" />
+                                        </Button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Showing {presentFilterCount} of {records.length} present.
+                    </p>
                   </CardContent>
                 </Card>
               </div>
@@ -1697,56 +1861,101 @@ export function AttendanceWorkspace({
 
               {mobileSummaryOpen && (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {levelBreakdown.map((item) => (
-                      <Card key={item.level}>
-                        <CardContent className="space-y-1.5 p-3">
-                          <p className="truncate text-[11px] font-medium text-muted-foreground">
-                            {item.level}
-                          </p>
-                          <p className="text-xl font-bold tabular-nums">
-                            {item.count}
-                          </p>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-
                   <Card>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm font-semibold">
-                        Present Today ({records.length})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-1.5 pt-0">
-                      {records.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {rec.person_name}
-                            </p>
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              {rec.level ?? "No Level"} &bull;{" "}
-                              {rec.cross_zone ?? "No Cross Zone"}
-                            </p>
-                          </div>
-                          {canCheckIn && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                              onClick={() => handleRemoveRecordOptimistic(rec)}
-                              aria-label={`Remove ${rec.person_name}`}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      ))}
+                    <CardContent className="space-y-3 pt-4">
+                      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+                        {presentFilters.map(({ option, label, count }) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setPresentFilter(option)}
+                            className={cn(
+                              "shrink-0 cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                              presentFilter === option
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-muted/20 text-muted-foreground"
+                            )}
+                          >
+                            {label} ({count})
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="space-y-2">
+                        {groupedPresentForView.length === 0 ? (
+                          <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
+                            No present records for this filter.
+                          </p>
+                        ) : (
+                          groupedPresentForView.map((group) => {
+                            const isOpen =
+                              mobileExpandedGroups[group.level] ?? false;
+                            return (
+                              <div
+                                key={group.level}
+                                className="rounded-lg border border-border"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setMobileExpandedGroups((prev) => ({
+                                      ...prev,
+                                      [group.level]: !isOpen,
+                                    }))
+                                  }
+                                  className="flex w-full items-center justify-between px-3 py-2 text-left"
+                                >
+                                  <span className="text-sm font-semibold">
+                                    {group.level} ({group.items.length})
+                                  </span>
+                                  {isOpen ? (
+                                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                  ) : (
+                                    <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
+                                  )}
+                                </button>
+
+                                {isOpen && (
+                                  <div className="space-y-1 border-t border-border p-2">
+                                    {group.items.map((rec) => (
+                                      <div
+                                        key={rec.id}
+                                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="truncate text-sm font-medium">
+                                            {rec.person_name}
+                                          </p>
+                                          <p className="truncate text-[11px] text-muted-foreground">
+                                            {rec.cross_zone ?? "No Cross Zone"}
+                                          </p>
+                                        </div>
+                                        {canCheckIn && (
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                                            onClick={() =>
+                                              handleRemoveRecordOptimistic(rec)
+                                            }
+                                            aria-label={`Remove ${rec.person_name}`}
+                                          >
+                                            <X className="h-3.5 w-3.5" />
+                                          </Button>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Showing {presentFilterCount} of {records.length} present.
+                      </p>
                     </CardContent>
                   </Card>
                 </div>
@@ -2325,43 +2534,43 @@ export function AttendanceWorkspace({
 
       {/* Mobile Sticky Actions during active Open attendance recording */}
       {activeEvent && !isLoadingSession && canCheckIn && (
-        <>
-          <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 border-t border-border bg-card/95 px-4 py-2 backdrop-blur-md sm:hidden">
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                disabled={isSubmittingQueue || queue.length === 0}
-                onClick={() => void handleMarkQueuePresent()}
-              >
-                <Check className="h-4 w-4" />
-                Mark Present ({queue.length})
-              </Button>
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card sm:hidden">
+            <div className="border-b border-border px-4 py-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  disabled={isSubmittingQueue || queue.length === 0}
+                  onClick={() => void handleMarkQueuePresent()}
+                >
+                  <Check className="h-4 w-4" />
+                  Mark Present ({queue.length})
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsFinishModalOpen(true)}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Finish Attendance
+                </Button>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsFinishModalOpen(true)}
+                className="w-full"
+                onClick={() => {
+                  setCheckInMode("manual");
+                  setIsSearchSheetOpen(true);
+                }}
               >
-                <CheckCircle2 className="h-4 w-4" />
-                Finish Attendance
+                <Search className="h-4 w-4" />
+                Search Person
               </Button>
             </div>
           </div>
-
-          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              onClick={() => {
-                setCheckInMode("manual");
-                setIsSearchSheetOpen(true);
-              }}
-            >
-              <Search className="h-4 w-4" />
-              Search Person
-            </Button>
-          </div>
-        </>
       )}
 
       {/* Duplicate Protection Dialog */}
