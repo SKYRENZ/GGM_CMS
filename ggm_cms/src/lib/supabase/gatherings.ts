@@ -690,25 +690,62 @@ export async function getPersonGatheringAttendance(
 
 export async function searchExistingPeopleForGathering(
   supabase: SupabaseClient,
-  search: string
+  search: string,
+  priorityLevels: readonly Level[] = []
 ): Promise<Person[]> {
   const term = search.trim();
-  let query = supabase
+  if (term.length === 0) {
+    return [];
+  }
+
+  const orFilter = `full_name.ilike.%${term}%,cross_zone.ilike.%${term}%,mobile_number.ilike.%${term}%`;
+  const selectCols =
+    "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
+
+  if (priorityLevels.length > 0) {
+    const { data: priorityData, error: priorityError } = await supabase
+      .from("people")
+      .select(selectCols)
+      .is("deleted_at", null)
+      .in("level", [...priorityLevels])
+      .or(orFilter)
+      .order("full_name", { ascending: true })
+      .limit(20);
+
+    if (priorityError) {
+      throw new Error(`Failed to search people: ${priorityError.message}`);
+    }
+
+    const priorityRows = (priorityData ?? []) as Person[];
+    if (priorityRows.length >= 20) {
+      return priorityRows.slice(0, 20);
+    }
+
+    const remaining = 20 - priorityRows.length;
+    const { data: otherData, error: otherError } = await supabase
+      .from("people")
+      .select(selectCols)
+      .is("deleted_at", null)
+      .not("level", "in", `(${priorityLevels.map((l) => `"${l}"`).join(",")})`)
+      .or(orFilter)
+      .order("full_name", { ascending: true })
+      .limit(remaining);
+
+    if (otherError) {
+      throw new Error(`Failed to search people: ${otherError.message}`);
+    }
+
+    return [...priorityRows, ...((otherData ?? []) as Person[])];
+  }
+
+  const { data, error } = await supabase
     .from("people")
-    .select(
-      "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at"
-    )
+    .select(selectCols)
     .is("deleted_at", null)
+    .or(orFilter)
     .order("full_name", { ascending: true })
     .limit(20);
 
-  if (term.length > 0) {
-    query = query.or(
-      `full_name.ilike.%${term}%,cross_zone.ilike.%${term}%,mobile_number.ilike.%${term}%`
-    );
-  }
-
-  const { data, error } = await query;
   if (error) {
     throw new Error(`Failed to search people: ${error.message}`);
   }
