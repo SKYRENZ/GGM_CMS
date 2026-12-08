@@ -2,7 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import {
   ATTENDANCE_GATHERING_LEVELS,
+  personalLevelToAttendanceBucket,
   type AttendanceEvent,
+  type AttendanceEventHistory,
+  type AttendanceEventHistoryAction,
   type AttendanceEventType,
   type AttendanceRecord,
   type AttendanceReportData,
@@ -12,18 +15,25 @@ import {
 import type { ReportFilters } from "@/types/reports";
 
 const EVENT_COLUMNS =
-  "id, event_type, title, level, event_date, description, is_active, created_by, created_at, updated_at";
+  "id, event_type, title, level, gathering_type, event_date, description, status, closed_at, closed_by, is_archived, archived_at, archived_by, is_active, created_by, created_at, updated_at";
 
 const RECORD_COLUMNS =
   "id, event_id, person_id, profile_id, person_name, level, cross_zone, engagement_stage, check_in_method, qr_token, checked_in_by, checked_in_at";
 
 export async function getAttendanceEvents(
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  options: { includeArchived?: boolean } = {}
 ): Promise<AttendanceEvent[]> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("attendance_events")
     .select(EVENT_COLUMNS)
-    .eq("is_active", true)
+    .eq("is_active", true);
+
+  if (!options.includeArchived) {
+    query = query.eq("is_archived", false);
+  }
+
+  const { data, error } = await query
     .order("event_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(100);
@@ -34,23 +44,86 @@ export async function getAttendanceEvents(
   return data as AttendanceEvent[];
 }
 
-export async function ensureAttendanceEventSession(
+export async function getArchivedAttendanceEvents(
+  supabase: SupabaseClient
+): Promise<AttendanceEvent[]> {
+  const { data, error } = await supabase
+    .from("attendance_events")
+    .select(EVENT_COLUMNS)
+    .eq("is_active", true)
+    .eq("is_archived", true)
+    .order("event_date", { ascending: false })
+    .order("archived_at", { ascending: false })
+    .limit(100);
+
+  if (error || !data) {
+    return [];
+  }
+  return data as AttendanceEvent[];
+}
+
+export async function recordAttendanceEventHistory(
+  supabase: SupabaseClient,
+  input: {
+    eventId?: string | null;
+    eventTitle: string;
+    action: AttendanceEventHistoryAction;
+    performedBy: string;
+    performedByName: string;
+    reason?: string | null;
+    details?: Record<string, unknown> | null;
+  }
+): Promise<void> {
+  await supabase.from("attendance_event_history").insert({
+    event_id: input.eventId ?? null,
+    event_title: input.eventTitle,
+    action: input.action,
+    performed_by: input.performedBy,
+    performed_by_name: input.performedByName,
+    reason: input.reason?.trim() || null,
+    details: input.details ?? null,
+  });
+}
+
+export async function getAttendanceEventHistory(
+  supabase: SupabaseClient,
+  eventId?: string
+): Promise<AttendanceEventHistory[]> {
+  let query = supabase
+    .from("attendance_event_history")
+    .select(
+      "id, event_id, event_title, action, performed_by, performed_by_name, reason, details, created_at"
+    )
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (eventId) {
+    query = query.eq("event_id", eventId);
+  }
+
+  const { data, error } = await query;
+  if (error || !data) {
+    return [];
+  }
+  return data as AttendanceEventHistory[];
+}
+
+export async function findDuplicateAttendanceEvent(
   supabase: SupabaseClient,
   input: {
     eventType: AttendanceEventType;
-    title: string;
-    level?: string | null;
     eventDate: string;
-    createdBy: string;
+    level?: string | null;
+    gatheringType?: string | null;
   }
-): Promise<AttendanceEvent> {
+): Promise<AttendanceEvent | null> {
   let query = supabase
     .from("attendance_events")
     .select(EVENT_COLUMNS)
     .eq("event_type", input.eventType)
     .eq("event_date", input.eventDate)
-    .eq("title", input.title)
-    .eq("is_active", true);
+    .eq("is_active", true)
+    .eq("is_archived", false);
 
   if (input.level) {
     query = query.eq("level", input.level);
@@ -58,9 +131,39 @@ export async function ensureAttendanceEventSession(
     query = query.is("level", null);
   }
 
-  const { data: existing } = await query.maybeSingle();
-  if (existing) {
-    return existing as AttendanceEvent;
+  if (input.gatheringType) {
+    query = query.eq("gathering_type", input.gatheringType);
+  } else {
+    query = query.is("gathering_type", null);
+  }
+
+  const { data } = await query.limit(1).maybeSingle();
+  return (data as AttendanceEvent | null) ?? null;
+}
+
+export async function ensureAttendanceEventSession(
+  supabase: SupabaseClient,
+  input: {
+    eventType: AttendanceEventType;
+    title: string;
+    level?: string | null;
+    gatheringType?: string | null;
+    eventDate: string;
+    createdBy: string;
+    createdByName?: string;
+    forceCreate?: boolean;
+  }
+): Promise<{ event: AttendanceEvent; isDuplicate: boolean }> {
+  if (!input.forceCreate) {
+    const existing = await findDuplicateAttendanceEvent(supabase, {
+      eventType: input.eventType,
+      eventDate: input.eventDate,
+      level: input.level ?? null,
+      gatheringType: input.gatheringType ?? null,
+    });
+    if (existing) {
+      return { event: existing, isDuplicate: true };
+    }
   }
 
   const { data: created, error } = await supabase
@@ -69,7 +172,10 @@ export async function ensureAttendanceEventSession(
       event_type: input.eventType,
       title: input.title.trim(),
       level: input.level ?? null,
+      gathering_type: input.gatheringType ?? null,
       event_date: input.eventDate,
+      status: "Open",
+      is_archived: false,
       is_active: true,
       created_by: input.createdBy,
     })
@@ -82,7 +188,307 @@ export async function ensureAttendanceEventSession(
     );
   }
 
-  return created as AttendanceEvent;
+  const event = created as AttendanceEvent;
+  await recordAttendanceEventHistory(supabase, {
+    eventId: event.id,
+    eventTitle: event.title,
+    action: "Created",
+    performedBy: input.createdBy,
+    performedByName: input.createdByName ?? "User",
+    details: {
+      event_type: event.event_type,
+      level: event.level,
+      gathering_type: event.gathering_type,
+      event_date: event.event_date,
+    },
+  });
+
+  return { event, isDuplicate: false };
+}
+
+export async function updateAttendanceEvent(
+  supabase: SupabaseClient,
+  eventId: string,
+  input: {
+    title: string;
+    eventType: AttendanceEventType;
+    eventDate: string;
+    level?: string | null;
+    gatheringType?: string | null;
+    reason?: string | null;
+  },
+  actor: { id: string; name: string }
+): Promise<AttendanceEvent> {
+  const { data: existing, error: fetchErr } = await supabase
+    .from("attendance_events")
+    .select(EVENT_COLUMNS)
+    .eq("id", eventId)
+    .single();
+
+  if (fetchErr || !existing) {
+    throw new Error("Attendance event not found.");
+  }
+
+  const prev = existing as AttendanceEvent;
+  if (prev.status === "Closed") {
+    throw new Error(
+      "Closed events cannot be edited. Reopen the event first."
+    );
+  }
+
+  const { data: updated, error } = await supabase
+    .from("attendance_events")
+    .update({
+      title: input.title.trim(),
+      event_type: input.eventType,
+      event_date: input.eventDate,
+      level: input.level ?? null,
+      gathering_type: input.gatheringType ?? null,
+    })
+    .eq("id", eventId)
+    .select(EVENT_COLUMNS)
+    .single();
+
+  if (error || !updated) {
+    throw new Error(
+      `Failed to update attendance event: ${error?.message ?? "Unknown error"}`
+    );
+  }
+
+  await recordAttendanceEventHistory(supabase, {
+    eventId: updated.id,
+    eventTitle: updated.title,
+    action: "Edited",
+    performedBy: actor.id,
+    performedByName: actor.name,
+    reason: input.reason ?? null,
+    details: {
+      from: {
+        title: prev.title,
+        event_type: prev.event_type,
+        event_date: prev.event_date,
+        level: prev.level,
+        gathering_type: prev.gathering_type,
+      },
+      to: {
+        title: updated.title,
+        event_type: updated.event_type,
+        event_date: updated.event_date,
+        level: updated.level,
+        gathering_type: updated.gathering_type,
+      },
+    },
+  });
+
+  return updated as AttendanceEvent;
+}
+
+export async function closeAttendanceEvent(
+  supabase: SupabaseClient,
+  eventId: string,
+  closedBy: string,
+  closedByName = "User",
+  reason?: string | null
+): Promise<AttendanceEvent> {
+  const { data, error } = await supabase
+    .from("attendance_events")
+    .update({
+      status: "Closed",
+      closed_at: new Date().toISOString(),
+      closed_by: closedBy,
+    })
+    .eq("id", eventId)
+    .select(EVENT_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to close attendance event: ${error?.message ?? "Unknown error"}`
+    );
+  }
+
+  const ev = data as AttendanceEvent;
+  await recordAttendanceEventHistory(supabase, {
+    eventId: ev.id,
+    eventTitle: ev.title,
+    action: "Closed",
+    performedBy: closedBy,
+    performedByName: closedByName,
+    reason: reason ?? null,
+  });
+
+  return ev;
+}
+
+export async function reopenAttendanceEvent(
+  supabase: SupabaseClient,
+  eventId: string,
+  reopenedBy?: string,
+  reopenedByName = "User",
+  reason?: string | null
+): Promise<AttendanceEvent> {
+  const { data, error } = await supabase
+    .from("attendance_events")
+    .update({
+      status: "Open",
+      closed_at: null,
+      closed_by: null,
+    })
+    .eq("id", eventId)
+    .select(EVENT_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to reopen attendance event: ${error?.message ?? "Unknown error"}`
+    );
+  }
+
+  const ev = data as AttendanceEvent;
+  if (reopenedBy) {
+    await recordAttendanceEventHistory(supabase, {
+      eventId: ev.id,
+      eventTitle: ev.title,
+      action: "Reopened",
+      performedBy: reopenedBy,
+      performedByName: reopenedByName,
+      reason: reason ?? null,
+    });
+  }
+
+  return ev;
+}
+
+export async function archiveAttendanceEvent(
+  supabase: SupabaseClient,
+  eventId: string,
+  actor: { id: string; name: string },
+  reason?: string | null
+): Promise<AttendanceEvent> {
+  const { data, error } = await supabase
+    .from("attendance_events")
+    .update({
+      is_archived: true,
+      archived_at: new Date().toISOString(),
+      archived_by: actor.id,
+    })
+    .eq("id", eventId)
+    .select(EVENT_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to archive attendance event: ${error?.message ?? "Unknown error"}`
+    );
+  }
+
+  const ev = data as AttendanceEvent;
+  await recordAttendanceEventHistory(supabase, {
+    eventId: ev.id,
+    eventTitle: ev.title,
+    action: "Archived",
+    performedBy: actor.id,
+    performedByName: actor.name,
+    reason: reason ?? null,
+  });
+
+  return ev;
+}
+
+export async function restoreAttendanceEvent(
+  supabase: SupabaseClient,
+  eventId: string,
+  actor: { id: string; name: string },
+  reason?: string | null
+): Promise<AttendanceEvent> {
+  const { data, error } = await supabase
+    .from("attendance_events")
+    .update({
+      is_archived: false,
+      archived_at: null,
+      archived_by: null,
+    })
+    .eq("id", eventId)
+    .select(EVENT_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to restore attendance event: ${error?.message ?? "Unknown error"}`
+    );
+  }
+
+  const ev = data as AttendanceEvent;
+  await recordAttendanceEventHistory(supabase, {
+    eventId: ev.id,
+    eventTitle: ev.title,
+    action: "Restored",
+    performedBy: actor.id,
+    performedByName: actor.name,
+    reason: reason ?? null,
+  });
+
+  return ev;
+}
+
+export async function deleteAttendanceEvent(
+  supabase: SupabaseClient,
+  eventId: string,
+  actor: { id: string; name: string; canManageClosed: boolean },
+  reason?: string | null
+): Promise<void> {
+  const { data: existing, error: fetchErr } = await supabase
+    .from("attendance_events")
+    .select(EVENT_COLUMNS)
+    .eq("id", eventId)
+    .single();
+
+  if (fetchErr || !existing) {
+    throw new Error("Attendance event not found.");
+  }
+
+  const ev = existing as AttendanceEvent;
+  if (ev.status === "Closed" && !actor.canManageClosed) {
+    throw new Error(
+      "Only Admins and Pastors can delete closed attendance events."
+    );
+  }
+
+  const { count } = await supabase
+    .from("attendance_records")
+    .select("id", { count: "exact", head: true })
+    .eq("event_id", eventId);
+
+  const recordCount = count ?? 0;
+  if (ev.status === "Closed" && recordCount > 0) {
+    throw new Error(
+      "Closed events with attendance records cannot be deleted. Archive the event instead."
+    );
+  }
+
+  await recordAttendanceEventHistory(supabase, {
+    eventId: null,
+    eventTitle: ev.title,
+    action: "Deleted",
+    performedBy: actor.id,
+    performedByName: actor.name,
+    reason: reason ?? null,
+    details: {
+      deleted_event_id: ev.id,
+      event_type: ev.event_type,
+      event_date: ev.event_date,
+      record_count: recordCount,
+    },
+  });
+
+  const { error } = await supabase
+    .from("attendance_events")
+    .delete()
+    .eq("id", eventId);
+
+  if (error) {
+    throw new Error(`Failed to delete attendance event: ${error.message}`);
+  }
 }
 
 export async function createSpecialAttendanceEvent(
@@ -92,8 +498,22 @@ export async function createSpecialAttendanceEvent(
     eventDate: string;
     description?: string | null;
     createdBy: string;
+    createdByName?: string;
+    forceCreate?: boolean;
   }
-): Promise<AttendanceEvent> {
+): Promise<{ event: AttendanceEvent; isDuplicate: boolean }> {
+  if (!input.forceCreate) {
+    const existing = await findDuplicateAttendanceEvent(supabase, {
+      eventType: "special_event",
+      eventDate: input.eventDate,
+      level: null,
+      gatheringType: null,
+    });
+    if (existing) {
+      return { event: existing, isDuplicate: true };
+    }
+  }
+
   const { data, error } = await supabase
     .from("attendance_events")
     .insert({
@@ -102,6 +522,8 @@ export async function createSpecialAttendanceEvent(
       level: null,
       event_date: input.eventDate,
       description: input.description?.trim() || null,
+      status: "Open",
+      is_archived: false,
       is_active: true,
       created_by: input.createdBy,
     })
@@ -114,7 +536,20 @@ export async function createSpecialAttendanceEvent(
     );
   }
 
-  return data as AttendanceEvent;
+  const event = data as AttendanceEvent;
+  await recordAttendanceEventHistory(supabase, {
+    eventId: event.id,
+    eventTitle: event.title,
+    action: "Created",
+    performedBy: input.createdBy,
+    performedByName: input.createdByName ?? "User",
+    details: {
+      event_type: event.event_type,
+      event_date: event.event_date,
+    },
+  });
+
+  return { event, isDuplicate: false };
 }
 
 export async function getEventAttendanceRecords(
@@ -130,7 +565,35 @@ export async function getEventAttendanceRecords(
   if (error || !data) {
     return [];
   }
-  return data as AttendanceRecord[];
+
+  const records = data as AttendanceRecord[];
+  const profileIds = Array.from(
+    new Set(
+      records.map((r) => r.profile_id).filter((id): id is string => Boolean(id))
+    )
+  );
+  if (profileIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, personal_level")
+      .in("id", profileIds);
+    if (profiles) {
+      const personalLevelById = new Map<string, string | null>();
+      for (const p of profiles as Array<{
+        id: string;
+        personal_level: string | null;
+      }>) {
+        personalLevelById.set(p.id, p.personal_level);
+      }
+      for (const r of records) {
+        if (r.profile_id && personalLevelById.has(r.profile_id)) {
+          r.level = personalLevelById.get(r.profile_id) ?? null;
+        }
+      }
+    }
+  }
+
+  return records;
 }
 
 export async function searchUnifiedAttendanceSubjects(
@@ -174,7 +637,7 @@ export async function searchUnifiedAttendanceSubjects(
     let profilesQuery = supabase
       .from("profiles")
       .select(
-        "id, full_name, username, assigned_level, assigned_cross_zone, role"
+        "id, full_name, username, personal_level, assigned_cross_zone, role"
       )
       .eq("approval_status", "approved")
       .eq("status", "Active")
@@ -224,7 +687,7 @@ export async function searchUnifiedAttendanceSubjects(
       person_id: null,
       profile_id: pr.id as string,
       name: displayName,
-      level: (pr.assigned_level as string | null) ?? null,
+      level: (pr.personal_level as string | null) ?? null,
       cross_zone: (pr.assigned_cross_zone as string | null) ?? null,
       engagement_stage: "Minister",
       source: "minister",
@@ -244,6 +707,18 @@ export async function markAttendanceCheckIn(
     checkedInBy: string;
   }
 ): Promise<AttendanceRecord> {
+  const { data: eventRow } = await supabase
+    .from("attendance_events")
+    .select("status")
+    .eq("id", input.eventId)
+    .single();
+
+  if (eventRow?.status === "Closed") {
+    throw new Error(
+      "This attendance event is closed. Only an Admin or Pastor can reopen it."
+    );
+  }
+
   // Check if already checked in to avoid duplicate error
   let existingQuery = supabase
     .from("attendance_records")
@@ -388,6 +863,7 @@ export async function getAttendanceReportsData(
     .from("attendance_events")
     .select(EVENT_COLUMNS)
     .eq("is_active", true)
+    .eq("is_archived", false)
     .order("event_date", { ascending: true });
 
   if (filters.year !== "all" && filters.month !== "all") {
@@ -426,6 +902,27 @@ export async function getAttendanceReportsData(
     .in("event_id", eventIds);
 
   const records = (recordRows ?? []) as AttendanceRecord[];
+  const profileIds = Array.from(
+    new Set(
+      records.map((r) => r.profile_id).filter((id): id is string => Boolean(id))
+    )
+  );
+  const personalLevelByProfileId = new Map<string, string | null>();
+  if (profileIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, personal_level")
+      .in("id", profileIds);
+    if (profiles) {
+      for (const p of profiles as Array<{
+        id: string;
+        personal_level: string | null;
+      }>) {
+        personalLevelByProfileId.set(p.id, p.personal_level);
+      }
+    }
+  }
+
   const countByEvent = new Map<string, number>();
   const levelMap = new Map<string, number>();
   for (const lvl of ATTENDANCE_GATHERING_LEVELS) {
@@ -442,8 +939,13 @@ export async function getAttendanceReportsData(
 
   for (const r of records) {
     countByEvent.set(r.event_id, (countByEvent.get(r.event_id) ?? 0) + 1);
-    if (r.level) {
-      levelMap.set(r.level, (levelMap.get(r.level) ?? 0) + 1);
+    const effectiveLevel =
+      r.profile_id && personalLevelByProfileId.has(r.profile_id)
+        ? personalLevelByProfileId.get(r.profile_id)
+        : r.level;
+    const bucket = personalLevelToAttendanceBucket(effectiveLevel);
+    if (bucket) {
+      levelMap.set(bucket, (levelMap.get(bucket) ?? 0) + 1);
     }
     if (r.cross_zone) {
       const churchName = churchByZone.get(r.cross_zone) ?? "Unassigned Church";
@@ -452,7 +954,10 @@ export async function getAttendanceReportsData(
   }
 
   const sundayMap = new Map<string, number>();
-  const gatheringMap = new Map<string, number>();
+  const gatheringMap = new Map<
+    string,
+    { title: string; level: string | null; gathering_type: string | null; count: number }
+  >();
   const specialEventTotals: Array<{
     title: string;
     event_date: string;
@@ -464,8 +969,21 @@ export async function getAttendanceReportsData(
     if (ev.event_type === "sunday_service") {
       sundayMap.set(ev.event_date, (sundayMap.get(ev.event_date) ?? 0) + cnt);
     } else if (ev.event_type === "gathering") {
-      const label = ev.level || ev.title;
-      gatheringMap.set(label, (gatheringMap.get(label) ?? 0) + cnt);
+      const levelLabel = ev.level || ev.title;
+      const key = `${levelLabel}::${ev.gathering_type ?? ""}`;
+      const existing = gatheringMap.get(key);
+      if (existing) {
+        existing.count += cnt;
+      } else {
+        gatheringMap.set(key, {
+          title: ev.gathering_type
+            ? `${levelLabel} — ${ev.gathering_type}`
+            : levelLabel,
+          level: ev.level ?? null,
+          gathering_type: ev.gathering_type ?? null,
+          count: cnt,
+        });
+      }
     } else if (ev.event_type === "special_event") {
       specialEventTotals.push({
         title: ev.title,
@@ -485,9 +1003,7 @@ export async function getAttendanceReportsData(
       return { date, label, count };
     });
 
-  const gatheringTotals = Array.from(gatheringMap.entries()).map(
-    ([title, count]) => ({ title, count })
-  );
+  const gatheringTotals = Array.from(gatheringMap.values());
 
   const byLevel = Array.from(levelMap.entries()).map(([level, count]) => ({
     level,

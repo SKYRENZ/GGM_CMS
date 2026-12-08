@@ -81,12 +81,10 @@ export async function getGatherings(
 export async function getGatheringPeople(
   supabase: SupabaseClient,
   gatheringId: string,
-  _levels: readonly Level[],
+  levels: readonly Level[],
   search?: string,
   scopedCrossZone?: CrossZone | null
 ): Promise<GatheringPersonRow[]> {
-  void _levels;
-
   let memberRows: Array<{ person_id: string; follow_up_flagged?: boolean }> =
     [];
   const primaryRes = await supabase
@@ -128,6 +126,10 @@ export async function getGatheringPeople(
     .is("deleted_at", null)
     .in("id", memberIds)
     .order("full_name", { ascending: true });
+
+  if (levels.length > 0) {
+    query = query.in("level", [...levels]);
+  }
 
   if (scopedCrossZone) {
     query = query.eq("cross_zone", scopedCrossZone);
@@ -295,6 +297,98 @@ export async function addPersonToGatheringDatabase(
 
   if (error) {
     throw new Error(`Failed to add person to gathering: ${error.message}`);
+  }
+}
+
+export async function removePersonFromGathering(
+  supabase: SupabaseClient,
+  gatheringId: string,
+  personId: string
+): Promise<void> {
+  const { error } = await supabase
+    .from("gathering_members")
+    .delete()
+    .eq("gathering_id", gatheringId)
+    .eq("person_id", personId);
+
+  if (error) {
+    throw new Error(
+      `Failed to remove person from gathering: ${error.message}`
+    );
+  }
+}
+
+export async function transferPersonBetweenGatherings(
+  supabase: SupabaseClient,
+  input: {
+    personId: string;
+    fromGatheringId: string;
+    toGatheringId: string;
+    targetLevels: readonly Level[];
+    transferredBy: string | null;
+  }
+): Promise<void> {
+  // 1. Preserve follow_up_flagged status if present
+  const { data: existingMembership } = await supabase
+    .from("gathering_members")
+    .select("follow_up_flagged")
+    .eq("gathering_id", input.fromGatheringId)
+    .eq("person_id", input.personId)
+    .maybeSingle();
+
+  // 2. Remove from source gathering
+  const { error: delError } = await supabase
+    .from("gathering_members")
+    .delete()
+    .eq("gathering_id", input.fromGatheringId)
+    .eq("person_id", input.personId);
+
+  if (delError) {
+    throw new Error(
+      `Failed to remove from current gathering: ${delError.message}`
+    );
+  }
+
+  // 3. Add to target gathering
+  const { error: addError } = await supabase
+    .from("gathering_members")
+    .upsert(
+      {
+        gathering_id: input.toGatheringId,
+        person_id: input.personId,
+        added_by: input.transferredBy,
+        follow_up_flagged: Boolean(existingMembership?.follow_up_flagged),
+      },
+      { onConflict: "gathering_id,person_id" }
+    );
+
+  if (addError) {
+    throw new Error(
+      `Failed to add to target gathering: ${addError.message}`
+    );
+  }
+
+  // 4. Align person's level with target gathering's levels if needed
+  if (input.targetLevels.length > 0) {
+    const { data: personRow } = await supabase
+      .from("people")
+      .select("level")
+      .eq("id", input.personId)
+      .single();
+
+    const currentLevel = personRow?.level as Level | undefined;
+    if (!currentLevel || !input.targetLevels.includes(currentLevel)) {
+      const { error: levelError } = await supabase
+        .from("people")
+        .update({ level: input.targetLevels[0] })
+        .eq("id", input.personId);
+
+      if (levelError) {
+        throw new Error(
+          `Failed to update person's level: ${levelError.message}`
+        );
+      }
+    }
   }
 }
 

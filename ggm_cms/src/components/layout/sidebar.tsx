@@ -342,8 +342,8 @@ function SidebarContent({
                 ? "All Cross Zones & Levels"
                 : profile.role === "member"
                 ? "Read-only access"
-                : profile.assigned_level
-                ? `Level: ${profile.assigned_level}`
+                : profile.assigned_ministry || profile.assigned_level
+                ? `Ministry: ${profile.assigned_ministry ?? profile.assigned_level}`
                 : `Zone: ${profile.assigned_cross_zone}`}
             </p>
           </div>

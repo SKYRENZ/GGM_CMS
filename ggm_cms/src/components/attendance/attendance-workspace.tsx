@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Calendar,
   Check,
@@ -9,12 +11,17 @@ import {
   ChevronDown,
   ChevronUp,
   Church,
+  History,
   Loader2,
+  Lock,
+  Pencil,
   Plus,
   QrCode,
+  RotateCcw,
   Search,
   Sparkles,
   Star,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -40,24 +47,41 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  archiveAttendanceEventAction,
   createSpecialEventAction,
+  deleteAttendanceEventAction,
+  fetchArchivedAttendanceEventsAction,
+  fetchAttendanceEventHistoryAction,
   fetchAttendanceEventsAction,
   fetchEventAttendanceRecordsAction,
+  finishAttendanceEventAction,
   markAttendanceBatchAction,
   openAttendanceSessionAction,
   quickAddVisitorAction,
   removeAttendanceCheckInAction,
+  reopenAttendanceEventAction,
+  restoreAttendanceEventAction,
   searchAttendanceSubjectsAction,
+  updateAttendanceEventAction,
 } from "@/app/(dashboard)/attendance/actions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
-import { canCreateSpecialEvent, canMarkAttendance } from "@/lib/auth/permissions";
+import {
+  canCreateSpecialEvent,
+  canManageClosedAttendanceEvent,
+  canMarkAttendance,
+  canReopenAttendanceEvent,
+} from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 import { LEVELS } from "@/types/people";
 import {
   ATTENDANCE_GATHERING_LEVELS,
+  GATHERING_TYPES_BY_LEVEL,
+  personalLevelToAttendanceBucket,
   SPECIAL_EVENT_PRESETS,
   type AttendanceEvent,
+  type AttendanceEventHistory,
   type AttendanceEventType,
+  type AttendanceLevelBucket,
   type AttendanceRecord,
   type UnifiedAttendanceSubject,
 } from "@/types/attendance";
@@ -118,7 +142,8 @@ export function AttendanceWorkspace({
   crossZones = [],
 }: AttendanceWorkspaceProps) {
   const canCreateSpecial = canCreateSpecialEvent(userRole);
-  const canCheckIn = canMarkAttendance(userRole);
+  const canReopen = canReopenAttendanceEvent(userRole);
+  const canManageClosed = canManageClosedAttendanceEvent(userRole);
   const currentSundayIso = React.useMemo(
     () => getCurrentSundayIso(initialDate),
     [initialDate]
@@ -133,11 +158,73 @@ export function AttendanceWorkspace({
     React.useState<AttendanceEventType | null>(null);
   const [selectedGatheringLevel, setSelectedGatheringLevel] =
     React.useState<string>(ATTENDANCE_GATHERING_LEVELS[0]);
+  const [gatheringModalStep, setGatheringModalStep] = React.useState<
+    "level" | "type"
+  >("level");
+  const [selectedGatheringType, setSelectedGatheringType] = React.useState<
+    string | null
+  >(null);
   const [sundayDate, setSundayDate] = React.useState(currentSundayIso);
   const [gatheringDate, setGatheringDate] = React.useState(initialDate);
   const [activeEvent, setActiveEvent] = React.useState<AttendanceEvent | null>(
     null
   );
+  const isEventClosed = activeEvent?.status === "Closed";
+  const canCheckIn = canMarkAttendance(userRole) && !isEventClosed;
+  const [isFinishModalOpen, setIsFinishModalOpen] = React.useState(false);
+  const [isFinishingEvent, setIsFinishingEvent] = React.useState(false);
+  const [isReopeningEvent, setIsReopeningEvent] = React.useState(false);
+
+  // Duplicate Protection modal
+  const [duplicatePrompt, setDuplicatePrompt] = React.useState<{
+    existing: AttendanceEvent;
+    pending:
+      | {
+          kind: "session";
+          eventType: AttendanceEventType;
+          title: string;
+          level: string | null;
+          gatheringType: string | null;
+          eventDate: string;
+        }
+      | {
+          kind: "special";
+          title: string;
+          eventDate: string;
+        };
+  } | null>(null);
+
+  // Edit Event modal
+  const [isEditEventOpen, setIsEditEventOpen] = React.useState(false);
+  const [editTitle, setEditTitle] = React.useState("");
+  const [editEventType, setEditEventType] =
+    React.useState<AttendanceEventType>("sunday_service");
+  const [editEventDate, setEditEventDate] = React.useState(initialDate);
+  const [editLevel, setEditLevel] = React.useState<string>("");
+  const [editGatheringType, setEditGatheringType] = React.useState<string>("");
+  const [editReason, setEditReason] = React.useState("");
+  const [isSavingEdit, setIsSavingEdit] = React.useState(false);
+
+  // Archive / Delete Event modal
+  const [lifecycleActionModal, setLifecycleActionModal] = React.useState<
+    "archive" | "delete" | null
+  >(null);
+  const [lifecycleReason, setLifecycleReason] = React.useState("");
+  const [isRunningLifecycle, setIsRunningLifecycle] = React.useState(false);
+
+  // Archived Events modal
+  const [isArchivedModalOpen, setIsArchivedModalOpen] = React.useState(false);
+  const [archivedEvents, setArchivedEvents] = React.useState<AttendanceEvent[]>(
+    []
+  );
+  const [isLoadingArchived, setIsLoadingArchived] = React.useState(false);
+
+  // Event History modal
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = React.useState(false);
+  const [historyItems, setHistoryItems] = React.useState<
+    AttendanceEventHistory[]
+  >([]);
+  const [isLoadingHistory, setIsLoadingHistory] = React.useState(false);
   const [records, setRecords] = React.useState<AttendanceRecord[]>([]);
   const [isLoadingSession, setIsLoadingSession] = React.useState(false);
 
@@ -223,7 +310,10 @@ export function AttendanceWorkspace({
     };
   }, [activeEvent, trimmedSearch, includePeople, includeMinisters, includeMembers]);
 
-  async function handleOpenSundayService(targetDate = sundayDate) {
+  async function handleOpenSundayService(
+    targetDate = sundayDate,
+    forceCreate = false
+  ) {
     setSelectionModalType(null);
     setSundayDate(targetDate);
     setIncludePeople(true);
@@ -235,12 +325,30 @@ export function AttendanceWorkspace({
       title: "Sunday Service",
       level: null,
       eventDate: targetDate,
+      forceCreate,
     });
     setIsLoadingSession(false);
     if (!res.success || !res.data) {
       toast.error(res.error ?? "Failed to open Sunday Service.");
       return;
     }
+    if (res.isDuplicate && !forceCreate) {
+      setDuplicatePrompt({
+        existing: res.data,
+        pending: {
+          kind: "session",
+          eventType: "sunday_service",
+          title: "Sunday Service",
+          level: null,
+          gatheringType: null,
+          eventDate: targetDate,
+        },
+      });
+      return;
+    }
+    setEvents((prev) =>
+      prev.some((e) => e.id === res.data!.id) ? prev : [res.data!, ...prev]
+    );
     setActiveEvent(res.data);
     setQueue([]);
     setSearchQuery("");
@@ -250,30 +358,133 @@ export function AttendanceWorkspace({
 
   async function handleOpenGathering(
     level: string,
-    targetDate = gatheringDate
+    targetDate = gatheringDate,
+    gatheringType: string | null = null,
+    forceCreate = false
   ) {
     setSelectionModalType(null);
+    setGatheringModalStep("level");
     setSelectedGatheringLevel(level);
+    setSelectedGatheringType(gatheringType);
     setGatheringDate(targetDate);
     setIncludePeople(true);
     setIncludeMinisters(false);
     setIsLoadingSession(true);
+    const title = gatheringType
+      ? `${level} — ${gatheringType}`
+      : `${level} Gathering`;
     const res = await openAttendanceSessionAction({
       eventType: "gathering",
-      title: `${level} Gathering`,
+      title,
       level,
+      gatheringType,
       eventDate: targetDate,
+      forceCreate,
     });
     setIsLoadingSession(false);
     if (!res.success || !res.data) {
       toast.error(res.error ?? "Failed to open Gathering session.");
       return;
     }
+    if (res.isDuplicate && !forceCreate) {
+      setDuplicatePrompt({
+        existing: res.data,
+        pending: {
+          kind: "session",
+          eventType: "gathering",
+          title,
+          level,
+          gatheringType,
+          eventDate: targetDate,
+        },
+      });
+      return;
+    }
+    setEvents((prev) =>
+      prev.some((e) => e.id === res.data!.id) ? prev : [res.data!, ...prev]
+    );
     setActiveEvent(res.data);
     setQueue([]);
     setSearchQuery("");
     setMobileSummaryOpen(false);
     await loadRecords(res.data.id);
+  }
+
+  async function handleFinishAttendance() {
+    if (!activeEvent) return;
+    setIsFinishingEvent(true);
+    const res = await finishAttendanceEventAction(activeEvent.id);
+    setIsFinishingEvent(false);
+    if (!res.success || !res.data) {
+      toast.error(res.error ?? "Failed to finish attendance.");
+      return;
+    }
+    setActiveEvent(res.data);
+    setEvents((prev) =>
+      prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
+    );
+    setQueue([]);
+    setIsFinishModalOpen(false);
+    toast.success("Attendance event closed.");
+  }
+
+  async function handleReopenEvent() {
+    if (!activeEvent) return;
+    setIsReopeningEvent(true);
+    const res = await reopenAttendanceEventAction(activeEvent.id);
+    setIsReopeningEvent(false);
+    if (!res.success || !res.data) {
+      toast.error(res.error ?? "Failed to reopen event.");
+      return;
+    }
+    setActiveEvent(res.data);
+    setEvents((prev) =>
+      prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
+    );
+    toast.success("Attendance event reopened.");
+  }
+
+  React.useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key === "Enter" &&
+        activeEvent &&
+        !isLoadingSession &&
+        canCheckIn
+      ) {
+        e.preventDefault();
+        setIsFinishModalOpen(true);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeEvent, isLoadingSession, canCheckIn]);
+
+  async function handleResumeOpenEvent(ev: AttendanceEvent) {
+    setSelectionModalType(null);
+    if (ev.event_type === "sunday_service") {
+      setSundayDate(ev.event_date);
+      setIncludePeople(true);
+      setIncludeMinisters(true);
+      setIncludeMembers(true);
+    } else if (ev.event_type === "gathering") {
+      setGatheringDate(ev.event_date);
+      if (ev.level) setSelectedGatheringLevel(ev.level);
+      setSelectedGatheringType(ev.gathering_type ?? null);
+      setIncludePeople(true);
+      setIncludeMinisters(false);
+    } else {
+      setIncludePeople(true);
+      setIncludeMinisters(true);
+    }
+    setIsLoadingSession(true);
+    setActiveEvent(ev);
+    setQueue([]);
+    setSearchQuery("");
+    setMobileSummaryOpen(false);
+    await loadRecords(ev.id);
+    setIsLoadingSession(false);
   }
 
   async function handleSelectSpecialEvent(ev: AttendanceEvent) {
@@ -289,7 +500,10 @@ export function AttendanceWorkspace({
     setIsLoadingSession(false);
   }
 
-  async function handleCreateSpecialEvent(e: React.FormEvent) {
+  async function handleCreateSpecialEvent(
+    e: React.FormEvent,
+    forceCreate = false
+  ) {
     e.preventDefault();
     if (!specialTitle.trim()) {
       toast.error("Please enter an event name.");
@@ -299,10 +513,23 @@ export function AttendanceWorkspace({
     const res = await createSpecialEventAction({
       title: specialTitle,
       eventDate: specialDate,
+      forceCreate,
     });
     setIsCreatingSpecial(false);
     if (!res.success || !res.data) {
       toast.error(res.error ?? "Failed to create special event.");
+      return;
+    }
+    if (res.isDuplicate && !forceCreate) {
+      setIsCreateSpecialOpen(false);
+      setDuplicatePrompt({
+        existing: res.data,
+        pending: {
+          kind: "special",
+          title: specialTitle,
+          eventDate: specialDate,
+        },
+      });
       return;
     }
     toast.success(`Created ${res.data.title}.`);
@@ -312,6 +539,121 @@ export function AttendanceWorkspace({
     await handleSelectSpecialEvent(res.data);
   }
 
+  function openEditEventModal() {
+    if (!activeEvent) return;
+    setEditTitle(activeEvent.title);
+    setEditEventType(activeEvent.event_type);
+    setEditEventDate(activeEvent.event_date);
+    setEditLevel(activeEvent.level ?? "");
+    setEditGatheringType(activeEvent.gathering_type ?? "");
+    setEditReason("");
+    setIsEditEventOpen(true);
+  }
+
+  async function handleSaveEditEvent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeEvent || !editTitle.trim()) {
+      toast.error("Event name is required.");
+      return;
+    }
+    setIsSavingEdit(true);
+    const res = await updateAttendanceEventAction(activeEvent.id, {
+      title: editTitle,
+      eventType: editEventType,
+      eventDate: editEventDate,
+      level: editEventType === "gathering" ? editLevel || null : null,
+      gatheringType:
+        editEventType === "gathering" ? editGatheringType || null : null,
+      reason: editReason,
+    });
+    setIsSavingEdit(false);
+    if (!res.success || !res.data) {
+      toast.error(res.error ?? "Failed to update event.");
+      return;
+    }
+    setActiveEvent(res.data);
+    setEvents((prev) =>
+      prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
+    );
+    setIsEditEventOpen(false);
+    toast.success("Attendance event updated.");
+  }
+
+  async function handleConfirmLifecycleAction() {
+    if (!activeEvent || !lifecycleActionModal) return;
+    setIsRunningLifecycle(true);
+    if (lifecycleActionModal === "archive") {
+      const res = await archiveAttendanceEventAction(
+        activeEvent.id,
+        lifecycleReason
+      );
+      setIsRunningLifecycle(false);
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to archive event.");
+        return;
+      }
+      setEvents((prev) => prev.filter((ev) => ev.id !== activeEvent.id));
+      setActiveEvent(null);
+      setRecords([]);
+      setQueue([]);
+      setLifecycleActionModal(null);
+      setLifecycleReason("");
+      toast.success("Event archived.");
+    } else {
+      const res = await deleteAttendanceEventAction(
+        activeEvent.id,
+        lifecycleReason
+      );
+      setIsRunningLifecycle(false);
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to delete event.");
+        return;
+      }
+      setEvents((prev) => prev.filter((ev) => ev.id !== activeEvent.id));
+      setActiveEvent(null);
+      setRecords([]);
+      setQueue([]);
+      setLifecycleActionModal(null);
+      setLifecycleReason("");
+      toast.success("Event deleted.");
+    }
+  }
+
+  async function handleOpenArchivedModal() {
+    setIsArchivedModalOpen(true);
+    setIsLoadingArchived(true);
+    const res = await fetchArchivedAttendanceEventsAction();
+    setIsLoadingArchived(false);
+    if (res.success && res.data) {
+      setArchivedEvents(res.data);
+    } else {
+      toast.error(res.error ?? "Failed to load archived events.");
+    }
+  }
+
+  async function handleRestoreArchivedEvent(ev: AttendanceEvent) {
+    const res = await restoreAttendanceEventAction(ev.id);
+    if (!res.success || !res.data) {
+      toast.error(res.error ?? "Failed to restore event.");
+      return;
+    }
+    setArchivedEvents((prev) => prev.filter((item) => item.id !== ev.id));
+    setEvents((prev) => [res.data!, ...prev]);
+    toast.success(`Restored ${ev.title}.`);
+  }
+
+  async function handleOpenHistoryModal(eventId?: string) {
+    setIsHistoryModalOpen(true);
+    setIsLoadingHistory(true);
+    const res = await fetchAttendanceEventHistoryAction(eventId);
+    setIsLoadingHistory(false);
+    if (res.success && res.data) {
+      setHistoryItems(res.data);
+    } else {
+      toast.error(res.error ?? "Failed to load event history.");
+    }
+  }
+
   function openQuickAddModal() {
     setVisitorName(trimmedSearch);
     const defaultLevel =
@@ -319,9 +661,7 @@ export function AttendanceWorkspace({
         ? activeEvent.level
         : activeEvent?.level === "Adult & Young Adult"
           ? "Young Adult"
-          : activeEvent?.level === "Kids Story"
-            ? "Kids"
-            : "Youth";
+          : "Youth";
     setVisitorLevel(defaultLevel);
     setVisitorZone("__none__");
     setIsQuickAddOpen(true);
@@ -410,8 +750,9 @@ export function AttendanceWorkspace({
       counts.set(lvl, 0);
     }
     for (const r of records) {
-      if (r.level && counts.has(r.level)) {
-        counts.set(r.level, (counts.get(r.level) ?? 0) + 1);
+      const bucket = personalLevelToAttendanceBucket(r.level);
+      if (bucket && counts.has(bucket)) {
+        counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
       }
     }
     const maxCount = Math.max(1, ...Array.from(counts.values()));
@@ -427,6 +768,11 @@ export function AttendanceWorkspace({
     [events]
   );
 
+  const openEvents = React.useMemo(
+    () => events.filter((e) => e.status !== "Closed"),
+    [events]
+  );
+
   const hasAttendanceStarted = records.length > 0;
 
   return (
@@ -434,10 +780,18 @@ export function AttendanceWorkspace({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
               Attendance
             </h1>
+            {activeEvent && (
+              <Badge
+                variant={isEventClosed ? "secondary" : "success"}
+                className="text-[11px] font-semibold"
+              >
+                {isEventClosed ? "Closed" : "Open"}
+              </Badge>
+            )}
             {recentUpdateLabel && (
               <Badge
                 variant="secondary"
@@ -485,13 +839,94 @@ export function AttendanceWorkspace({
                 onChange={(e) => {
                   const next = e.target.value;
                   if (next && activeEvent.level) {
-                    void handleOpenGathering(activeEvent.level, next);
+                    void handleOpenGathering(
+                      activeEvent.level,
+                      next,
+                      activeEvent.gathering_type ?? null
+                    );
                   }
                 }}
                 aria-label="Gathering Date"
                 className="bg-transparent text-xs font-medium focus:outline-none"
               />
             </div>
+          )}
+          {activeEvent && canCheckIn && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={openEditEventModal}
+              title="Edit Event"
+            >
+              <Pencil className="h-4 w-4" />
+              Edit
+            </Button>
+          )}
+          {activeEvent &&
+            (canCheckIn || (isEventClosed && canManageClosed)) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setLifecycleReason("");
+                  setLifecycleActionModal("archive");
+                }}
+                title="Archive or Delete Event"
+              >
+                <Archive className="h-4 w-4" />
+                Archive
+              </Button>
+            )}
+          {activeEvent && canCheckIn && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setIsFinishModalOpen(true)}
+              className="hidden sm:inline-flex"
+              title="Finish Attendance (Ctrl + Enter)"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Finish Attendance
+            </Button>
+          )}
+          {activeEvent && isEventClosed && canReopen && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isReopeningEvent}
+              onClick={() => void handleReopenEvent()}
+            >
+              {isReopeningEvent ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="h-4 w-4" />
+              )}
+              Reopen Event
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => void handleOpenHistoryModal(activeEvent?.id)}
+            title="Attendance Event History"
+          >
+            <History className="h-4 w-4" />
+            History
+          </Button>
+          {!activeEvent && canManageClosed && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void handleOpenArchivedModal()}
+            >
+              <Archive className="h-4 w-4" />
+              Archived
+            </Button>
           )}
           {activeEvent && (
             <Button
@@ -513,7 +948,8 @@ export function AttendanceWorkspace({
 
       {/* STEP 1: Select Event (Only 3 large cards; event options open in floating panel) */}
       {!activeEvent && !isLoadingSession && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {/* 1. Sunday Service (Primary) */}
           <button
             type="button"
@@ -540,7 +976,11 @@ export function AttendanceWorkspace({
           {/* 2. Gatherings */}
           <button
             type="button"
-            onClick={() => setSelectionModalType("gathering")}
+            onClick={() => {
+              setGatheringModalStep("level");
+              setSelectedGatheringType(null);
+              setSelectionModalType("gathering");
+            }}
             className="flex cursor-pointer flex-col justify-between rounded-2xl border border-border bg-card p-6 text-left shadow-xs transition-all hover:border-primary hover:bg-primary/5 hover:shadow-md"
           >
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
@@ -550,7 +990,7 @@ export function AttendanceWorkspace({
             <div className="mt-4">
               <h2 className="text-xl font-bold">Gatherings</h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                Adult &amp; Young Adult, Singles, Youth, Bridging, Kids Story.
+                Adult &amp; Young Adult, Singles, Youth, Bridging, Kids.
               </p>
             </div>
           </button>
@@ -578,6 +1018,40 @@ export function AttendanceWorkspace({
             </div>
           </button>
         </div>
+
+          {/* Open Attendance Shortcut */}
+          {openEvents.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Open Attendance ({openEvents.length})
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {openEvents.map((ev) => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => void handleResumeOpenEvent(ev)}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left shadow-xs transition-all hover:border-primary/50 hover:bg-primary/5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">
+                        {ev.title}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {formatLongDate(ev.event_date)}
+                      </p>
+                    </div>
+                    <Badge variant="success" className="shrink-0 text-[10px]">
+                      Open
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Loading Event Session */}
@@ -592,7 +1066,32 @@ export function AttendanceWorkspace({
 
       {/* STEP 2: Active Event Check-In Workflow */}
       {activeEvent && !isLoadingSession && (
-        <div className="space-y-6">
+        <div className={cn("space-y-6", canCheckIn && "pb-20 sm:pb-0")}>
+          {isEventClosed && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Lock className="h-4 w-4 shrink-0" />
+                <span>
+                  This attendance event is <strong className="text-foreground">Closed</strong>.
+                  {canReopen
+                    ? " You can reopen it to resume recording."
+                    : " Only an Admin or Pastor can reopen it."}
+                </span>
+              </div>
+              {canReopen && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isReopeningEvent}
+                  onClick={() => void handleReopenEvent()}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reopen Event
+                </Button>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Search Person + Attendance Queue */}
             <div className="space-y-4 lg:col-span-7">
@@ -1122,59 +1621,167 @@ export function AttendanceWorkspace({
               </div>
             )}
 
-            {selectionModalType === "gathering" && (
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Choose Gathering</Label>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {ATTENDANCE_GATHERING_LEVELS.map((lvl) => {
-                      const selected = selectedGatheringLevel === lvl;
-                      return (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setSelectedGatheringLevel(lvl)}
-                          className={cn(
-                            "flex w-full cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition-colors",
-                            selected
-                              ? "border-primary bg-primary/10 text-primary"
-                              : "border-border bg-background hover:border-primary/40"
-                          )}
-                        >
-                          <span>{lvl}</span>
-                          {selected && <Check className="h-4 w-4" />}
-                        </button>
-                      );
-                    })}
+            {selectionModalType === "gathering" && (() => {
+              const subTypes =
+                GATHERING_TYPES_BY_LEVEL[
+                  selectedGatheringLevel as AttendanceLevelBucket
+                ];
+              const showTypeStep =
+                gatheringModalStep === "type" && subTypes && subTypes.length > 0;
+
+              if (showTypeStep) {
+                return (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                          {selectedGatheringLevel} Ministry
+                        </p>
+                        <Label className="text-xs text-muted-foreground">
+                          Choose Gathering Type
+                        </Label>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setGatheringModalStep("level")}
+                      >
+                        <ArrowLeft className="mr-1 h-3 w-3" />
+                        Back
+                      </Button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {subTypes.map((gt) => {
+                        const selected = selectedGatheringType === gt;
+                        return (
+                          <button
+                            key={gt}
+                            type="button"
+                            onClick={() => setSelectedGatheringType(gt)}
+                            className={cn(
+                              "flex w-full cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition-colors",
+                              selected
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-background hover:border-primary/40"
+                            )}
+                          >
+                            <span>{gt}</span>
+                            {selected && <Check className="h-4 w-4" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="gathering-type-date" className="text-xs">
+                        Date
+                      </Label>
+                      <Input
+                        id="gathering-type-date"
+                        type="date"
+                        value={gatheringDate}
+                        onChange={(e) => setGatheringDate(e.target.value)}
+                      />
+                    </div>
+
+                    <Button
+                      type="button"
+                      className="w-full"
+                      disabled={!selectedGatheringType}
+                      onClick={() =>
+                        void handleOpenGathering(
+                          selectedGatheringLevel,
+                          gatheringDate,
+                          selectedGatheringType
+                        )
+                      }
+                    >
+                      Continue
+                    </Button>
                   </div>
-                </div>
+                );
+              }
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="gathering-modal-date" className="text-xs">
-                    Date
-                  </Label>
-                  <Input
-                    id="gathering-modal-date"
-                    type="date"
-                    value={gatheringDate}
-                    onChange={(e) => setGatheringDate(e.target.value)}
-                  />
-                </div>
+              return (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Choose Gathering</Label>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {ATTENDANCE_GATHERING_LEVELS.map((lvl) => {
+                        const selected = selectedGatheringLevel === lvl;
+                        const hasSubTypes = Boolean(
+                          GATHERING_TYPES_BY_LEVEL[lvl]?.length
+                        );
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => {
+                              setSelectedGatheringLevel(lvl);
+                              if (hasSubTypes) {
+                                setSelectedGatheringType(
+                                  GATHERING_TYPES_BY_LEVEL[lvl]![0]
+                                );
+                                setGatheringModalStep("type");
+                              } else {
+                                setSelectedGatheringType(null);
+                              }
+                            }}
+                            className={cn(
+                              "flex w-full cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition-colors",
+                              selected
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-background hover:border-primary/40"
+                            )}
+                          >
+                            <span>{lvl}</span>
+                            {selected && <Check className="h-4 w-4" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                <Button
-                  type="button"
-                  className="w-full"
-                  onClick={() =>
-                    void handleOpenGathering(
-                      selectedGatheringLevel,
-                      gatheringDate
-                    )
-                  }
-                >
-                  Continue
-                </Button>
-              </div>
-            )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="gathering-modal-date" className="text-xs">
+                      Date
+                    </Label>
+                    <Input
+                      id="gathering-modal-date"
+                      type="date"
+                      value={gatheringDate}
+                      onChange={(e) => setGatheringDate(e.target.value)}
+                    />
+                  </div>
+
+                  <Button
+                    type="button"
+                    className="w-full"
+                    onClick={() => {
+                      const nextSubTypes =
+                        GATHERING_TYPES_BY_LEVEL[
+                          selectedGatheringLevel as AttendanceLevelBucket
+                        ];
+                      if (nextSubTypes && nextSubTypes.length > 0) {
+                        setSelectedGatheringType(nextSubTypes[0]);
+                        setGatheringModalStep("type");
+                        return;
+                      }
+                      void handleOpenGathering(
+                        selectedGatheringLevel,
+                        gatheringDate,
+                        null
+                      );
+                    }}
+                  >
+                    Continue
+                  </Button>
+                </div>
+              );
+            })()}
 
             {selectionModalType === "special_event" && (
               <div className="space-y-4">
@@ -1372,6 +1979,506 @@ export function AttendanceWorkspace({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Finish Attendance Confirmation Summary Modal */}
+      <Dialog open={isFinishModalOpen} onOpenChange={setIsFinishModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Finish Attendance</DialogTitle>
+            <DialogDescription>
+              {activeEvent?.title} &bull;{" "}
+              {activeEvent ? formatLongDate(activeEvent.event_date) : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/5 px-4 py-3">
+              <span className="text-sm font-medium">Present</span>
+              <span className="text-2xl font-bold tabular-nums text-primary">
+                {records.length}
+              </span>
+            </div>
+
+            <div className="divide-y divide-border rounded-xl border border-border">
+              {levelBreakdown.map((item) => (
+                <div
+                  key={item.level}
+                  className="flex items-center justify-between px-4 py-2.5 text-sm"
+                >
+                  <span className="text-muted-foreground">{item.level}</span>
+                  <span className="font-semibold tabular-nums">
+                    {item.count}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Closing this event will lock attendance check-ins. Only an Admin
+              or Pastor can reopen it.
+            </p>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsFinishModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={isFinishingEvent}
+                onClick={() => void handleFinishAttendance()}
+              >
+                {isFinishingEvent && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                Confirm &amp; Finish
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mobile Sticky Footer during active Open attendance recording */}
+      {activeEvent && !isLoadingSession && canCheckIn && (
+        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-border bg-card/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
+          <div>
+            <p className="text-base font-bold tabular-nums leading-tight">
+              {records.length} Present
+            </p>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {activeEvent.title}
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setIsFinishModalOpen(true)}
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            Finish Attendance
+          </Button>
+        </div>
+      )}
+
+      {/* Duplicate Protection Dialog */}
+      <Dialog
+        open={Boolean(duplicatePrompt)}
+        onOpenChange={(open) => {
+          if (!open) setDuplicatePrompt(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Attendance Event Already Exists</DialogTitle>
+            <DialogDescription>
+              A matching event is already recorded for this date and level.
+            </DialogDescription>
+          </DialogHeader>
+          {duplicatePrompt && (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+                <p className="font-semibold">{duplicatePrompt.existing.title}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatLongDate(duplicatePrompt.existing.event_date)} &bull;{" "}
+                  {duplicatePrompt.existing.status}
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const p = duplicatePrompt.pending;
+                    setDuplicatePrompt(null);
+                    if (p.kind === "special") {
+                      setIsCreateSpecialOpen(false);
+                      void createSpecialEventAction({
+                        title: p.title,
+                        eventDate: p.eventDate,
+                        forceCreate: true,
+                      }).then(async (res) => {
+                        if (res.success && res.data) {
+                          setEvents((prev) => [res.data!, ...prev]);
+                          setSpecialTitle("");
+                          await handleSelectSpecialEvent(res.data);
+                        } else {
+                          toast.error(res.error ?? "Failed to create event.");
+                        }
+                      });
+                    } else if (p.eventType === "sunday_service") {
+                      void handleOpenSundayService(p.eventDate, true);
+                    } else if (p.eventType === "gathering" && p.level) {
+                      void handleOpenGathering(
+                        p.level,
+                        p.eventDate,
+                        p.gatheringType,
+                        true
+                      );
+                    }
+                  }}
+                >
+                  Create Anyway
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const existing = duplicatePrompt.existing;
+                    setDuplicatePrompt(null);
+                    void handleResumeOpenEvent(existing);
+                  }}
+                >
+                  Open Existing
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Attendance Event Modal */}
+      <Dialog open={isEditEventOpen} onOpenChange={setIsEditEventOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Attendance Event</DialogTitle>
+            <DialogDescription>
+              Correct event name, date, or event type.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveEditEvent} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-ev-title" className="text-xs">
+                Event Name
+              </Label>
+              <Input
+                id="edit-ev-title"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-ev-type" className="text-xs">
+                  Event Type
+                </Label>
+                <Select
+                  value={editEventType}
+                  onValueChange={(val) =>
+                    setEditEventType(val as AttendanceEventType)
+                  }
+                >
+                  <SelectTrigger id="edit-ev-type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sunday_service">
+                      Sunday Service
+                    </SelectItem>
+                    <SelectItem value="gathering">Gathering</SelectItem>
+                    <SelectItem value="special_event">Special Event</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-ev-date" className="text-xs">
+                  Date
+                </Label>
+                <Input
+                  id="edit-ev-date"
+                  type="date"
+                  value={editEventDate}
+                  onChange={(e) => setEditEventDate(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            {editEventType === "gathering" && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-ev-level" className="text-xs">
+                    Level
+                  </Label>
+                  <Select
+                    value={editLevel || ATTENDANCE_GATHERING_LEVELS[0]}
+                    onValueChange={(val) => {
+                      setEditLevel(val);
+                      setEditGatheringType("");
+                    }}
+                  >
+                    <SelectTrigger id="edit-ev-level">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ATTENDANCE_GATHERING_LEVELS.map((lvl) => (
+                        <SelectItem key={lvl} value={lvl}>
+                          {lvl}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {GATHERING_TYPES_BY_LEVEL[
+                  editLevel as AttendanceLevelBucket
+                ] && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ev-gt" className="text-xs">
+                      Gathering Type
+                    </Label>
+                    <Select
+                      value={editGatheringType || "__none__"}
+                      onValueChange={(val) =>
+                        setEditGatheringType(val === "__none__" ? "" : val)
+                      }
+                    >
+                      <SelectTrigger id="edit-ev-gt">
+                        <SelectValue placeholder="None" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none__">None</SelectItem>
+                        {GATHERING_TYPES_BY_LEVEL[
+                          editLevel as AttendanceLevelBucket
+                        ]!.map((gt) => (
+                          <SelectItem key={gt} value={gt}>
+                            {gt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-ev-reason" className="text-xs">
+                Reason (Optional)
+              </Label>
+              <Input
+                id="edit-ev-reason"
+                value={editReason}
+                onChange={(e) => setEditReason(e.target.value)}
+                placeholder="e.g. Wrong date selected"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsEditEventOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={isSavingEdit}>
+                {isSavingEdit && <Loader2 className="h-4 w-4 animate-spin" />}
+                Save Changes
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Archive / Delete Event Modal */}
+      <Dialog
+        open={Boolean(lifecycleActionModal)}
+        onOpenChange={(open) => {
+          if (!open) setLifecycleActionModal(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {lifecycleActionModal === "delete"
+                ? "Delete Attendance Event"
+                : "Archive Attendance Event"}
+            </DialogTitle>
+            <DialogDescription>
+              {activeEvent?.title} &bull;{" "}
+              {activeEvent ? formatLongDate(activeEvent.event_date) : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  lifecycleActionModal === "archive" ? "default" : "outline"
+                }
+                onClick={() => setLifecycleActionModal("archive")}
+              >
+                <Archive className="h-3.5 w-3.5" />
+                Archive (Preferred)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  lifecycleActionModal === "delete" ? "destructive" : "outline"
+                }
+                disabled={isEventClosed && records.length > 0}
+                onClick={() => setLifecycleActionModal("delete")}
+                title={
+                  isEventClosed && records.length > 0
+                    ? "Closed events with attendance records cannot be deleted"
+                    : "Permanently delete event"
+                }
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Permanently
+              </Button>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              {lifecycleActionModal === "archive"
+                ? "Archiving hides this event from normal views and excludes it from reports. Admins and Pastors can restore it anytime."
+                : "Deleting permanently removes this event. Only events with no attendance records or still Open can be deleted."}
+            </p>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="lifecycle-reason" className="text-xs">
+                Reason (Optional)
+              </Label>
+              <Input
+                id="lifecycle-reason"
+                value={lifecycleReason}
+                onChange={(e) => setLifecycleReason(e.target.value)}
+                placeholder="e.g. Duplicate event, test event, wrong date"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setLifecycleActionModal(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant={
+                  lifecycleActionModal === "delete" ? "destructive" : "default"
+                }
+                disabled={isRunningLifecycle}
+                onClick={() => void handleConfirmLifecycleAction()}
+              >
+                {isRunningLifecycle && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                {lifecycleActionModal === "delete"
+                  ? "Confirm Delete"
+                  : "Confirm Archive"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Archived Events Modal (Admin / Pastor) */}
+      <Dialog open={isArchivedModalOpen} onOpenChange={setIsArchivedModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Archived Attendance Events</DialogTitle>
+            <DialogDescription>
+              Archived events are hidden from normal views and excluded from
+              reports.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+            {isLoadingArchived ? (
+              <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading archived events...
+              </div>
+            ) : archivedEvents.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
+                No archived attendance events.
+              </p>
+            ) : (
+              archivedEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{ev.title}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatLongDate(ev.event_date)} &bull; {ev.status}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleRestoreArchivedEvent(ev)}
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    Restore
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Attendance Event History Modal */}
+      <Dialog open={isHistoryModalOpen} onOpenChange={setIsHistoryModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Attendance Event History</DialogTitle>
+            <DialogDescription>
+              {activeEvent
+                ? `Lifecycle log for ${activeEvent.title}`
+                : "Recent lifecycle actions across attendance events."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+            {isLoadingHistory ? (
+              <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading history...
+              </div>
+            ) : historyItems.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
+                No history entries recorded yet.
+              </p>
+            ) : (
+              historyItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      {item.event_title}
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      {item.action}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-muted-foreground">
+                    By {item.performed_by_name} &bull;{" "}
+                    {new Date(item.created_at).toLocaleString()}
+                  </p>
+                  {item.reason && (
+                    <p className="mt-1 text-foreground">Reason: {item.reason}</p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

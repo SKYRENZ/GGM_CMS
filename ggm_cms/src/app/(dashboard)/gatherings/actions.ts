@@ -13,9 +13,11 @@ import {
   getGatheringMinistryNotes,
   getGatheringPeople,
   getGatherings,
+  removePersonFromGathering,
   saveGatheringAttendance,
   searchExistingPeopleForGathering,
   toggleGatheringMemberFlag,
+  transferPersonBetweenGatherings,
 } from "@/lib/supabase/gatherings";
 import { createPerson } from "@/lib/supabase/people";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -341,6 +343,92 @@ export async function toggleGatheringFollowUpFlagAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to update follow-up flag.",
+    };
+  }
+}
+
+export async function transferGatheringMemberAction(input: {
+  personId: string;
+  fromGatheringId: string;
+  toGatheringId: string;
+}): Promise<GatheringActionResult> {
+  if (input.fromGatheringId === input.toGatheringId) {
+    return { success: false, error: "Please select a different gathering." };
+  }
+  try {
+    const profile = await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const gatherings = await getGatherings(supabase);
+    const fromGathering = gatherings.find(
+      (g) => g.id === input.fromGatheringId
+    );
+    const toGathering = gatherings.find((g) => g.id === input.toGatheringId);
+
+    if (!fromGathering || !toGathering) {
+      return { success: false, error: "Gathering not found." };
+    }
+
+    if (
+      !canManageGathering(profile, fromGathering.levels) &&
+      !canManageGathering(profile, toGathering.levels)
+    ) {
+      return {
+        success: false,
+        error: "You do not have permission to transfer members in this gathering.",
+      };
+    }
+
+    await transferPersonBetweenGatherings(supabase, {
+      personId: input.personId,
+      fromGatheringId: input.fromGatheringId,
+      toGatheringId: input.toGatheringId,
+      targetLevels: toGathering.levels,
+      transferredBy: profile.id,
+    });
+
+    invalidatePeopleCaches({ level: toGathering.levels[0] });
+    revalidatePath("/gatherings");
+    revalidatePath("/cross-zones");
+    revalidatePath("/reports");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to transfer member.",
+    };
+  }
+}
+
+export async function removePersonFromGatheringAction(
+  gatheringId: string,
+  personId: string
+): Promise<GatheringActionResult> {
+  try {
+    const profile = await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+    const gatherings = await getGatherings(supabase);
+    const gathering = gatherings.find((g) => g.id === gatheringId);
+
+    if (!gathering || !canManageGathering(profile, gathering.levels)) {
+      return {
+        success: false,
+        error:
+          "You do not have permission to remove members from this gathering.",
+      };
+    }
+
+    await removePersonFromGathering(supabase, gatheringId, personId);
+    revalidatePath("/gatherings");
+    revalidatePath("/reports");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to remove member from gathering.",
     };
   }
 }

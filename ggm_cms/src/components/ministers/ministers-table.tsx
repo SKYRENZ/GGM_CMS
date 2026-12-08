@@ -109,7 +109,13 @@ export const MinistersTable = React.memo(function MinistersTable({
                   {getUserRoles(minister)
                     .map((r) => ROLE_LABELS[r])
                     .join(", ")}{" "}
-                  &bull; {minister.assigned_level || "All Levels"}
+                  &bull;{" "}
+                  {minister.assigned_ministry ||
+                    minister.assigned_level ||
+                    "All Ministries"}
+                  {minister.personal_level
+                    ? ` • ${minister.personal_level}`
+                    : ""}
                 </p>
               </div>
 
@@ -133,9 +139,9 @@ export const MinistersTable = React.memo(function MinistersTable({
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead>Full Name</TableHead>
               <TableHead>Role</TableHead>
+              <TableHead>Personal Level</TableHead>
+              <TableHead>Assigned Ministry</TableHead>
               <TableHead>Cross Zone</TableHead>
-              <TableHead>Level</TableHead>
-              <TableHead>Mobile Number</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
@@ -168,15 +174,21 @@ export const MinistersTable = React.memo(function MinistersTable({
                       ))}
                     </div>
                   </TableCell>
-                  <TableCell>{minister.assigned_cross_zone}</TableCell>
+                  <TableCell>
+                    {minister.personal_level ? (
+                      <Badge variant="outline">{minister.personal_level}</Badge>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <Badge variant="secondary">
-                      {minister.assigned_level || "All / None"}
+                      {minister.assigned_ministry ||
+                        minister.assigned_level ||
+                        "All / None"}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {minister.mobile_number || "—"}
-                  </TableCell>
+                  <TableCell>{minister.assigned_cross_zone}</TableCell>
                   <TableCell>
                     <Badge variant={isActive ? "success" : "secondary"}>
                       {minister.status}

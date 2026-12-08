@@ -45,11 +45,13 @@ import {
   ListScrollViewport,
   useListSlice,
 } from "@/components/ui/list-container";
-import { CROSS_ZONES, LEVELS, type CrossZone, type Level } from "@/types/people";
+import { CROSS_ZONES, type CrossZone, type Level } from "@/types/people";
 import {
+  ASSIGNED_MINISTRIES,
   ROLE_LABELS,
   USER_ROLES,
   type ApprovalStatus,
+  type AssignedMinistry,
   type AuditLog,
   type UserProfile,
   type UserRole,
@@ -115,6 +117,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
       approval_status?: ApprovalStatus;
       role?: UserRole;
       assigned_cross_zone?: CrossZone;
+      assigned_ministry?: AssignedMinistry | null;
       assigned_level?: Level | null;
     },
     successMessage: string
@@ -403,27 +406,29 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                       </Select>
 
                       <Select
-                        value={user.assigned_level ?? "all"}
+                        value={user.assigned_ministry ?? "all"}
                         disabled={isBusy || !isLevelScoped}
                         onValueChange={(val) =>
                           handleUpdate(
                             user.id,
                             {
-                              assigned_level:
-                                val === "all" ? null : (val as Level),
+                              assigned_ministry:
+                                val === "all"
+                                  ? null
+                                  : (val as AssignedMinistry),
                             },
-                            `Updated ${user.username}'s assigned level.`
+                            `Updated ${user.username}'s assigned ministry.`
                           )
                         }
                       >
                         <SelectTrigger className="h-9">
-                          <SelectValue placeholder="All Levels" />
+                          <SelectValue placeholder="All Ministries" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="all">All Levels</SelectItem>
-                          {LEVELS.map((lvl) => (
-                            <SelectItem key={lvl} value={lvl}>
-                              {lvl}
+                          <SelectItem value="all">All Ministries</SelectItem>
+                          {ASSIGNED_MINISTRIES.map((ministry) => (
+                            <SelectItem key={ministry} value={ministry}>
+                              {ministry}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -477,7 +482,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                     <TableHead>User</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Assigned Cross Zone</TableHead>
-                    <TableHead>Assigned Level</TableHead>
+                    <TableHead>Assigned Ministry</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -565,27 +570,29 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
 
                         <TableCell>
                           <Select
-                            value={user.assigned_level ?? "all"}
+                            value={user.assigned_ministry ?? "all"}
                             disabled={isBusy || !isLevelScoped}
                             onValueChange={(val) =>
                               handleUpdate(
                                 user.id,
                                 {
-                                  assigned_level:
-                                    val === "all" ? null : (val as Level),
+                                  assigned_ministry:
+                                    val === "all"
+                                      ? null
+                                      : (val as AssignedMinistry),
                                 },
-                                `Updated ${user.username}'s assigned level.`
+                                `Updated ${user.username}'s assigned ministry.`
                               )
                             }
                           >
-                            <SelectTrigger className="h-8 w-[140px]">
-                              <SelectValue placeholder="All Levels" />
+                            <SelectTrigger className="h-8 w-[165px]">
+                              <SelectValue placeholder="All Ministries" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="all">All Levels</SelectItem>
-                              {LEVELS.map((lvl) => (
-                                <SelectItem key={lvl} value={lvl}>
-                                  {lvl}
+                              <SelectItem value="all">All Ministries</SelectItem>
+                              {ASSIGNED_MINISTRIES.map((ministry) => (
+                                <SelectItem key={ministry} value={ministry}>
+                                  {ministry}
                                 </SelectItem>
                               ))}
                             </SelectContent>

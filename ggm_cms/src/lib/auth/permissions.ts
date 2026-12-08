@@ -72,19 +72,23 @@ export function canEditPeopleRecord(
 }
 
 export function canManageAccount(
-  actor: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">,
-  target: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">
+  actor: Pick<
+    UserProfile,
+    "role" | "assigned_cross_zone" | "assigned_level"
+  > & { assigned_ministry?: UserProfile["assigned_ministry"] },
+  target: Pick<
+    UserProfile,
+    "role" | "assigned_cross_zone" | "assigned_level"
+  > & { assigned_ministry?: UserProfile["assigned_ministry"] }
 ): boolean {
   if (actor.role === "admin") return true;
   if (!canCreateAccountWithRole(actor.role, target.role)) return false;
 
   if (actor.role === "pastor") return true;
   if (actor.role === "level_pastor" || actor.role === "level_head") {
-    return (
-      !actor.assigned_level ||
-      !target.assigned_level ||
-      actor.assigned_level === target.assigned_level
-    );
+    const actorMinistry = actor.assigned_ministry ?? actor.assigned_level;
+    const targetMinistry = target.assigned_ministry ?? target.assigned_level;
+    return !actorMinistry || !targetMinistry || actorMinistry === targetMinistry;
   }
   if (actor.role === "cross_zone_leader" || actor.role === "leader") {
     return actor.assigned_cross_zone === target.assigned_cross_zone;
@@ -128,12 +132,31 @@ export function canCreateSpecialEvent(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
 }
 
+export function canReopenAttendanceEvent(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
+
+export function canManageClosedAttendanceEvent(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
+
 export function canManageGathering(
-  profile: Pick<UserProfile, "role" | "assigned_level">,
+  profile: Pick<UserProfile, "role" | "assigned_level"> & {
+    assigned_ministry?: UserProfile["assigned_ministry"];
+  },
   gatheringLevels: readonly Level[]
 ): boolean {
   if (profile.role === "admin" || profile.role === "pastor") return true;
   if (profile.role === "level_pastor" || profile.role === "level_head") {
+    if (profile.assigned_ministry) {
+      if (profile.assigned_ministry === "Adult & Young Adult") {
+        return (
+          gatheringLevels.includes("Adult") ||
+          gatheringLevels.includes("Young Adult")
+        );
+      }
+      return gatheringLevels.includes(profile.assigned_ministry as Level);
+    }
     return Boolean(
       profile.assigned_level && gatheringLevels.includes(profile.assigned_level)
     );
@@ -173,7 +196,9 @@ export function canBulkImport(role: UserRole): boolean {
 }
 
 export function getReportScope(
-  profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">
+  profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level"> & {
+    assigned_ministry?: UserProfile["assigned_ministry"];
+  }
 ): {
   lockedCrossZone: CrossZone | null;
   lockedLevel: Level | null;
@@ -187,11 +212,12 @@ export function getReportScope(
     };
   }
   if (profile.role === "level_pastor" || profile.role === "level_head") {
+    const ministryLabel = profile.assigned_ministry ?? profile.assigned_level;
     return {
       lockedCrossZone: null,
       lockedLevel: profile.assigned_level ?? null,
-      scopeLabel: profile.assigned_level
-        ? `${profile.assigned_level} Level (All Churches)`
+      scopeLabel: ministryLabel
+        ? `${ministryLabel} (All Churches)`
         : "All Church Data",
     };
   }

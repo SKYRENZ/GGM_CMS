@@ -11,11 +11,13 @@ import {
   invalidateProfileCaches,
   queueMaterializedViewRefresh,
 } from "@/lib/cache/tags";
-import type {
-  ApprovalStatus,
-  AuditLog,
-  UserProfile,
-  UserRole,
+import {
+  assignedMinistryToLevel,
+  type ApprovalStatus,
+  type AssignedMinistry,
+  type AuditLog,
+  type UserProfile,
+  type UserRole,
 } from "@/types/auth";
 import type { CrossZone, Level } from "@/types/people";
 
@@ -83,6 +85,8 @@ export async function updateUserAccessAction(input: {
   approval_status?: ApprovalStatus;
   role?: UserRole;
   assigned_cross_zone?: CrossZone;
+  personal_level?: Level | null;
+  assigned_ministry?: AssignedMinistry | null;
   assigned_level?: Level | null;
 }): Promise<UsersActionResult<UserProfile>> {
   try {
@@ -111,6 +115,13 @@ export async function updateUserAccessAction(input: {
     if (input.role) payload.role = input.role;
     if (input.assigned_cross_zone) {
       payload.assigned_cross_zone = input.assigned_cross_zone;
+    }
+    if (input.personal_level !== undefined) {
+      payload.personal_level = input.personal_level;
+    }
+    if (input.assigned_ministry !== undefined) {
+      payload.assigned_ministry = input.assigned_ministry;
+      payload.assigned_level = assignedMinistryToLevel(input.assigned_ministry);
     }
     if (input.assigned_level !== undefined) {
       payload.assigned_level = input.assigned_level;
@@ -154,6 +165,23 @@ export async function updateUserAccessAction(input: {
         details: {
           from: existing.assigned_cross_zone,
           to: input.assigned_cross_zone,
+        },
+      });
+    } else if (
+      input.assigned_ministry !== undefined &&
+      existing &&
+      input.assigned_ministry !== existing.assigned_ministry
+    ) {
+      await recordAuditLog(supabase, {
+        action: "Level Reassigned",
+        performedBy: adminProfile.id,
+        performedByUsername: adminProfile.username,
+        targetUserId: target.id,
+        targetUsername: target.username,
+        details: {
+          field: "assigned_ministry",
+          from: existing.assigned_ministry ?? null,
+          to: input.assigned_ministry ?? null,
         },
       });
     } else if (

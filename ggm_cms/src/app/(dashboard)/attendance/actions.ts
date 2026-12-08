@@ -5,23 +5,34 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import {
   canCreateSpecialEvent,
+  canManageClosedAttendanceEvent,
   canMarkAttendance,
+  canReopenAttendanceEvent,
   canViewAttendance,
   canViewReports,
 } from "@/lib/auth/permissions";
 import {
+  archiveAttendanceEvent,
+  closeAttendanceEvent,
   createSpecialAttendanceEvent,
+  deleteAttendanceEvent,
   ensureAttendanceEventSession,
+  getArchivedAttendanceEvents,
+  getAttendanceEventHistory,
   getAttendanceEvents,
   getAttendanceReportsData,
   getEventAttendanceRecords,
   markAttendanceCheckIn,
   quickAddVisitorAndCheckIn,
   removeAttendanceCheckIn,
+  reopenAttendanceEvent,
+  restoreAttendanceEvent,
   searchUnifiedAttendanceSubjects,
+  updateAttendanceEvent,
 } from "@/lib/supabase/attendance";
 import type {
   AttendanceEvent,
+  AttendanceEventHistory,
   AttendanceEventType,
   AttendanceRecord,
   AttendanceReportData,
@@ -33,6 +44,7 @@ import type { ReportFilters } from "@/types/reports";
 export interface AttendanceActionResult<T = void> {
   success: boolean;
   data?: T;
+  isDuplicate?: boolean;
   error?: string;
 }
 
@@ -60,7 +72,9 @@ export async function openAttendanceSessionAction(input: {
   eventType: AttendanceEventType;
   title: string;
   level?: string | null;
+  gatheringType?: string | null;
   eventDate: string;
+  forceCreate?: boolean;
 }): Promise<AttendanceActionResult<AttendanceEvent>> {
   try {
     const profile = await requireApprovedProfile();
@@ -71,12 +85,13 @@ export async function openAttendanceSessionAction(input: {
       };
     }
     const supabase = await createServerSupabaseClient();
-    const event = await ensureAttendanceEventSession(supabase, {
+    const { event, isDuplicate } = await ensureAttendanceEventSession(supabase, {
       ...input,
       createdBy: profile.id,
+      createdByName: profile.full_name || profile.username,
     });
     revalidatePath("/attendance");
-    return { success: true, data: event };
+    return { success: true, data: event, isDuplicate };
   } catch (err) {
     return {
       success: false,
@@ -92,6 +107,7 @@ export async function createSpecialEventAction(input: {
   title: string;
   eventDate: string;
   description?: string | null;
+  forceCreate?: boolean;
 }): Promise<AttendanceActionResult<AttendanceEvent>> {
   try {
     const profile = await requireApprovedProfile();
@@ -105,15 +121,17 @@ export async function createSpecialEventAction(input: {
       return { success: false, error: "Event title is required." };
     }
     const supabase = await createServerSupabaseClient();
-    const created = await createSpecialAttendanceEvent(supabase, {
+    const { event, isDuplicate } = await createSpecialAttendanceEvent(supabase, {
       title: input.title,
       eventDate: input.eventDate,
       description: input.description,
       createdBy: profile.id,
+      createdByName: profile.full_name || profile.username,
+      forceCreate: input.forceCreate,
     });
     revalidatePath("/attendance");
     revalidatePath("/reports/attendance");
-    return { success: true, data: created };
+    return { success: true, data: event, isDuplicate };
   } catch (err) {
     return {
       success: false,
@@ -301,6 +319,258 @@ export async function removeAttendanceCheckInAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to remove check-in.",
+    };
+  }
+}
+
+export async function finishAttendanceEventAction(
+  eventId: string
+): Promise<AttendanceActionResult<AttendanceEvent>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canMarkAttendance(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to finish attendance.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const updated = await closeAttendanceEvent(
+      supabase,
+      eventId,
+      profile.id,
+      profile.full_name || profile.username
+    );
+    revalidatePath("/attendance");
+    revalidatePath("/reports/attendance");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to finish attendance.",
+    };
+  }
+}
+
+export async function reopenAttendanceEventAction(
+  eventId: string,
+  reason?: string | null
+): Promise<AttendanceActionResult<AttendanceEvent>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canReopenAttendanceEvent(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can reopen closed attendance events.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const updated = await reopenAttendanceEvent(
+      supabase,
+      eventId,
+      profile.id,
+      profile.full_name || profile.username,
+      reason
+    );
+    revalidatePath("/attendance");
+    revalidatePath("/reports/attendance");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to reopen event.",
+    };
+  }
+}
+
+export async function updateAttendanceEventAction(
+  eventId: string,
+  input: {
+    title: string;
+    eventType: AttendanceEventType;
+    eventDate: string;
+    level?: string | null;
+    gatheringType?: string | null;
+    reason?: string | null;
+  }
+): Promise<AttendanceActionResult<AttendanceEvent>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canMarkAttendance(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to edit attendance events.",
+      };
+    }
+    if (!input.title.trim()) {
+      return { success: false, error: "Event name is required." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const updated = await updateAttendanceEvent(supabase, eventId, input, {
+      id: profile.id,
+      name: profile.full_name || profile.username,
+    });
+    revalidatePath("/attendance");
+    revalidatePath("/reports/attendance");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to update event.",
+    };
+  }
+}
+
+export async function archiveAttendanceEventAction(
+  eventId: string,
+  reason?: string | null
+): Promise<AttendanceActionResult<AttendanceEvent>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canMarkAttendance(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to archive attendance events.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const { data: ev } = await supabase
+      .from("attendance_events")
+      .select("status")
+      .eq("id", eventId)
+      .single();
+    if (ev?.status === "Closed" && !canManageClosedAttendanceEvent(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can archive closed events.",
+      };
+    }
+    const archived = await archiveAttendanceEvent(
+      supabase,
+      eventId,
+      { id: profile.id, name: profile.full_name || profile.username },
+      reason
+    );
+    revalidatePath("/attendance");
+    revalidatePath("/reports/attendance");
+    return { success: true, data: archived };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to archive event.",
+    };
+  }
+}
+
+export async function restoreAttendanceEventAction(
+  eventId: string,
+  reason?: string | null
+): Promise<AttendanceActionResult<AttendanceEvent>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageClosedAttendanceEvent(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can restore archived events.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const restored = await restoreAttendanceEvent(
+      supabase,
+      eventId,
+      { id: profile.id, name: profile.full_name || profile.username },
+      reason
+    );
+    revalidatePath("/attendance");
+    revalidatePath("/reports/attendance");
+    return { success: true, data: restored };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to restore event.",
+    };
+  }
+}
+
+export async function deleteAttendanceEventAction(
+  eventId: string,
+  reason?: string | null
+): Promise<AttendanceActionResult> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canMarkAttendance(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to delete attendance events.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    await deleteAttendanceEvent(
+      supabase,
+      eventId,
+      {
+        id: profile.id,
+        name: profile.full_name || profile.username,
+        canManageClosed: canManageClosedAttendanceEvent(profile.role),
+      },
+      reason
+    );
+    revalidatePath("/attendance");
+    revalidatePath("/reports/attendance");
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to delete event.",
+    };
+  }
+}
+
+export async function fetchArchivedAttendanceEventsAction(): Promise<
+  AttendanceActionResult<AttendanceEvent[]>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canManageClosedAttendanceEvent(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins and Pastors can view archived events.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const data = await getArchivedAttendanceEvents(supabase);
+    return { success: true, data };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load archived events.",
+    };
+  }
+}
+
+export async function fetchAttendanceEventHistoryAction(
+  eventId?: string
+): Promise<AttendanceActionResult<AttendanceEventHistory[]>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewAttendance(profile.role)) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const data = await getAttendanceEventHistory(supabase, eventId);
+    return { success: true, data };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load event history.",
     };
   }
 }
