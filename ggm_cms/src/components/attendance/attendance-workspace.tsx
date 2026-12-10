@@ -162,7 +162,7 @@ export function AttendanceWorkspace({
   const canCreateSpecial = canCreateSpecialEvent(userRole);
   const canReopen = canReopenAttendanceEvent(userRole);
   const canManageClosed = canManageClosedAttendanceEvent(userRole);
-  const { runWithBackgroundSync } = useSyncStatus();
+  const { runWithBackgroundSync, isOnline } = useSyncStatus();
   const currentSundayIso = React.useMemo(
     () => getCurrentSundayIso(initialDate),
     [initialDate]
@@ -266,6 +266,7 @@ export function AttendanceWorkspace({
   const [queue, setQueue] = React.useState<UnifiedAttendanceSubject[]>([]);
   const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
   const [isSearchSheetOpen, setIsSearchSheetOpen] = React.useState(false);
+  const [isFullScreenQrOpen, setIsFullScreenQrOpen] = React.useState(false);
   const [activeSearchIndex, setActiveSearchIndex] = React.useState(-1);
   const [isMobileSearchUi, setIsMobileSearchUi] = React.useState(false);
 
@@ -1194,7 +1195,10 @@ export function AttendanceWorkspace({
         </button>
         <button
           type="button"
-          onClick={() => setCheckInMode("qr")}
+          onClick={() => {
+            setIsSearchSheetOpen(false);
+            setIsFullScreenQrOpen(true);
+          }}
           className={cn(
             "inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
             checkInMode === "qr"
@@ -1203,7 +1207,7 @@ export function AttendanceWorkspace({
           )}
         >
           <QrCode className="h-3 w-3" />
-          QR Check-In
+          QR Scanner
         </button>
       </div>
 
@@ -1506,10 +1510,22 @@ export function AttendanceWorkspace({
                 setCheckInMode("manual");
                 setIsSearchSheetOpen(true);
               }}
-              title="Search Person"
+              title="Manual Search"
             >
               <Search className="h-4 w-4" />
-              Search Person
+              Manual Search
+            </Button>
+          )}
+          {activeEvent && canCheckIn && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setIsFullScreenQrOpen(true)}
+              disabled={isEventClosed}
+              title="Open Full-Screen QR Scanner"
+            >
+              <QrCode className="h-4 w-4" />
+              QR Scanner
             </Button>
           )}
           {activeEvent && canCheckIn && (
@@ -3114,6 +3130,36 @@ export function AttendanceWorkspace({
           </div>
         </DialogContent>
       </Dialog>
+
+      {isFullScreenQrOpen && activeEvent && (
+        <QrScannerPanel
+          fullScreen
+          autoStart
+          eventId={activeEvent.id}
+          eventTitle={activeEvent.title}
+          eventDate={formatLongDate(activeEvent.event_date)}
+          records={records}
+          subjectByKey={subjectByKey}
+          pendingSyncCount={pendingSyncRecordsCount}
+          isOnline={isOnline}
+          disabled={isEventClosed || !canCheckIn}
+          onClose={() => setIsFullScreenQrOpen(false)}
+          onSwitchToManual={() => {
+            setIsFullScreenQrOpen(false);
+            setCheckInMode("manual");
+            setIsSearchSheetOpen(true);
+          }}
+          onOptimisticQrCheckIn={handleOptimisticQrCheckIn}
+          onRecordSynced={(record) => {
+            setRecords((prev) => {
+              if (prev.some((r) => r.id === record.id)) return prev;
+              const next = [record, ...prev];
+              void idbSetCache(`attendance:records:${activeEvent.id}`, next);
+              return next;
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
