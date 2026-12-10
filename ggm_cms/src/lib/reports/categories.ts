@@ -15,10 +15,10 @@ export const REPORT_CATEGORIES: readonly ReportCategoryDef[] = [
   },
   {
     id: "gatherings",
-    label: "Gatherings",
-    href: "/reports/gatherings",
+    label: "Church Levels",
+    href: "/reports/church-levels",
     description:
-      "Gathering attendance, first-time & returning attendees, trends, and Cross Zone conversion.",
+      "Church level ministry metrics, conversion trends, and Cross Zone follow-ups.",
   },
   {
     id: "attendance",

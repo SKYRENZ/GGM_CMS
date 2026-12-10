@@ -15,7 +15,7 @@ import { queryKeys } from "@/lib/queries/keys";
 
 const ROUTE_META: Array<{ match: string; label: string; queryKey?: readonly unknown[] }> = [
   { match: "/cross-zones", label: "Cross Zones", queryKey: queryKeys.crossZones.churchesWithZones() },
-  { match: "/gatherings", label: "Gatherings", queryKey: queryKeys.gatherings.all },
+  { match: "/church-levels", label: "Church Levels", queryKey: queryKeys.gatherings.all },
   { match: "/attendance", label: "Attendance", queryKey: queryKeys.attendance.events() },
   { match: "/reports", label: "Reports", queryKey: queryKeys.reports.all },
   { match: "/ministers", label: "Ministers", queryKey: queryKeys.ministers.all },

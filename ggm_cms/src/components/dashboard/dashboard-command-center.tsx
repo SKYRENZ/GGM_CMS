@@ -69,7 +69,7 @@ export function DashboardCommandCenter({
   React.useEffect(() => {
     const routes = [
       "/cross-zones",
-      "/gatherings",
+      "/church-levels",
       "/attendance",
       "/ministers",
       "/reports/cross-zones",

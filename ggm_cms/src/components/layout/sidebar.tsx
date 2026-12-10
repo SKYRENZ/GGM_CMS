@@ -89,8 +89,8 @@ function SidebarContent({
     ...(showGatherings
       ? [
           {
-            label: "Gatherings",
-            href: "/gatherings",
+            label: "Church Levels",
+            href: "/church-levels",
             icon: Sparkles,
             badge: 0,
           },

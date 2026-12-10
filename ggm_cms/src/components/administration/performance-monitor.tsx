@@ -45,7 +45,7 @@ import { cn } from "@/lib/utils";
 const TRACKED_PAGES = [
   { route: "/", label: "Dashboard" },
   { route: "/cross-zones", label: "Cross Zones" },
-  { route: "/gatherings", label: "Gatherings" },
+  { route: "/church-levels", label: "Church Levels" },
   { route: "/attendance", label: "Attendance" },
   { route: "/reports", label: "Reports" },
 ] as const;

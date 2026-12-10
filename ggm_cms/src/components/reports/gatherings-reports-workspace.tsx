@@ -98,7 +98,7 @@ export function GatheringsReportsWorkspace({
       0
     );
     recordReportDiagnostics({
-      name: "Gathering Reports",
+      name: "Church Level Reports",
       queryCount: 3,
       queryDurationMs: 0,
       totalRowsProcessed: totalRows,
@@ -139,7 +139,7 @@ export function GatheringsReportsWorkspace({
       0
     );
     recordReportDiagnostics({
-      name: "Gathering Reports",
+      name: "Church Level Reports",
       queryCount: 3,
       queryDurationMs: performance.now() - start,
       totalRowsProcessed: totalRows,
@@ -209,7 +209,7 @@ export function GatheringsReportsWorkspace({
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              Gathering Reports
+              Church Level Reports
             </h1>
             {isLoading && (
               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -230,8 +230,8 @@ export function GatheringsReportsWorkspace({
         </div>
 
         <Button size="sm" variant="outline" asChild>
-          <Link href="/gatherings">
-            Open Gatherings
+          <Link href="/church-levels">
+            Open Church Levels
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </Button>

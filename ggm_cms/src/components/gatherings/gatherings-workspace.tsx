@@ -273,7 +273,7 @@ export function GatheringsWorkspace({
         await loadNotes(selectedGatheringId);
       }
     },
-    statusMessage: "Gatherings Updated",
+    statusMessage: "Church Levels Updated",
   });
 
   function handleSelectGathering(g: Gathering) {
@@ -289,11 +289,6 @@ export function GatheringsWorkspace({
   React.useEffect(() => {
     if (!isAddOpen) return;
     const trimmed = existingSearch.trim();
-    if (trimmed.length === 0) {
-      setExistingResults([]);
-      setIsSearchingExisting(false);
-      return;
-    }
     let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearchingExisting(true);
@@ -304,14 +299,17 @@ export function GatheringsWorkspace({
       if (cancelled) return;
       setIsSearchingExisting(false);
       if (res.success && res.data) {
-        setExistingResults(res.data);
+        const existingMemberIds = new Set(people.map((p) => p.id));
+        setExistingResults(
+          res.data.filter((candidate) => !existingMemberIds.has(candidate.id))
+        );
       }
-    }, 350);
+    }, trimmed.length === 0 ? 0 : 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isAddOpen, existingSearch, selectedGathering]);
+  }, [isAddOpen, existingSearch, selectedGathering, people]);
 
   async function handleSelectExistingPerson(person: Person) {
     if (!selectedGathering) return;
@@ -504,7 +502,7 @@ export function GatheringsWorkspace({
           <div className="flex items-center gap-2">
             <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
               <Sparkles className="h-5 w-5 text-primary" />
-              Gatherings
+              Church Levels
             </h1>
             {recentUpdateLabel && (
               <Badge
@@ -516,7 +514,7 @@ export function GatheringsWorkspace({
             )}
           </div>
           <p className="text-xs text-muted-foreground sm:text-sm">
-            Level ministries workspace for care, follow-ups, and ministry notes.
+            Level-based ministry management for care, follow-ups, and ministry notes.
           </p>
         </div>
 

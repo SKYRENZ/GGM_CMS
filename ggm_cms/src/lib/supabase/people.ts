@@ -236,7 +236,32 @@ export async function createPerson(
     throw new Error(`Failed to create person: ${error.message}`);
   }
 
-  return data as Person;
+  const created = data as Person;
+
+  // Special case: if created without a Cross Zone (cross_zone = null),
+  // automatically enroll in the matching Church Level as their primary ministry grouping.
+  if (!normalizedZone) {
+    const { data: gatherings } = await supabase
+      .from("gatherings")
+      .select("id, levels")
+      .eq("is_active", true);
+
+    const matchingGathering = (gatherings ?? []).find(
+      (g) => Array.isArray(g.levels) && g.levels.includes(input.level)
+    );
+
+    if (matchingGathering) {
+      await supabase.from("gathering_members").upsert(
+        {
+          gathering_id: matchingGathering.id as string,
+          person_id: created.id,
+        },
+        { onConflict: "gathering_id,person_id", ignoreDuplicates: true }
+      );
+    }
+  }
+
+  return created;
 }
 
 export async function updatePerson(

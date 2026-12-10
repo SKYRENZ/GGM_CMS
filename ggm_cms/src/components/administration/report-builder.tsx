@@ -288,7 +288,7 @@ export function ReportBuilder() {
             )}
           >
             <Sparkles className="h-4 w-4" />
-            Gathering Reports
+            Church Level Reports
           </button>
         </div>
 

@@ -97,11 +97,32 @@ async function getCachedGatherings(): Promise<Gathering[] | null> {
     .eq("is_active", true)
     .order("sort_order", { ascending: true });
 
+  // Never cache FALLBACK_GATHERINGS; return null so the request falls back to user-scoped supabase client.
   if (error || !data || data.length === 0) {
-    return FALLBACK_GATHERINGS;
+    return null;
   }
 
   return data as Gathering[];
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveRealGatheringId(
+  supabase: SupabaseClient,
+  gatheringId: string
+): Promise<string | null> {
+  if (UUID_REGEX.test(gatheringId)) {
+    return gatheringId;
+  }
+  const fallback = FALLBACK_GATHERINGS.find((g) => g.id === gatheringId);
+  if (!fallback) return null;
+  const { data } = await supabase
+    .from("gatherings")
+    .select("id")
+    .eq("name", fallback.name)
+    .maybeSingle();
+  return (data?.id as string | undefined) ?? null;
 }
 
 export async function getGatherings(
@@ -138,10 +159,8 @@ export async function getGatheringPeopleWithPerf(
   const steps: GatheringQueryStepPerf[] = [];
   let supabaseCalls = 0;
 
-  // Run Gathering Membership Query and Attendance Query in parallel (1 RTT)
-  const memStart = performance.now();
-  const attStart = performance.now();
-
+  // Step 1: Load explicit Church Level memberships (gathering_members) and attendance in parallel (1 RTT).
+  const parallelStart = performance.now();
   const [primaryRes, attendanceRes] = await Promise.all([
     supabase
       .from("gathering_members")
@@ -152,7 +171,7 @@ export async function getGatheringPeopleWithPerf(
       .select("person_id")
       .eq("gathering_id", gatheringId),
   ]);
-  const parallelEnd = performance.now();
+  const parallelMs = Number((performance.now() - parallelStart).toFixed(2));
   supabaseCalls += 2;
 
   let memberRows: Array<{ person_id: string; follow_up_flagged?: boolean }> = [];
@@ -171,23 +190,15 @@ export async function getGatheringPeopleWithPerf(
       rowsProcessed: memberRows.length,
       cacheStatus: "miss",
     });
-  } else if (primaryRes.error || !primaryRes.data) {
-    steps.push({
-      name: "Gathering Membership Query",
-      durationMs: Number((parallelEnd - memStart).toFixed(2)),
-      rowsReturned: 0,
-      rowsProcessed: 0,
-      cacheStatus: "miss",
-    });
-    return { people: [], steps, transformationsMs: 0, supabaseCalls };
   } else {
-    memberRows = primaryRes.data as Array<{
-      person_id: string;
-      follow_up_flagged?: boolean;
-    }>;
+    memberRows =
+      (primaryRes.data as Array<{
+        person_id: string;
+        follow_up_flagged?: boolean;
+      }> | null) ?? [];
     steps.push({
       name: "Gathering Membership Query",
-      durationMs: Number((parallelEnd - memStart).toFixed(2)),
+      durationMs: parallelMs,
       rowsReturned: memberRows.length,
       rowsProcessed: memberRows.length,
       cacheStatus: "miss",
@@ -197,15 +208,11 @@ export async function getGatheringPeopleWithPerf(
   const attendanceRows = (attendanceRes.data ?? []) as Array<{ person_id: string }>;
   steps.push({
     name: "Attendance Query",
-    durationMs: Number((parallelEnd - attStart).toFixed(2)),
+    durationMs: parallelMs,
     rowsReturned: attendanceRows.length,
     rowsProcessed: attendanceRows.length,
     cacheStatus: "miss",
   });
-
-  if (memberRows.length === 0) {
-    return { people: [], steps, transformationsMs: 0, supabaseCalls };
-  }
 
   const flaggedMap = new Map<string, boolean>();
   const memberIds = memberRows.map((m) => {
@@ -213,40 +220,83 @@ export async function getGatheringPeopleWithPerf(
     return m.person_id;
   });
 
-  let query = supabase
-    .from("people")
-    .select(
-      "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, is_pending_profile, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at"
-    )
-    .is("deleted_at", null)
-    .in("id", memberIds)
-    .order("full_name", { ascending: true });
+  const PEOPLE_SELECT =
+    "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, is_pending_profile, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
 
-  if (levels.length > 0) {
-    query = query.in("level", [...levels]);
+  const applySearch = <T extends { or: (f: string) => T }>(q: T): T => {
+    if (search && search.trim().length > 0) {
+      const term = search.trim();
+      return q.or(
+        `full_name.ilike.%${term}%,cross_zone.ilike.%${term}%,mobile_number.ilike.%${term}%`
+      );
+    }
+    return q;
+  };
+
+  // Step 2: Load in parallel:
+  // (A) Explicitly added Church Level members (regardless of personal level / cross zone)
+  // (B) People without a Cross Zone (cross_zone IS NULL) whose primary level matches this Church Level
+  let membersQuery =
+    memberIds.length > 0
+      ? supabase
+          .from("people")
+          .select(PEOPLE_SELECT)
+          .is("deleted_at", null)
+          .in("id", memberIds)
+      : null;
+
+  if (membersQuery && scopedCrossZone) {
+    membersQuery = membersQuery.eq("cross_zone", scopedCrossZone);
+  }
+  if (membersQuery) {
+    membersQuery = applySearch(membersQuery);
   }
 
-  if (scopedCrossZone) {
-    query = query.eq("cross_zone", scopedCrossZone);
-  }
+  let unassignedQuery =
+    !scopedCrossZone && levels.length > 0
+      ? supabase
+          .from("people")
+          .select(PEOPLE_SELECT)
+          .is("deleted_at", null)
+          .is("cross_zone", null)
+          .in("level", [...levels])
+      : null;
 
-  if (search && search.trim().length > 0) {
-    const term = search.trim();
-    query = query.or(
-      `full_name.ilike.%${term}%,cross_zone.ilike.%${term}%,mobile_number.ilike.%${term}%`
-    );
+  if (unassignedQuery) {
+    unassignedQuery = applySearch(unassignedQuery);
   }
 
   const peopleStart = performance.now();
-  const { data: people, error } = await query;
+  const [membersRes, unassignedRes] = await Promise.all([
+    membersQuery ?? Promise.resolve({ data: [] as Person[], error: null }),
+    unassignedQuery ?? Promise.resolve({ data: [] as Person[], error: null }),
+  ]);
   const peopleMs = Number((performance.now() - peopleStart).toFixed(2));
-  supabaseCalls += 1;
+  if (membersQuery) supabaseCalls += 1;
+  if (unassignedQuery) supabaseCalls += 1;
 
-  if (error) {
-    throw new Error(`Failed to load gathering people: ${error.message}`);
+  if (membersRes.error) {
+    throw new Error(`Failed to load church level people: ${membersRes.error.message}`);
+  }
+  if (unassignedRes.error) {
+    throw new Error(
+      `Failed to load unassigned church level people: ${unassignedRes.error.message}`
+    );
   }
 
-  const personList = (people ?? []) as Person[];
+  const dedupedById = new Map<string, Person>();
+  for (const p of (membersRes.data ?? []) as Person[]) {
+    dedupedById.set(p.id, p);
+  }
+  for (const p of (unassignedRes.data ?? []) as Person[]) {
+    if (!dedupedById.has(p.id)) {
+      dedupedById.set(p.id, p);
+    }
+  }
+  const personList = Array.from(dedupedById.values()).sort((a, b) =>
+    a.full_name.localeCompare(b.full_name)
+  );
+
   steps.push({
     name: "People Query",
     durationMs: peopleMs,
@@ -254,6 +304,10 @@ export async function getGatheringPeopleWithPerf(
     rowsProcessed: personList.length,
     cacheStatus: "miss",
   });
+
+  if (personList.length === 0) {
+    return { people: [], steps, transformationsMs: 0, supabaseCalls };
+  }
 
   const transformStart = performance.now();
   const countMap = new Map<string, number>();
@@ -400,11 +454,17 @@ export async function addPersonToGatheringDatabase(
   personId: string,
   addedBy: string | null
 ): Promise<void> {
+  const resolvedId = await resolveRealGatheringId(supabase, gatheringId);
+  if (!resolvedId) {
+    throw new Error(
+      "Church Level record was not found in the database. Please refresh the page."
+    );
+  }
   const { error } = await supabase
     .from("gathering_members")
     .upsert(
       {
-        gathering_id: gatheringId,
+        gathering_id: resolvedId,
         person_id: personId,
         added_by: addedBy,
       },
@@ -412,7 +472,7 @@ export async function addPersonToGatheringDatabase(
     );
 
   if (error) {
-    throw new Error(`Failed to add person to gathering: ${error.message}`);
+    throw new Error(`Failed to add person to church level: ${error.message}`);
   }
 }
 
@@ -881,58 +941,27 @@ export async function searchExistingPeopleForGathering(
   priorityLevels: readonly Level[] = []
 ): Promise<Person[]> {
   const term = search.trim();
-  if (term.length === 0) {
-    return [];
-  }
-
-  const orFilter = `full_name.ilike.%${term}%,cross_zone.ilike.%${term}%,mobile_number.ilike.%${term}%`;
   const selectCols =
     "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
 
-  if (priorityLevels.length > 0) {
-    const { data: priorityData, error: priorityError } = await supabase
-      .from("people")
-      .select(selectCols)
-      .is("deleted_at", null)
-      .in("level", [...priorityLevels])
-      .or(orFilter)
-      .order("full_name", { ascending: true })
-      .limit(20);
-
-    if (priorityError) {
-      throw new Error(`Failed to search people: ${priorityError.message}`);
-    }
-
-    const priorityRows = (priorityData ?? []) as Person[];
-    if (priorityRows.length >= 20) {
-      return priorityRows.slice(0, 20);
-    }
-
-    const remaining = 20 - priorityRows.length;
-    const { data: otherData, error: otherError } = await supabase
-      .from("people")
-      .select(selectCols)
-      .is("deleted_at", null)
-      .not("level", "in", `(${priorityLevels.map((l) => `"${l}"`).join(",")})`)
-      .or(orFilter)
-      .order("full_name", { ascending: true })
-      .limit(remaining);
-
-    if (otherError) {
-      throw new Error(`Failed to search people: ${otherError.message}`);
-    }
-
-    return [...priorityRows, ...((otherData ?? []) as Person[])];
-  }
-
-  const { data, error } = await supabase
+  let query = supabase
     .from("people")
     .select(selectCols)
     .is("deleted_at", null)
-    .or(orFilter)
     .order("full_name", { ascending: true })
-    .limit(20);
+    .limit(30);
 
+  // Filter eligible candidates by Personal Level when inside a specific Church Level
+  if (priorityLevels.length > 0) {
+    query = query.in("level", [...priorityLevels]);
+  }
+
+  if (term.length > 0) {
+    const orFilter = `full_name.ilike.%${term}%,cross_zone.ilike.%${term}%,mobile_number.ilike.%${term}%`;
+    query = query.or(orFilter);
+  }
+
+  const { data, error } = await query;
   if (error) {
     throw new Error(`Failed to search people: ${error.message}`);
   }
