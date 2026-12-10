@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { withServerPerf } from "@/lib/perf/server";
 import {
   PROFILE_SELECT_COLUMNS,
   requireApprovedProfile,
@@ -191,13 +192,19 @@ export async function createMinisterAccountAction(
     });
 
     queueMaterializedViewRefresh(admin, "profiles");
-    invalidateProfileCaches({
-      userId: createdAuth.user.id,
-      crossZone: data.assigned_cross_zone,
-      level: syncedLevel,
-    });
-    revalidatePath("/ministers");
-    revalidatePath("/users");
+    await withServerPerf(
+      "createMinisterAccountAction:cache",
+      async (meta) => {
+        meta.measureRevalidate(() => {
+          invalidateProfileCaches({
+            userId: createdAuth.user.id,
+            crossZone: data.assigned_cross_zone,
+            level: syncedLevel,
+          });
+        });
+      },
+      { defaultSupabaseCalls: 3 }
+    );
     return { success: true, data: profile as UserProfile };
   } catch (err) {
     return {

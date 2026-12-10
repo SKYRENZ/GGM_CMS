@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
+import { withServerPerf } from "@/lib/perf/server";
 import {
   canAssignCrossZoneLeader,
   canBypassActionStepLock,
@@ -151,25 +152,34 @@ export async function createPersonAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const person = await createPerson(supabase, parsed.data);
-    await recordAuditLog(supabase, {
-      action: "Person Created",
-      performedBy: profile.id,
-      performedByUsername: profile.username,
-      targetUsername: person.full_name,
-      details: {
-        person_id: person.id,
-        cross_zone: person.cross_zone,
-        level: person.level,
-        status: person.status,
+    const person = await withServerPerf(
+      "createPersonAction",
+      async (meta) => {
+        const created = await createPerson(supabase, parsed.data);
+        await recordAuditLog(supabase, {
+          action: "Person Created",
+          performedBy: profile.id,
+          performedByUsername: profile.username,
+          targetUsername: created.full_name,
+          details: {
+            person_id: created.id,
+            cross_zone: created.cross_zone,
+            level: created.level,
+            status: created.status,
+          },
+        });
+        meta.addSupabaseCalls(1);
+        queueMaterializedViewRefresh(supabase, "people");
+        meta.measureRevalidate(() => {
+          invalidatePeopleCaches({
+            crossZone: created.cross_zone,
+            level: created.level,
+          });
+        });
+        return created;
       },
-    });
-    queueMaterializedViewRefresh(supabase, "people");
-    invalidatePeopleCaches({
-      crossZone: person.cross_zone,
-      level: person.level,
-    });
-    revalidatePath("/cross-zones");
+      { defaultSupabaseCalls: 2 }
+    );
     return { success: true, data: person };
   } catch (err) {
     const message =
@@ -222,25 +232,34 @@ export async function updatePersonAction(
       };
     }
 
-    const person = await updatePerson(supabase, id, parsed.data);
-    await recordAuditLog(supabase, {
-      action: "Person Updated",
-      performedBy: profile.id,
-      performedByUsername: profile.username,
-      targetUsername: person.full_name,
-      details: {
-        person_id: person.id,
-        cross_zone: person.cross_zone,
-        level: person.level,
-        status: person.status,
+    const person = await withServerPerf(
+      "updatePersonAction",
+      async (meta) => {
+        const updated = await updatePerson(supabase, id, parsed.data);
+        await recordAuditLog(supabase, {
+          action: "Person Updated",
+          performedBy: profile.id,
+          performedByUsername: profile.username,
+          targetUsername: updated.full_name,
+          details: {
+            person_id: updated.id,
+            cross_zone: updated.cross_zone,
+            level: updated.level,
+            status: updated.status,
+          },
+        });
+        meta.addSupabaseCalls(1);
+        queueMaterializedViewRefresh(supabase, "people");
+        meta.measureRevalidate(() => {
+          invalidatePeopleCaches({
+            crossZone: updated.cross_zone,
+            level: updated.level,
+          });
+        });
+        return updated;
       },
-    });
-    queueMaterializedViewRefresh(supabase, "people");
-    invalidatePeopleCaches({
-      crossZone: person.cross_zone,
-      level: person.level,
-    });
-    revalidatePath("/cross-zones");
+      { defaultSupabaseCalls: 2 }
+    );
     return { success: true, data: person };
   } catch (err) {
     const message =
@@ -763,16 +782,25 @@ export async function bulkUpdateActionStepsAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const result = await bulkCreatePersonActionSteps(
-      supabase,
-      personIds,
-      parsed.data,
-      profile.id
+    const result = await withServerPerf(
+      "bulkUpdateActionStepsAction",
+      async (meta) => {
+        const res = await bulkCreatePersonActionSteps(
+          supabase,
+          personIds,
+          parsed.data,
+          profile.id
+        );
+        meta.addSupabaseCalls(2);
+        queueMaterializedViewRefresh(supabase, "action_steps");
+        meta.measureRevalidate(() => {
+          invalidatePeopleCaches({ crossZone });
+        });
+        return res;
+      },
+      { defaultSupabaseCalls: 2, metadata: { count: personIds.length } }
     );
 
-    queueMaterializedViewRefresh(supabase, "action_steps");
-    invalidatePeopleCaches({ crossZone });
-    revalidatePath("/cross-zones");
     return { success: true, data: result };
   } catch (err) {
     return {
@@ -824,12 +852,11 @@ export async function saveMonthlySummaryAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const saved = await saveCrossZoneMonthlySummary(
-      supabase,
-      input,
-      profile.id
+    const saved = await withServerPerf(
+      "saveMonthlySummaryAction",
+      () => saveCrossZoneMonthlySummary(supabase, input, profile.id),
+      { defaultSupabaseCalls: 2, metadata: { crossZone: input.cross_zone } }
     );
-    revalidatePath("/cross-zones");
     return { success: true, data: saved };
   } catch (err) {
     return {

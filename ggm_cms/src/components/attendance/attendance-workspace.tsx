@@ -1032,7 +1032,10 @@ export function AttendanceWorkspace({
       if (arr) arr.push(rec);
     }
 
-    const ordered = ATTENDANCE_GATHERING_LEVELS.map((level) => ({
+    const ordered: Array<{
+      level: (typeof ATTENDANCE_GATHERING_LEVELS)[number] | "Unassigned";
+      items: AttendanceRecord[];
+    }> = ATTENDANCE_GATHERING_LEVELS.map((level) => ({
       level,
       items: levelMap.get(level) ?? [],
     }));

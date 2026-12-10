@@ -1,12 +1,19 @@
 "use client";
 
 import * as React from "react";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
+import {
+  recordRevalidationEvent,
+  registerRealtimeConnection,
+  unregisterRealtimeConnection,
+} from "@/lib/perf/logger";
 
 interface UseRealtimeTableSyncOptions {
   channelName: string;
   tables: readonly string[];
-  onSync: () => void | Promise<void>;
+  onSync?: () => void | Promise<void>;
+  invalidateQueryKeys?: readonly QueryKey[];
   statusMessage?: string;
   debounceMs?: number;
   enabled?: boolean;
@@ -21,14 +28,20 @@ export function useRealtimeTableSync({
   channelName,
   tables,
   onSync,
+  invalidateQueryKeys,
   statusMessage = "Updated",
   debounceMs = 500,
   enabled = true,
 }: UseRealtimeTableSyncOptions): { recentUpdateLabel: string | null } {
+  const queryClient = useQueryClient();
   const onSyncRef = React.useRef(onSync);
   React.useEffect(() => {
     onSyncRef.current = onSync;
   }, [onSync]);
+  const invalidateKeysRef = React.useRef(invalidateQueryKeys);
+  React.useEffect(() => {
+    invalidateKeysRef.current = invalidateQueryKeys;
+  }, [invalidateQueryKeys]);
 
   const [recentUpdateLabel, setRecentUpdateLabel] = React.useState<
     string | null
@@ -52,7 +65,20 @@ export function useRealtimeTableSync({
     const triggerSync = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        void Promise.resolve(onSyncRef.current()).then(() => {
+        const syncStart = performance.now();
+        const keys = invalidateKeysRef.current;
+        if (keys && keys.length > 0) {
+          for (const key of keys) {
+            void queryClient.invalidateQueries({ queryKey: key });
+          }
+          recordRevalidationEvent("cacheInvalidation", channelName, 0);
+        }
+        void Promise.resolve(onSyncRef.current?.()).then(() => {
+          recordRevalidationEvent(
+            "realtimeRefresh",
+            channelName,
+            performance.now() - syncStart
+          );
           setRecentUpdateLabel(statusMessage);
           if (labelTimer) clearTimeout(labelTimer);
           labelTimer = setTimeout(() => {
@@ -72,10 +98,12 @@ export function useRealtimeTableSync({
     }
 
     channel.subscribe();
+    registerRealtimeConnection(channelName);
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       if (labelTimer) clearTimeout(labelTimer);
+      unregisterRealtimeConnection(channelName);
       void supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

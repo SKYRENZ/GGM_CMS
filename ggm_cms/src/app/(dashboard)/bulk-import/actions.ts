@@ -299,51 +299,60 @@ export async function executeBulkImportAction(
       }
     }
 
-    // Update existing records when duplicateStrategy === "update"
-    for (const { id, row } of toUpdate) {
-      const { error: updateError } = await supabase
-        .from("people")
-        .update({
-          full_name: row.full_name.trim(),
-          cross_zone: row.cross_zone,
-          level: row.level,
-          status: row.status,
-          regular_attendee_date: row.regular_attendee_date || null,
-          salvation_shared_date: row.salvation_shared_date || null,
-          accepted_christ_date: row.accepted_christ_date || null,
-          current_action_step: row.current_action_step ?? null,
-          ...(row.mobile_number ? { mobile_number: row.mobile_number } : {}),
-          ...(row.social_media ? { social_media: row.social_media } : {}),
+    // Update existing records in parallel chunks when duplicateStrategy === "update"
+    const UPDATE_CHUNK_SIZE = 20;
+    for (let i = 0; i < toUpdate.length; i += UPDATE_CHUNK_SIZE) {
+      const chunk = toUpdate.slice(i, i + UPDATE_CHUNK_SIZE);
+      const results = await Promise.all(
+        chunk.map(async ({ id, row }) => {
+          const { error: updateError } = await supabase
+            .from("people")
+            .update({
+              full_name: row.full_name.trim(),
+              cross_zone: row.cross_zone,
+              level: row.level,
+              status: row.status,
+              regular_attendee_date: row.regular_attendee_date || null,
+              salvation_shared_date: row.salvation_shared_date || null,
+              accepted_christ_date: row.accepted_christ_date || null,
+              current_action_step: row.current_action_step ?? null,
+              ...(row.mobile_number ? { mobile_number: row.mobile_number } : {}),
+              ...(row.social_media ? { social_media: row.social_media } : {}),
+            })
+            .eq("id", id)
+            .is("deleted_at", null);
+          return { id, row, updateError };
         })
-        .eq("id", id)
-        .is("deleted_at", null);
+      );
 
-      if (updateError) {
-        failedRows.push({
-          rowNumber: row.rowNumber,
-          sheetName: row.sheetName,
-          fullName: row.full_name,
-          error: updateError.message,
-        });
-        skippedCount += 1;
-        continue;
-      }
+      for (const { id, row, updateError } of results) {
+        if (updateError) {
+          failedRows.push({
+            rowNumber: row.rowNumber,
+            sheetName: row.sheetName,
+            fullName: row.full_name,
+            error: updateError.message,
+          });
+          skippedCount += 1;
+          continue;
+        }
 
-      updatedCount += 1;
-      if (row.current_action_step) {
-        const actionDate =
-          row.action_date ||
-          row.accepted_christ_date ||
-          row.salvation_shared_date ||
-          row.regular_attendee_date ||
-          todayIso;
-        actionStepsToInsert.push({
-          person_id: id,
-          action_step: row.current_action_step,
-          action_date: actionDate,
-          remarks: row.remarks || "Updated via Bulk Import",
-          created_by: profile.id,
-        });
+        updatedCount += 1;
+        if (row.current_action_step) {
+          const actionDate =
+            row.action_date ||
+            row.accepted_christ_date ||
+            row.salvation_shared_date ||
+            row.regular_attendee_date ||
+            todayIso;
+          actionStepsToInsert.push({
+            person_id: id,
+            action_step: row.current_action_step,
+            action_date: actionDate,
+            remarks: row.remarks || "Updated via Bulk Import",
+            created_by: profile.id,
+          });
+        }
       }
     }
 

@@ -35,6 +35,11 @@ import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
 import {
+  recordCacheAccess,
+  recordReportDiagnostics,
+  trackClientQuery,
+} from "@/lib/perf/logger";
+import {
   getWidgetTitle,
   isWidgetVisibleForRole,
   type ReportWidgetConfig,
@@ -179,10 +184,18 @@ export function ReportsWorkspace({
       charts: initialCharts,
       followUp: initialFollowUp,
     });
+    recordReportDiagnostics({
+      name: "Cross Zones Reports",
+      queryCount: 5,
+      queryDurationMs: 0,
+      totalRowsProcessed: initialSummary.summary.total_people,
+      cacheHitStatus: "ssr",
+    });
   }, [initialCharts, initialFilters, initialFollowUp, initialSummary]);
 
   const applyFilters = React.useCallback(async (next: ReportFilters) => {
     setFilters(next);
+    const start = performance.now();
     const cacheKey = `reports:main:${JSON.stringify(next)}`;
     const cached = await idbGetCache<{
       summary: ReportsSummaryStageData;
@@ -191,6 +204,7 @@ export function ReportsWorkspace({
     }>(cacheKey);
 
     if (cached?.data) {
+      recordCacheAccess(true, "reports:cross-zones");
       setData(cached.data.summary);
       if (cached.data.charts) setCharts(cached.data.charts);
       if (cached.data.followUp) setFollowUp(cached.data.followUp);
@@ -198,6 +212,7 @@ export function ReportsWorkspace({
       setIsChartsLoading(false);
       setIsFollowUpLoading(false);
     } else {
+      recordCacheAccess(false, "reports:cross-zones");
       setIsLoading(true);
       setIsChartsLoading(true);
       setIsFollowUpLoading(true);
@@ -208,7 +223,11 @@ export function ReportsWorkspace({
     let latestFollowUp = cached?.data?.followUp ?? null;
 
     // Stage 1 Summary, Follow-Up, and Stage 2 Charts in parallel
-    const summaryPromise = fetchReportsSummaryAction(next).then((res) => {
+    const summaryPromise = trackClientQuery(
+      "reports:crossZonesSummary",
+      () => fetchReportsSummaryAction(next),
+      { supabaseCalls: 1 }
+    ).then((res) => {
       setIsLoading(false);
       if (!res.success || !res.data) {
         if (!cached?.data) {
@@ -220,7 +239,11 @@ export function ReportsWorkspace({
       setData(res.data);
     });
 
-    const followUpPromise = fetchFollowUpReportAction(next).then((res) => {
+    const followUpPromise = trackClientQuery(
+      "reports:crossZonesFollowUp",
+      () => fetchFollowUpReportAction(next),
+      { supabaseCalls: 4 }
+    ).then((res) => {
       setIsFollowUpLoading(false);
       if (res.success && res.data) {
         latestFollowUp = res.data;
@@ -228,7 +251,11 @@ export function ReportsWorkspace({
       }
     });
 
-    const chartsPromise = fetchReportsChartsAction(next).then((res) => {
+    const chartsPromise = trackClientQuery(
+      "reports:crossZonesCharts",
+      () => fetchReportsChartsAction(next),
+      { supabaseCalls: 2 }
+    ).then((res) => {
       setIsChartsLoading(false);
       if (res.success && res.data) {
         latestCharts = res.data;
@@ -242,6 +269,13 @@ export function ReportsWorkspace({
         summary: latestSummary,
         charts: latestCharts,
         followUp: latestFollowUp,
+      });
+      recordReportDiagnostics({
+        name: "Cross Zones Reports",
+        queryCount: 7,
+        queryDurationMs: performance.now() - start,
+        totalRowsProcessed: latestSummary.summary.total_people,
+        cacheHitStatus: cached?.data ? "hit" : "miss",
       });
     }
   }, []);

@@ -36,6 +36,11 @@ import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
 import { fetchAttendanceReportsAction } from "@/app/(dashboard)/attendance/actions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
+import {
+  recordCacheAccess,
+  recordReportDiagnostics,
+  trackClientQuery,
+} from "@/lib/perf/logger";
 import type { AttendanceReportData } from "@/types/attendance";
 import type { ReportFilters } from "@/types/reports";
 
@@ -78,21 +83,35 @@ export function AttendanceReportsWorkspace({
   React.useEffect(() => {
     const key = `reports:attendance:${initialFilters.year}:${initialFilters.month}`;
     void idbSetCache(key, initialData);
+    recordReportDiagnostics({
+      name: "Attendance Reports",
+      queryCount: 3,
+      queryDurationMs: 0,
+      totalRowsProcessed: initialData.totalCheckIns,
+      cacheHitStatus: "ssr",
+    });
   }, [initialData, initialFilters.month, initialFilters.year]);
 
   const applyFilters = React.useCallback(
     async (next: Pick<ReportFilters, "month" | "year">) => {
       setFilters(next);
+      const start = performance.now();
       const cacheKey = `reports:attendance:${next.year}:${next.month}`;
       const cached = await idbGetCache<AttendanceReportData>(cacheKey);
       if (cached?.data) {
+        recordCacheAccess(true, "reports:attendance");
         setData(cached.data);
         setIsLoading(false);
       } else {
+        recordCacheAccess(false, "reports:attendance");
         setIsLoading(true);
       }
 
-      const res = await fetchAttendanceReportsAction(next);
+      const res = await trackClientQuery(
+        "reports:attendance",
+        () => fetchAttendanceReportsAction(next),
+        { supabaseCalls: 3 }
+      );
       setIsLoading(false);
       if (!res.success || !res.data) {
         if (!cached?.data) {
@@ -102,6 +121,13 @@ export function AttendanceReportsWorkspace({
       }
       setData(res.data);
       void idbSetCache(cacheKey, res.data);
+      recordReportDiagnostics({
+        name: "Attendance Reports",
+        queryCount: 3,
+        queryDurationMs: performance.now() - start,
+        totalRowsProcessed: res.data.totalCheckIns,
+        cacheHitStatus: cached?.data ? "hit" : "miss",
+      });
     },
     []
   );

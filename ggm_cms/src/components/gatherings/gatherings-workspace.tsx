@@ -64,6 +64,9 @@ import {
 import { canManageGathering } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
+import { IDB_CACHE_KEYS, idbGetCache, idbSetCache } from "@/lib/offline/idb";
+import { recordCacheAccess, trackClientQuery } from "@/lib/perf/logger";
+import { queryKeys } from "@/lib/queries/keys";
 import type { UserRole } from "@/types/auth";
 import {
   GATHERING_MINISTRY_NOTE_TYPES,
@@ -166,8 +169,23 @@ export function GatheringsWorkspace({
   const loadWorkspace = React.useCallback(
     async (gId: string) => {
       const requestId = ++workspaceRequestIdRef.current;
-      setIsLoading(true);
-      const res = await fetchGatheringWorkspaceAction(gId, initialDate);
+      const cacheKey = IDB_CACHE_KEYS.gatherings(gId, initialDate);
+      const cached = await idbGetCache<{ people: GatheringPersonRow[] }>(cacheKey);
+      if (requestId !== workspaceRequestIdRef.current) return;
+      if (cached?.data?.people) {
+        recordCacheAccess(true, "gatherings:workspace");
+        setPeople(cached.data.people);
+        setIsLoading(false);
+      } else {
+        recordCacheAccess(false, "gatherings:workspace");
+        setIsLoading(true);
+      }
+
+      const res = await trackClientQuery(
+        "gatherings:fetchWorkspace",
+        () => fetchGatheringWorkspaceAction(gId, initialDate),
+        { supabaseCalls: 3 }
+      );
       if (requestId !== workspaceRequestIdRef.current) return;
       setIsLoading(false);
       if (!res.success || !res.data) {
@@ -175,6 +193,7 @@ export function GatheringsWorkspace({
         return;
       }
       setPeople(res.data.people);
+      void idbSetCache(cacheKey, { people: res.data.people });
     },
     [initialDate]
   );
@@ -200,6 +219,7 @@ export function GatheringsWorkspace({
   const { recentUpdateLabel } = useRealtimeTableSync({
     channelName: "gatherings-workspace-realtime",
     tables: ["gathering_members", "gathering_ministry_notes", "people"],
+    invalidateQueryKeys: [queryKeys.gatherings.all],
     onSync: async () => {
       await loadWorkspace(selectedGatheringId);
       if (activeTab === "notes") {

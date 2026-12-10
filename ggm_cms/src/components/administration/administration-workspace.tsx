@@ -3,6 +3,7 @@
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Activity,
   Building2,
   History,
   LayoutTemplate,
@@ -17,6 +18,7 @@ import { UsersManagement } from "@/components/users/users-management";
 import { ChurchManagementContent } from "@/components/cross-zones/church-management-modal";
 import { BulkImportWizard } from "@/components/bulk-import/bulk-import-wizard";
 import { AuditLogsWorkspace } from "@/components/audit-logs/audit-logs-workspace";
+import { PerformanceMonitor } from "@/components/administration/performance-monitor";
 import { ReportBuilder } from "@/components/administration/report-builder";
 import { cn } from "@/lib/utils";
 import type { AuditLog, UserRole } from "@/types/auth";
@@ -27,7 +29,8 @@ export type AdminSectionId =
   | "cross-zones"
   | "bulk-import"
   | "audit-logs"
-  | "report-builder";
+  | "report-builder"
+  | "performance-monitor";
 
 interface AdministrationWorkspaceProps {
   userRole: UserRole;
@@ -92,6 +95,12 @@ export function AdministrationWorkspace({
                 id: "report-builder" as const,
                 label: "Report Builder",
                 icon: LayoutTemplate,
+                badge: 0,
+              },
+              {
+                id: "performance-monitor" as const,
+                label: "Performance Monitor",
+                icon: Activity,
                 badge: 0,
               },
             ]
@@ -209,6 +218,10 @@ export function AdministrationWorkspace({
         )}
 
         {activeTab === "report-builder" && isAdmin && <ReportBuilder />}
+
+        {activeTab === "performance-monitor" && isAdmin && (
+          <PerformanceMonitor />
+        )}
       </div>
     </div>
   );

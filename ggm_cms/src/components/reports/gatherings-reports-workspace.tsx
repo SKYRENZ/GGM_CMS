@@ -32,6 +32,12 @@ import {
 } from "@/components/ui/select";
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
+import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
+import {
+  recordCacheAccess,
+  recordReportDiagnostics,
+  trackClientQuery,
+} from "@/lib/perf/logger";
 import {
   getWidgetTitle,
   isWidgetVisibleForRole,
@@ -84,16 +90,61 @@ export function GatheringsReportsWorkspace({
   const [filters, setFilters] = React.useState<ReportFilters>(initialFilters);
   const [isLoading, setIsLoading] = React.useState(false);
 
+  React.useEffect(() => {
+    const cacheKey = `reports:gatherings:${JSON.stringify(initialFilters)}`;
+    void idbSetCache(cacheKey, initialData);
+    const totalRows = initialData.summaries.reduce(
+      (sum, s) => sum + s.total_attendance,
+      0
+    );
+    recordReportDiagnostics({
+      name: "Gathering Reports",
+      queryCount: 3,
+      queryDurationMs: 0,
+      totalRowsProcessed: totalRows,
+      cacheHitStatus: "ssr",
+    });
+  }, [initialData, initialFilters]);
+
   const applyFilters = React.useCallback(async (next: ReportFilters) => {
     setFilters(next);
-    setIsLoading(true);
-    const res = await fetchGatheringReportsAction(next);
+    const start = performance.now();
+    const cacheKey = `reports:gatherings:${JSON.stringify(next)}`;
+    const cached = await idbGetCache<GatheringReportsData>(cacheKey);
+    if (cached?.data) {
+      recordCacheAccess(true, "reports:gatherings");
+      setData(cached.data);
+      setIsLoading(false);
+    } else {
+      recordCacheAccess(false, "reports:gatherings");
+      setIsLoading(true);
+    }
+
+    const res = await trackClientQuery(
+      "reports:gatherings",
+      () => fetchGatheringReportsAction(next),
+      { supabaseCalls: 3 }
+    );
     setIsLoading(false);
     if (!res.success || !res.data) {
-      toast.error(res.error ?? "Failed to load Gathering reports.");
+      if (!cached?.data) {
+        toast.error(res.error ?? "Failed to load Gathering reports.");
+      }
       return;
     }
     setData(res.data);
+    void idbSetCache(cacheKey, res.data);
+    const totalRows = res.data.summaries.reduce(
+      (sum, s) => sum + s.total_attendance,
+      0
+    );
+    recordReportDiagnostics({
+      name: "Gathering Reports",
+      queryCount: 3,
+      queryDurationMs: performance.now() - start,
+      totalRowsProcessed: totalRows,
+      cacheHitStatus: cached?.data ? "hit" : "miss",
+    });
   }, []);
 
   const refreshQuietly = React.useCallback(async () => {

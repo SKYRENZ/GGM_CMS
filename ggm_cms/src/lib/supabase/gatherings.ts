@@ -1,5 +1,8 @@
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canViewGatherings, getReportScope } from "@/lib/auth/permissions";
+import { CACHE_TAGS } from "@/lib/cache/tags";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { UserProfile } from "@/types/auth";
 import type {
   CrossZone,
@@ -429,32 +432,24 @@ export async function saveGatheringAttendance(
     return { presentCount: 0, firstTimeCount: 0 };
   }
 
-  const { data: existingForDate } = await supabase
-    .from("gathering_attendance")
-    .select("person_id")
-    .eq("gathering_id", gatheringId)
-    .eq("gathering_date", date);
+  // Fetch existing date records and prior attendance in parallel
+  const [{ data: existingForDate }, { data: priorRows }] = await Promise.all([
+    supabase
+      .from("gathering_attendance")
+      .select("person_id")
+      .eq("gathering_id", gatheringId)
+      .eq("gathering_date", date),
+    supabase
+      .from("gathering_attendance")
+      .select("person_id")
+      .eq("gathering_id", gatheringId)
+      .lt("gathering_date", date)
+      .in("person_id", uniqueIds),
+  ]);
 
   const toRemove = (existingForDate ?? [])
     .map((r) => r.person_id as string)
     .filter((id) => !uniqueIds.includes(id));
-
-  if (toRemove.length > 0) {
-    await supabase
-      .from("gathering_attendance")
-      .delete()
-      .eq("gathering_id", gatheringId)
-      .eq("gathering_date", date)
-      .in("person_id", toRemove);
-  }
-
-  // Determine which attendees have never attended this gathering before `date`
-  const { data: priorRows } = await supabase
-    .from("gathering_attendance")
-    .select("person_id")
-    .eq("gathering_id", gatheringId)
-    .lt("gathering_date", date)
-    .in("person_id", uniqueIds);
 
   const returningSet = new Set((priorRows ?? []).map((r) => r.person_id as string));
 
@@ -466,11 +461,19 @@ export async function saveGatheringAttendance(
     recorded_by: recordedBy,
   }));
 
-  const { error: upsertErr } = await supabase
-    .from("gathering_attendance")
-    .upsert(upsertPayload, {
+  const [, { error: upsertErr }] = await Promise.all([
+    toRemove.length > 0
+      ? supabase
+          .from("gathering_attendance")
+          .delete()
+          .eq("gathering_id", gatheringId)
+          .eq("gathering_date", date)
+          .in("person_id", toRemove)
+      : Promise.resolve({ error: null }),
+    supabase.from("gathering_attendance").upsert(upsertPayload, {
       onConflict: "gathering_id,person_id,gathering_date",
-    });
+    }),
+  ]);
 
   if (upsertErr) {
     throw new Error(`Failed to save attendance: ${upsertErr.message}`);
@@ -516,57 +519,57 @@ export async function assignPersonToCrossZone(
   return data as Person;
 }
 
-export async function getGatheringReportsData(
+async function computeGatheringReportsData(
   supabase: SupabaseClient,
-  profile: UserProfile,
+  effectiveLevel: Level | "all",
+  effectiveZone: CrossZone | "all",
   filters: ReportFilters
 ): Promise<GatheringReportsData> {
-  if (!canViewGatherings(profile.role)) {
-    return {
-      summaries: [],
-      conversions: [],
-      no_cross_zone_follow_ups: [],
-      trends: [],
-    };
-  }
+  let peopleQuery = supabase
+    .from("people")
+    .select("id, full_name, level, cross_zone, status, engagement_stage, mobile_number")
+    .is("deleted_at", null);
 
-  const scope = getReportScope(profile);
-  const effectiveLevel = scope.lockedLevel ?? filters.level;
-  const effectiveZone = scope.lockedCrossZone ?? filters.cross_zone;
+  if (effectiveLevel !== "all") {
+    peopleQuery = peopleQuery.eq("level", effectiveLevel);
+  }
+  if (effectiveZone !== "all") {
+    peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
+  }
 
   const [gatherings, peopleRes, attendanceRes] = await Promise.all([
     getGatherings(supabase),
-    supabase
-      .from("people")
-      .select("id, full_name, level, cross_zone, status, engagement_stage, mobile_number")
-      .is("deleted_at", null),
+    peopleQuery,
     supabase
       .from("gathering_attendance")
       .select("gathering_id, person_id, gathering_date, is_first_time"),
   ]);
 
-  const peopleList = (peopleRes.data ?? []).filter((p) => {
-    if (effectiveLevel !== "all" && p.level !== effectiveLevel) return false;
-    if (effectiveZone !== "all" && p.cross_zone !== effectiveZone) return false;
-    return true;
-  });
-
+  const peopleList = peopleRes.data ?? [];
   const peopleById = new Map(peopleList.map((p) => [p.id as string, p]));
 
   const allAttendance = (attendanceRes.data ?? []).filter((a) =>
     peopleById.has(a.person_id as string)
   );
 
-  const periodAttendance = allAttendance.filter((a) => {
+  const periodStatsByGathering = new Map<
+    string,
+    { total: number; newCount: number }
+  >();
+  for (const a of allAttendance) {
     const d = a.gathering_date as string;
     if (filters.year !== "all" && Number(d.slice(0, 4)) !== filters.year) {
-      return false;
+      continue;
     }
     if (filters.month !== "all" && Number(d.slice(5, 7)) !== filters.month) {
-      return false;
+      continue;
     }
-    return true;
-  });
+    const gid = a.gathering_id as string;
+    const prev = periodStatsByGathering.get(gid) ?? { total: 0, newCount: 0 };
+    prev.total += 1;
+    if (a.is_first_time) prev.newCount += 1;
+    periodStatsByGathering.set(gid, prev);
+  }
 
   const scopedGatherings =
     effectiveLevel !== "all"
@@ -574,35 +577,51 @@ export async function getGatheringReportsData(
       : gatherings;
 
   const summaries: GatheringSummaryMetric[] = scopedGatherings.map((g) => {
-    const rows = periodAttendance.filter((a) => a.gathering_id === g.id);
-    const newCount = rows.filter((a) => Boolean(a.is_first_time)).length;
+    const stats = periodStatsByGathering.get(g.id) ?? { total: 0, newCount: 0 };
     return {
       gathering_id: g.id,
       gathering_name: g.name,
-      total_attendance: rows.length,
-      new_attendees: newCount,
-      returning_attendees: rows.length - newCount,
+      total_attendance: stats.total,
+      new_attendees: stats.newCount,
+      returning_attendees: stats.total - stats.newCount,
     };
   });
 
+  const peopleByLevel = new Map<Level, typeof peopleList>();
+  for (const p of peopleList) {
+    const lvl = p.level as Level;
+    const arr = peopleByLevel.get(lvl);
+    if (arr) arr.push(p);
+    else peopleByLevel.set(lvl, [p]);
+  }
+
   const conversions: GatheringConversionMetric[] = scopedGatherings.map((g) => {
-    const matchingPeople = peopleList.filter((p) =>
-      g.levels.includes(p.level as Level)
-    );
+    let total = 0;
+    let assigned = 0;
+    let pop = 0;
+    let members = 0;
+    for (const lvl of g.levels) {
+      for (const p of peopleByLevel.get(lvl) ?? []) {
+        total += 1;
+        if (p.cross_zone) assigned += 1;
+        if (
+          p.status === "Person of Peace" ||
+          p.engagement_stage === "Person of Peace"
+        ) {
+          pop += 1;
+        }
+        if (p.status === "Member" || p.engagement_stage === "Member") {
+          members += 1;
+        }
+      }
+    }
     return {
       gathering_id: g.id,
       gathering_name: g.name,
-      total_attendees: matchingPeople.length,
-      assigned_to_cross_zones: matchingPeople.filter((p) => Boolean(p.cross_zone))
-        .length,
-      persons_of_peace: matchingPeople.filter(
-        (p) =>
-          p.status === "Person of Peace" ||
-          p.engagement_stage === "Person of Peace"
-      ).length,
-      members: matchingPeople.filter(
-        (p) => p.status === "Member" || p.engagement_stage === "Member"
-      ).length,
+      total_attendees: total,
+      assigned_to_cross_zones: assigned,
+      persons_of_peace: pop,
+      members,
     };
   });
 
@@ -658,6 +677,61 @@ export async function getGatheringReportsData(
     no_cross_zone_follow_ups,
     trends,
   };
+}
+
+async function getCachedGatheringReportsData(
+  effectiveLevel: Level | "all",
+  effectiveZone: CrossZone | "all",
+  filters: ReportFilters
+): Promise<GatheringReportsData | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll);
+  if (effectiveZone !== "all") cacheTag(CACHE_TAGS.reportsZone(effectiveZone));
+  if (effectiveLevel !== "all") cacheTag(CACHE_TAGS.reportsLevel(effectiveLevel));
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return computeGatheringReportsData(
+    adminClient,
+    effectiveLevel,
+    effectiveZone,
+    filters
+  );
+}
+
+export async function getGatheringReportsData(
+  supabase: SupabaseClient,
+  profile: UserProfile,
+  filters: ReportFilters
+): Promise<GatheringReportsData> {
+  if (!canViewGatherings(profile.role)) {
+    return {
+      summaries: [],
+      conversions: [],
+      no_cross_zone_follow_ups: [],
+      trends: [],
+    };
+  }
+
+  const scope = getReportScope(profile);
+  const effectiveLevel = scope.lockedLevel ?? filters.level;
+  const effectiveZone = scope.lockedCrossZone ?? filters.cross_zone;
+
+  const cached = await getCachedGatheringReportsData(
+    effectiveLevel,
+    effectiveZone,
+    filters
+  );
+  if (cached !== null) return cached;
+
+  return computeGatheringReportsData(
+    supabase,
+    effectiveLevel,
+    effectiveZone,
+    filters
+  );
 }
 
 export async function getPersonGatheringAttendance(
