@@ -8,6 +8,7 @@ import {
   History,
   LayoutTemplate,
   MapPin,
+  QrCode,
   Shield,
   Upload,
   Users,
@@ -19,6 +20,7 @@ import { ChurchManagementContent } from "@/components/cross-zones/church-managem
 import { BulkImportWizard } from "@/components/bulk-import/bulk-import-wizard";
 import { AuditLogsWorkspace } from "@/components/audit-logs/audit-logs-workspace";
 import { PerformanceMonitor } from "@/components/administration/performance-monitor";
+import { QrManagement } from "@/components/administration/qr-management";
 import { ReportBuilder } from "@/components/administration/report-builder";
 import { cn } from "@/lib/utils";
 import type { AuditLog, UserRole } from "@/types/auth";
@@ -30,6 +32,7 @@ export type AdminSectionId =
   | "bulk-import"
   | "audit-logs"
   | "report-builder"
+  | "qr-management"
   | "performance-monitor";
 
 interface AdministrationWorkspaceProps {
@@ -95,6 +98,12 @@ export function AdministrationWorkspace({
                 id: "report-builder" as const,
                 label: "Report Builder",
                 icon: LayoutTemplate,
+                badge: 0,
+              },
+              {
+                id: "qr-management" as const,
+                label: "QR Management",
+                icon: QrCode,
                 badge: 0,
               },
               {
@@ -218,6 +227,8 @@ export function AdministrationWorkspace({
         )}
 
         {activeTab === "report-builder" && isAdmin && <ReportBuilder />}
+
+        {activeTab === "qr-management" && isAdmin && <QrManagement />}
 
         {activeTab === "performance-monitor" && isAdmin && (
           <PerformanceMonitor />

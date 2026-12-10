@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { QrIdCard } from "@/components/attendance/qr-id-card";
 import { getUserRoles, ROLE_LABELS, type UserProfile } from "@/types/auth";
 import { DEFAULT_TEMP_PASSWORD } from "@/lib/auth/permissions";
 import { resetMinisterPasswordAction } from "@/app/(dashboard)/ministers/actions";
@@ -178,6 +179,23 @@ export function ViewMinisterModal({
                     {minister.social_media || "Not provided"}
                   </span>
                 </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Attendance QR Card
+                </h4>
+                <QrIdCard
+                  identityKind="profile"
+                  identityId={minister.id}
+                  fullName={displayName}
+                  personalLevel={
+                    minister.personal_level ??
+                    minister.assigned_level ??
+                    "Minister"
+                  }
+                  compact
+                />
               </div>
             </div>
           )}

@@ -5,6 +5,7 @@ import {
   Check,
   History,
   Loader2,
+  QrCode,
   Search,
   Shield,
   Users,
@@ -25,6 +26,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { QrIdCard } from "@/components/attendance/qr-id-card";
 import {
   Select,
   SelectContent,
@@ -82,6 +91,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [declineTarget, setDeclineTarget] =
     React.useState<UserProfile | null>(null);
+  const [qrTarget, setQrTarget] = React.useState<UserProfile | null>(null);
   const [tab, setTab] = React.useState<"pending" | "all" | "audit">("pending");
   const [search, setSearch] = React.useState("");
 
@@ -605,6 +615,15 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
 
                         <TableCell className="text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setQrTarget(user)}
+                              title="Generate QR Card"
+                            >
+                              <QrCode className="h-3.5 w-3.5" />
+                              QR
+                            </Button>
                             {user.approval_status !== "approved" && (
                               <Button
                                 size="sm"
@@ -703,6 +722,37 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Admin Generate User QR Dialog */}
+      <Dialog
+        open={Boolean(qrTarget)}
+        onOpenChange={(open) => {
+          if (!open) setQrTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              User Attendance QR Card
+            </DialogTitle>
+            <DialogDescription>
+              {qrTarget
+                ? `CR80 QR card for ${qrTarget.full_name || qrTarget.username} (@${qrTarget.username}).`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {qrTarget && (
+            <QrIdCard
+              identityKind="profile"
+              identityId={qrTarget.id}
+              fullName={qrTarget.full_name || qrTarget.username}
+              personalLevel={
+                qrTarget.personal_level ?? qrTarget.assigned_level ?? "Member"
+              }
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
