@@ -12,13 +12,14 @@ import {
   deleteGatheringMinistryNote,
   getGatheringAttendanceForDate,
   getGatheringMinistryNotes,
-  getGatheringPeople,
+  getGatheringPeopleWithPerf,
   getGatherings,
   removePersonFromGathering,
   saveGatheringAttendance,
   searchExistingPeopleForGathering,
   toggleGatheringMemberFlag,
   transferPersonBetweenGatherings,
+  type GatheringWorkspacePerf,
 } from "@/lib/supabase/gatherings";
 import { createPerson } from "@/lib/supabase/people";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -46,10 +47,14 @@ export async function fetchGatheringWorkspaceAction(
   GatheringActionResult<{
     people: GatheringPersonRow[];
     presentIds: string[];
+    perf?: GatheringWorkspacePerf;
   }>
 > {
   try {
+    const totalStart = performance.now();
+    const authStart = performance.now();
     const profile = await requireApprovedProfile();
+    const authMs = Number((performance.now() - authStart).toFixed(2));
     if (!canViewGatherings(profile.role)) {
       return {
         success: false,
@@ -58,7 +63,15 @@ export async function fetchGatheringWorkspaceAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const gatherings = await getGatherings(supabase);
+    const gatheringsStart = performance.now();
+    const presentStart = performance.now();
+    const [gatherings, presentIds] = await Promise.all([
+      getGatherings(supabase),
+      getGatheringAttendanceForDate(supabase, gatheringId, date),
+    ]);
+    const gatheringsMs = Number((performance.now() - gatheringsStart).toFixed(2));
+    const presentMs = Number((performance.now() - presentStart).toFixed(2));
+
     const gathering = gatherings.find((g) => g.id === gatheringId);
     if (!gathering) {
       return { success: false, error: "Gathering not found." };
@@ -67,18 +80,53 @@ export async function fetchGatheringWorkspaceAction(
     const scopedZone =
       profile.role === "leader" ? profile.assigned_cross_zone : null;
 
-    const [people, presentIds] = await Promise.all([
-      getGatheringPeople(
-        supabase,
-        gatheringId,
-        gathering.levels,
-        search,
-        scopedZone
-      ),
-      getGatheringAttendanceForDate(supabase, gatheringId, date),
-    ]);
+    const peopleRes = await getGatheringPeopleWithPerf(
+      supabase,
+      gatheringId,
+      gathering.levels,
+      search,
+      scopedZone
+    );
 
-    return { success: true, data: { people, presentIds } };
+    const steps = [
+      {
+        name: "Gatherings Metadata Query",
+        durationMs: gatheringsMs,
+        rowsReturned: gatherings.length,
+        rowsProcessed: gatherings.length,
+        cacheStatus: gatheringsMs < 15 ? ("hit" as const) : ("miss" as const),
+      },
+      {
+        name: "Date Attendance Query",
+        durationMs: presentMs,
+        rowsReturned: presentIds.length,
+        rowsProcessed: presentIds.length,
+        cacheStatus: "miss" as const,
+      },
+      ...peopleRes.steps,
+    ];
+
+    const supabaseTimeMs = Number(
+      steps.reduce((sum, s) => sum + s.durationMs, 0).toFixed(2)
+    );
+    const totalServerMs = Number((performance.now() - totalStart).toFixed(2));
+
+    return {
+      success: true,
+      data: {
+        people: peopleRes.people,
+        presentIds,
+        perf: {
+          authMs,
+          gatheringsMs,
+          supabaseTimeMs,
+          transformationsMs: peopleRes.transformationsMs,
+          totalServerMs,
+          supabaseCalls: 1 + peopleRes.supabaseCalls,
+          steps,
+        },
+      },
+    };
   } catch (err) {
     return {
       success: false,

@@ -65,9 +65,51 @@ const FALLBACK_GATHERINGS: Gathering[] = [
   },
 ];
 
+export interface GatheringQueryStepPerf {
+  name: string;
+  durationMs: number;
+  rowsReturned: number;
+  rowsProcessed: number;
+  cacheStatus: "hit" | "miss";
+}
+
+export interface GatheringWorkspacePerf {
+  authMs: number;
+  gatheringsMs: number;
+  supabaseTimeMs: number;
+  transformationsMs: number;
+  totalServerMs: number;
+  supabaseCalls: number;
+  steps: GatheringQueryStepPerf[];
+}
+
+async function getCachedGatherings(): Promise<Gathering[] | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll);
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  const { data, error } = await adminClient
+    .from("gatherings")
+    .select(GATHERING_COLUMNS)
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true });
+
+  if (error || !data || data.length === 0) {
+    return FALLBACK_GATHERINGS;
+  }
+
+  return data as Gathering[];
+}
+
 export async function getGatherings(
   supabase: SupabaseClient
 ): Promise<Gathering[]> {
+  const cached = await getCachedGatherings();
+  if (cached) return cached;
+
   const { data, error } = await supabase
     .from("gatherings")
     .select(GATHERING_COLUMNS)
@@ -81,38 +123,88 @@ export async function getGatherings(
   return data as Gathering[];
 }
 
-export async function getGatheringPeople(
+export async function getGatheringPeopleWithPerf(
   supabase: SupabaseClient,
   gatheringId: string,
   levels: readonly Level[],
   search?: string,
   scopedCrossZone?: CrossZone | null
-): Promise<GatheringPersonRow[]> {
-  let memberRows: Array<{ person_id: string; follow_up_flagged?: boolean }> =
-    [];
-  const primaryRes = await supabase
-    .from("gathering_members")
-    .select("person_id, follow_up_flagged")
-    .eq("gathering_id", gatheringId);
+): Promise<{
+  people: GatheringPersonRow[];
+  steps: GatheringQueryStepPerf[];
+  transformationsMs: number;
+  supabaseCalls: number;
+}> {
+  const steps: GatheringQueryStepPerf[] = [];
+  let supabaseCalls = 0;
 
+  // Run Gathering Membership Query and Attendance Query in parallel (1 RTT)
+  const memStart = performance.now();
+  const attStart = performance.now();
+
+  const [primaryRes, attendanceRes] = await Promise.all([
+    supabase
+      .from("gathering_members")
+      .select("person_id, follow_up_flagged")
+      .eq("gathering_id", gatheringId),
+    supabase
+      .from("gathering_attendance")
+      .select("person_id")
+      .eq("gathering_id", gatheringId),
+  ]);
+  const parallelEnd = performance.now();
+  supabaseCalls += 2;
+
+  let memberRows: Array<{ person_id: string; follow_up_flagged?: boolean }> = [];
   if (primaryRes.error && primaryRes.error.message.includes("follow_up_flagged")) {
+    const legacyStart = performance.now();
     const legacyRes = await supabase
       .from("gathering_members")
       .select("person_id")
       .eq("gathering_id", gatheringId);
-    memberRows =
-      (legacyRes.data as Array<{ person_id: string }> | null) ?? [];
+    supabaseCalls += 1;
+    memberRows = (legacyRes.data as Array<{ person_id: string }> | null) ?? [];
+    steps.push({
+      name: "Gathering Membership Query",
+      durationMs: Number((performance.now() - legacyStart).toFixed(2)),
+      rowsReturned: memberRows.length,
+      rowsProcessed: memberRows.length,
+      cacheStatus: "miss",
+    });
   } else if (primaryRes.error || !primaryRes.data) {
-    return [];
+    steps.push({
+      name: "Gathering Membership Query",
+      durationMs: Number((parallelEnd - memStart).toFixed(2)),
+      rowsReturned: 0,
+      rowsProcessed: 0,
+      cacheStatus: "miss",
+    });
+    return { people: [], steps, transformationsMs: 0, supabaseCalls };
   } else {
     memberRows = primaryRes.data as Array<{
       person_id: string;
       follow_up_flagged?: boolean;
     }>;
+    steps.push({
+      name: "Gathering Membership Query",
+      durationMs: Number((parallelEnd - memStart).toFixed(2)),
+      rowsReturned: memberRows.length,
+      rowsProcessed: memberRows.length,
+      cacheStatus: "miss",
+    });
   }
 
+  const attendanceRows = (attendanceRes.data ?? []) as Array<{ person_id: string }>;
+  steps.push({
+    name: "Attendance Query",
+    durationMs: Number((parallelEnd - attStart).toFixed(2)),
+    rowsReturned: attendanceRows.length,
+    rowsProcessed: attendanceRows.length,
+    cacheStatus: "miss",
+  });
+
   if (memberRows.length === 0) {
-    return [];
+    return { people: [], steps, transformationsMs: 0, supabaseCalls };
   }
 
   const flaggedMap = new Map<string, boolean>();
@@ -145,34 +237,55 @@ export async function getGatheringPeople(
     );
   }
 
+  const peopleStart = performance.now();
   const { data: people, error } = await query;
+  const peopleMs = Number((performance.now() - peopleStart).toFixed(2));
+  supabaseCalls += 1;
+
   if (error) {
     throw new Error(`Failed to load gathering people: ${error.message}`);
   }
 
   const personList = (people ?? []) as Person[];
-  if (personList.length === 0) return [];
+  steps.push({
+    name: "People Query",
+    durationMs: peopleMs,
+    rowsReturned: personList.length,
+    rowsProcessed: personList.length,
+    cacheStatus: "miss",
+  });
 
-  const { data: attendanceRows } = await supabase
-    .from("gathering_attendance")
-    .select("person_id")
-    .eq("gathering_id", gatheringId)
-    .in(
-      "person_id",
-      personList.map((p) => p.id)
-    );
-
+  const transformStart = performance.now();
   const countMap = new Map<string, number>();
-  for (const row of attendanceRows ?? []) {
-    const pid = row.person_id as string;
-    countMap.set(pid, (countMap.get(pid) ?? 0) + 1);
+  for (const row of attendanceRows) {
+    countMap.set(row.person_id, (countMap.get(row.person_id) ?? 0) + 1);
   }
 
-  return personList.map((p) => ({
+  const mapped = personList.map((p) => ({
     ...p,
     attendance_count: countMap.get(p.id) ?? 0,
     follow_up_flagged: flaggedMap.get(p.id) ?? false,
   }));
+  const transformationsMs = Number((performance.now() - transformStart).toFixed(2));
+
+  return { people: mapped, steps, transformationsMs, supabaseCalls };
+}
+
+export async function getGatheringPeople(
+  supabase: SupabaseClient,
+  gatheringId: string,
+  levels: readonly Level[],
+  search?: string,
+  scopedCrossZone?: CrossZone | null
+): Promise<GatheringPersonRow[]> {
+  const res = await getGatheringPeopleWithPerf(
+    supabase,
+    gatheringId,
+    levels,
+    search,
+    scopedCrossZone
+  );
+  return res.people;
 }
 
 export async function toggleGatheringMemberFlag(

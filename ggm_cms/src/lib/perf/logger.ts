@@ -2,6 +2,14 @@
 
 export type ApiKind = "query" | "mutation";
 
+export interface QueryStepDetail {
+  name: string;
+  durationMs: number;
+  rowsReturned: number;
+  rowsProcessed: number;
+  cacheStatus: "hit" | "miss";
+}
+
 export interface ApiPerfStat {
   name: string;
   kind: ApiKind;
@@ -11,9 +19,25 @@ export interface ApiPerfStat {
   worstMs: number;
   lastMs: number;
   supabaseCalls: number;
+  supabaseTimeMs: number;
+  appProcessingMs: number;
+  cacheReadMs: number;
+  cacheWriteMs: number;
   lastQueryBreakdownMs: number[];
+  lastStepDetails: QueryStepDetail[];
   slowestQueryMs: number;
   updatedAt: number;
+}
+
+export interface SlowQueryEntry {
+  id: string;
+  queryName: string;
+  endpoint: string;
+  durationMs: number;
+  rowsReturned: number;
+  rowsProcessed: number;
+  cacheStatus: "hit" | "miss";
+  timestamp: number;
 }
 
 export interface ResourceCacheStat {
@@ -67,8 +91,13 @@ export interface PerfMetricSummary {
     lastDurationMs: number;
   };
   supabaseCalls: number;
+  supabaseTimeMs: number;
+  appProcessingMs: number;
+  cacheReadMs: number;
+  cacheWriteMs: number;
   activeRealtimeConnections: string[];
   apiStats: ApiPerfStat[];
+  slowestQueries: SlowQueryEntry[];
   cacheByResource: ResourceCacheStat[];
   pageMetrics: PagePerfStat[];
   revalidation: {
@@ -93,8 +122,13 @@ interface InternalPerfState {
   totalMutationMs: number;
   lastMutationMs: number;
   supabaseCalls: number;
+  supabaseTimeMs: number;
+  appProcessingMs: number;
+  cacheReadMs: number;
+  cacheWriteMs: number;
   activeRealtimeChannels: Set<string>;
   apiMap: Map<string, ApiPerfStat>;
+  slowestQueries: SlowQueryEntry[];
   resourceCacheMap: Map<string, ResourceCacheStat>;
   pageMap: Map<string, PagePerfStat>;
   revalidatePathCount: number;
@@ -125,8 +159,13 @@ const state: InternalPerfState = {
   totalMutationMs: 0,
   lastMutationMs: 0,
   supabaseCalls: 0,
+  supabaseTimeMs: 0,
+  appProcessingMs: 0,
+  cacheReadMs: 0,
+  cacheWriteMs: 0,
   activeRealtimeChannels: new Set(),
   apiMap: new Map(),
+  slowestQueries: [],
   resourceCacheMap: new Map(),
   pageMap: new Map(),
   revalidatePathCount: 0,
@@ -222,13 +261,52 @@ function recordApiExecution(
   kind: ApiKind,
   durationMs: number,
   supabaseCalls: number,
-  queryBreakdownMs?: number[]
+  queryBreakdownMs?: number[],
+  extra?: {
+    supabaseTimeMs?: number;
+    appProcessingMs?: number;
+    cacheReadMs?: number;
+    cacheWriteMs?: number;
+    stepDetails?: QueryStepDetail[];
+  }
 ): void {
+  const stepDetails = extra?.stepDetails ?? [];
   const breakdown =
-    queryBreakdownMs && queryBreakdownMs.length > 0
-      ? queryBreakdownMs.map((n) => Number(n.toFixed(2)))
-      : [Number(durationMs.toFixed(2))];
-  const slowest = Math.max(...breakdown);
+    stepDetails.length > 0
+      ? stepDetails.map((s) => Number(s.durationMs.toFixed(2)))
+      : queryBreakdownMs && queryBreakdownMs.length > 0
+        ? queryBreakdownMs.map((n) => Number(n.toFixed(2)))
+        : [Number(durationMs.toFixed(2))];
+  const slowest = breakdown.length > 0 ? Math.max(...breakdown) : durationMs;
+
+  const supaMs = extra?.supabaseTimeMs ?? durationMs;
+  const appMs = extra?.appProcessingMs ?? Math.max(0, durationMs - supaMs);
+  const cReadMs = extra?.cacheReadMs ?? 0;
+  const cWriteMs = extra?.cacheWriteMs ?? 0;
+
+  state.supabaseTimeMs += supaMs;
+  state.appProcessingMs += appMs;
+  state.cacheReadMs += cReadMs;
+  state.cacheWriteMs += cWriteMs;
+
+  if (stepDetails.length > 0) {
+    for (const step of stepDetails) {
+      state.slowestQueries.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        queryName: step.name,
+        endpoint: name,
+        durationMs: Number(step.durationMs.toFixed(2)),
+        rowsReturned: step.rowsReturned,
+        rowsProcessed: step.rowsProcessed,
+        cacheStatus: step.cacheStatus,
+        timestamp: Date.now(),
+      });
+    }
+    state.slowestQueries.sort((a, b) => b.durationMs - a.durationMs);
+    if (state.slowestQueries.length > 30) {
+      state.slowestQueries.length = 30;
+    }
+  }
 
   const prev = state.apiMap.get(name);
   if (prev) {
@@ -243,7 +321,12 @@ function recordApiExecution(
       worstMs: Number(Math.max(prev.worstMs, durationMs).toFixed(2)),
       lastMs: Number(durationMs.toFixed(2)),
       supabaseCalls: prev.supabaseCalls + supabaseCalls,
+      supabaseTimeMs: Number((prev.supabaseTimeMs + supaMs).toFixed(2)),
+      appProcessingMs: Number((prev.appProcessingMs + appMs).toFixed(2)),
+      cacheReadMs: Number((prev.cacheReadMs + cReadMs).toFixed(2)),
+      cacheWriteMs: Number((prev.cacheWriteMs + cWriteMs).toFixed(2)),
       lastQueryBreakdownMs: breakdown,
+      lastStepDetails: stepDetails.length > 0 ? stepDetails : prev.lastStepDetails,
       slowestQueryMs: Number(Math.max(prev.slowestQueryMs, slowest).toFixed(2)),
       updatedAt: Date.now(),
     });
@@ -257,11 +340,55 @@ function recordApiExecution(
       worstMs: Number(durationMs.toFixed(2)),
       lastMs: Number(durationMs.toFixed(2)),
       supabaseCalls,
+      supabaseTimeMs: Number(supaMs.toFixed(2)),
+      appProcessingMs: Number(appMs.toFixed(2)),
+      cacheReadMs: Number(cReadMs.toFixed(2)),
+      cacheWriteMs: Number(cWriteMs.toFixed(2)),
       lastQueryBreakdownMs: breakdown,
+      lastStepDetails: stepDetails,
       slowestQueryMs: Number(slowest.toFixed(2)),
       updatedAt: Date.now(),
     });
   }
+}
+
+export function recordDetailedApiPerf(input: {
+  name: string;
+  kind?: ApiKind;
+  durationMs: number;
+  supabaseCalls: number;
+  supabaseTimeMs: number;
+  appProcessingMs: number;
+  cacheReadMs?: number;
+  cacheWriteMs?: number;
+  stepDetails: QueryStepDetail[];
+}): void {
+  const kind = input.kind ?? "query";
+  if (kind === "query") {
+    state.queryCount += 1;
+    state.totalQueryMs += input.durationMs;
+    state.lastQueryMs = input.durationMs;
+  } else {
+    state.mutationCount += 1;
+    state.totalMutationMs += input.durationMs;
+    state.lastMutationMs = input.durationMs;
+  }
+  state.supabaseCalls += input.supabaseCalls;
+  recordApiExecution(
+    input.name,
+    kind,
+    input.durationMs,
+    input.supabaseCalls,
+    undefined,
+    {
+      supabaseTimeMs: input.supabaseTimeMs,
+      appProcessingMs: input.appProcessingMs,
+      cacheReadMs: input.cacheReadMs,
+      cacheWriteMs: input.cacheWriteMs,
+      stepDetails: input.stepDetails,
+    }
+  );
+  emitChange();
 }
 
 export async function trackClientQuery<T>(
@@ -414,7 +541,12 @@ export function resetPerfMetrics(): void {
   state.totalMutationMs = 0;
   state.lastMutationMs = 0;
   state.supabaseCalls = 0;
+  state.supabaseTimeMs = 0;
+  state.appProcessingMs = 0;
+  state.cacheReadMs = 0;
+  state.cacheWriteMs = 0;
   state.apiMap.clear();
+  state.slowestQueries = [];
   state.resourceCacheMap.clear();
   state.pageMap.clear();
   state.revalidatePathCount = 0;
@@ -456,8 +588,13 @@ export function getPerfSummary(): PerfMetricSummary {
       lastDurationMs: Number(state.lastMutationMs.toFixed(2)),
     },
     supabaseCalls: state.supabaseCalls,
+    supabaseTimeMs: Number(state.supabaseTimeMs.toFixed(2)),
+    appProcessingMs: Number(state.appProcessingMs.toFixed(2)),
+    cacheReadMs: Number(state.cacheReadMs.toFixed(2)),
+    cacheWriteMs: Number(state.cacheWriteMs.toFixed(2)),
     activeRealtimeConnections: Array.from(state.activeRealtimeChannels),
     apiStats: Array.from(state.apiMap.values()),
+    slowestQueries: state.slowestQueries.slice(0, 10),
     cacheByResource: Array.from(state.resourceCacheMap.values()),
     pageMetrics: Array.from(state.pageMap.values()),
     revalidation: {

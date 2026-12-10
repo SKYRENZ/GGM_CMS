@@ -65,7 +65,11 @@ import { canManageGathering } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { IDB_CACHE_KEYS, idbGetCache, idbSetCache } from "@/lib/offline/idb";
-import { recordCacheAccess, trackClientQuery } from "@/lib/perf/logger";
+import {
+  recordCacheAccess,
+  recordDetailedApiPerf,
+  type QueryStepDetail,
+} from "@/lib/perf/logger";
 import { queryKeys } from "@/lib/queries/keys";
 import type { UserRole } from "@/types/auth";
 import {
@@ -169,8 +173,13 @@ export function GatheringsWorkspace({
   const loadWorkspace = React.useCallback(
     async (gId: string) => {
       const requestId = ++workspaceRequestIdRef.current;
+      const totalStart = performance.now();
       const cacheKey = IDB_CACHE_KEYS.gatherings(gId, initialDate);
+
+      const cacheReadStart = performance.now();
       const cached = await idbGetCache<{ people: GatheringPersonRow[] }>(cacheKey);
+      const cacheReadMs = Number((performance.now() - cacheReadStart).toFixed(2));
+
       if (requestId !== workspaceRequestIdRef.current) return;
       if (cached?.data?.people) {
         recordCacheAccess(true, "gatherings:workspace");
@@ -181,11 +190,7 @@ export function GatheringsWorkspace({
         setIsLoading(true);
       }
 
-      const res = await trackClientQuery(
-        "gatherings:fetchWorkspace",
-        () => fetchGatheringWorkspaceAction(gId, initialDate),
-        { supabaseCalls: 3 }
-      );
+      const res = await fetchGatheringWorkspaceAction(gId, initialDate);
       if (requestId !== workspaceRequestIdRef.current) return;
       setIsLoading(false);
       if (!res.success || !res.data) {
@@ -193,7 +198,49 @@ export function GatheringsWorkspace({
         return;
       }
       setPeople(res.data.people);
-      void idbSetCache(cacheKey, { people: res.data.people });
+
+      const cacheWriteStart = performance.now();
+      await idbSetCache(cacheKey, { people: res.data.people });
+      const cacheWriteMs = Number((performance.now() - cacheWriteStart).toFixed(2));
+
+      const totalMs = Number((performance.now() - totalStart).toFixed(2));
+      const serverPerf = res.data.perf;
+      const stepDetails: QueryStepDetail[] = [
+        ...(serverPerf?.steps ?? []),
+        {
+          name: "Transformations",
+          durationMs: serverPerf?.transformationsMs ?? 0,
+          rowsReturned: res.data.people.length,
+          rowsProcessed: res.data.people.length,
+          cacheStatus: "miss",
+        },
+        {
+          name: "Cache Read",
+          durationMs: cacheReadMs,
+          rowsReturned: cached?.data?.people?.length ?? 0,
+          rowsProcessed: cached?.data?.people?.length ?? 0,
+          cacheStatus: cached?.data?.people ? "hit" : "miss",
+        },
+        {
+          name: "Cache Write",
+          durationMs: cacheWriteMs,
+          rowsReturned: res.data.people.length,
+          rowsProcessed: res.data.people.length,
+          cacheStatus: "miss",
+        },
+      ];
+
+      recordDetailedApiPerf({
+        name: "gatherings:fetchWorkspace",
+        kind: "query",
+        durationMs: totalMs,
+        supabaseCalls: serverPerf?.supabaseCalls ?? 3,
+        supabaseTimeMs: serverPerf?.supabaseTimeMs ?? totalMs,
+        appProcessingMs: serverPerf?.transformationsMs ?? 0,
+        cacheReadMs,
+        cacheWriteMs,
+        stepDetails,
+      });
     },
     [initialDate]
   );

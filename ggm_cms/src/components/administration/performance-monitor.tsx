@@ -286,6 +286,42 @@ export function PerformanceMonitor() {
         </Card>
       </div>
 
+      {/* 1b. Time Breakdown */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs text-muted-foreground">Supabase Time</p>
+            <p className="mt-1 text-lg font-bold tabular-nums">
+              {summary.supabaseTimeMs}ms
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs text-muted-foreground">App Processing Time</p>
+            <p className="mt-1 text-lg font-bold tabular-nums">
+              {summary.appProcessingMs}ms
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs text-muted-foreground">Cache Read Time</p>
+            <p className="mt-1 text-lg font-bold tabular-nums">
+              {summary.cacheReadMs}ms
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs text-muted-foreground">Cache Write Time</p>
+            <p className="mt-1 text-lg font-bold tabular-nums">
+              {summary.cacheWriteMs}ms
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
       {/* 2. Cache Metrics */}
       <Card>
         <CardHeader>
@@ -475,34 +511,74 @@ export function PerformanceMonitor() {
                   <div className="space-y-2 rounded-lg border border-border p-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold">
-                        {inspectedApi.name} ({inspectedApi.lastQueryBreakdownMs.length}{" "}
-                        {inspectedApi.lastQueryBreakdownMs.length === 1
-                          ? "Query"
-                          : "Queries"}
+                        {inspectedApi.name} (
+                        {inspectedApi.lastStepDetails.length > 0
+                          ? inspectedApi.lastStepDetails.length
+                          : inspectedApi.lastQueryBreakdownMs.length}{" "}
+                        {(inspectedApi.lastStepDetails.length > 0
+                          ? inspectedApi.lastStepDetails.length
+                          : inspectedApi.lastQueryBreakdownMs.length) === 1
+                          ? "Step"
+                          : "Steps"}
                         )
                       </span>
                       <Badge variant="outline" className="tabular-nums">
-                        Slowest: {inspectedApi.slowestQueryMs}ms
+                        Total: {inspectedApi.lastMs}ms
                       </Badge>
                     </div>
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px] text-muted-foreground tabular-nums sm:grid-cols-4">
+                      <span>Supabase: {inspectedApi.supabaseTimeMs}ms</span>
+                      <span>App: {inspectedApi.appProcessingMs}ms</span>
+                      <span>Cache R: {inspectedApi.cacheReadMs}ms</span>
+                      <span>Cache W: {inspectedApi.cacheWriteMs}ms</span>
+                    </div>
                     <div className="space-y-1.5">
-                      {inspectedApi.lastQueryBreakdownMs.map((ms, idx) => {
-                        const isSlowest = ms === Math.max(...inspectedApi.lastQueryBreakdownMs);
-                        return (
-                          <div
-                            key={idx}
-                            className={cn(
-                              "flex items-center justify-between rounded px-2 py-1 tabular-nums",
-                              isSlowest ? "bg-amber-500/10 font-semibold" : "bg-muted/40"
-                            )}
-                          >
-                            <span>Query {idx + 1}</span>
-                            <span>
-                              {ms}ms {isSlowest ? "(slowest)" : ""}
-                            </span>
-                          </div>
-                        );
-                      })}
+                      {inspectedApi.lastStepDetails.length > 0
+                        ? inspectedApi.lastStepDetails.map((step, idx) => {
+                            const isSlowest =
+                              step.durationMs === inspectedApi.slowestQueryMs;
+                            return (
+                              <div
+                                key={`${step.name}-${idx}`}
+                                className={cn(
+                                  "flex items-center justify-between rounded px-2 py-1 tabular-nums",
+                                  isSlowest
+                                    ? "bg-amber-500/10 font-semibold"
+                                    : "bg-muted/40"
+                                )}
+                              >
+                                <span className="truncate">
+                                  {step.name}{" "}
+                                  <span className="text-[10px] text-muted-foreground">
+                                    ({step.rowsReturned} rows · {step.cacheStatus})
+                                  </span>
+                                </span>
+                                <span className="ml-2 shrink-0">
+                                  {step.durationMs}ms
+                                </span>
+                              </div>
+                            );
+                          })
+                        : inspectedApi.lastQueryBreakdownMs.map((ms, idx) => {
+                            const isSlowest =
+                              ms === Math.max(...inspectedApi.lastQueryBreakdownMs);
+                            return (
+                              <div
+                                key={idx}
+                                className={cn(
+                                  "flex items-center justify-between rounded px-2 py-1 tabular-nums",
+                                  isSlowest
+                                    ? "bg-amber-500/10 font-semibold"
+                                    : "bg-muted/40"
+                                )}
+                              >
+                                <span>Query {idx + 1}</span>
+                                <span>
+                                  {ms}ms {isSlowest ? "(slowest)" : ""}
+                                </span>
+                              </div>
+                            );
+                          })}
                     </div>
                   </div>
                 )}
@@ -656,6 +732,56 @@ export function PerformanceMonitor() {
                       {rep.queryDurationMs}ms
                     </Badge>
                   </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      {/* 9. Top 10 Slowest Queries */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Top 10 Slowest Queries</CardTitle>
+          <CardDescription>
+            Individual Supabase query and processing steps ranked by duration.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {summary.slowestQueries.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Switch gatherings or run instrumented queries to inspect query-level
+              durations, row counts, and cache status.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {summary.slowestQueries.map((q) => (
+                <div
+                  key={q.id}
+                  className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">
+                      {q.queryName}{" "}
+                      <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                        ({q.endpoint})
+                      </span>
+                    </p>
+                    <p className="text-muted-foreground tabular-nums">
+                      Rows Returned: {q.rowsReturned} · Rows Processed:{" "}
+                      {q.rowsProcessed} · Cache: {q.cacheStatus.toUpperCase()}
+                    </p>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "ml-2 shrink-0 tabular-nums",
+                      q.durationMs > 400
+                        ? "border-destructive/40 text-destructive"
+                        : "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                    )}
+                  >
+                    {q.durationMs}ms
+                  </Badge>
                 </div>
               ))}
             </div>
