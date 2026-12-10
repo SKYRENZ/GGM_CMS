@@ -14,6 +14,7 @@ import {
   History,
   Loader2,
   Lock,
+  MoreVertical,
   Pencil,
   Plus,
   QrCode,
@@ -266,7 +267,9 @@ export function AttendanceWorkspace({
   const [queue, setQueue] = React.useState<UnifiedAttendanceSubject[]>([]);
   const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
   const [isSearchSheetOpen, setIsSearchSheetOpen] = React.useState(false);
+  const [isPresentSheetOpen, setIsPresentSheetOpen] = React.useState(false);
   const [isFullScreenQrOpen, setIsFullScreenQrOpen] = React.useState(false);
+  const [isEventMenuOpen, setIsEventMenuOpen] = React.useState(false);
   const [activeSearchIndex, setActiveSearchIndex] = React.useState(-1);
   const [isMobileSearchUi, setIsMobileSearchUi] = React.useState(false);
 
@@ -1456,6 +1459,25 @@ export function AttendanceWorkspace({
               ? `${activeEvent.title} • ${formatLongDate(activeEvent.event_date)}`
               : "Select an event to begin attendance check-in."}
           </p>
+          {activeEvent && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+              <Badge variant="secondary">Present: {records.length}</Badge>
+              <Badge
+                variant="outline"
+                className="border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              >
+                Synced: {Math.max(0, records.length - pendingSyncRecordsCount)}
+              </Badge>
+              {pendingSyncRecordsCount > 0 && (
+                <Badge
+                  variant="outline"
+                  className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                >
+                  Pending: {pendingSyncRecordsCount}
+                </Badge>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1505,61 +1527,6 @@ export function AttendanceWorkspace({
             <Button
               type="button"
               size="sm"
-              variant="outline"
-              onClick={() => {
-                setCheckInMode("manual");
-                setIsSearchSheetOpen(true);
-              }}
-              title="Manual Search"
-            >
-              <Search className="h-4 w-4" />
-              Manual Search
-            </Button>
-          )}
-          {activeEvent && canCheckIn && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setIsFullScreenQrOpen(true)}
-              disabled={isEventClosed}
-              title="Open Full-Screen QR Scanner"
-            >
-              <QrCode className="h-4 w-4" />
-              QR Scanner
-            </Button>
-          )}
-          {activeEvent && canCheckIn && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={openEditEventModal}
-              title="Edit Event"
-            >
-              <Pencil className="h-4 w-4" />
-              Edit
-            </Button>
-          )}
-          {activeEvent &&
-            (canCheckIn || (isEventClosed && canManageClosed)) && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setLifecycleReason("");
-                  setLifecycleActionModal("archive");
-                }}
-                title="Archive or Delete Event"
-              >
-                <Archive className="h-4 w-4" />
-                Archive
-              </Button>
-            )}
-          {activeEvent && canCheckIn && (
-            <Button
-              type="button"
-              size="sm"
               onClick={() => setIsFinishModalOpen(true)}
               className="hidden sm:inline-flex"
               title="Finish Attendance (Ctrl + Enter)"
@@ -1584,16 +1551,18 @@ export function AttendanceWorkspace({
               Reopen Event
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => void handleOpenHistoryModal(activeEvent?.id)}
-            title="Attendance Event History"
-          >
-            <History className="h-4 w-4" />
-            History
-          </Button>
+          {!activeEvent && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => void handleOpenHistoryModal(undefined)}
+              title="Attendance Event History"
+            >
+              <History className="h-4 w-4" />
+              History
+            </Button>
+          )}
           {!activeEvent && canManageClosed && (
             <Button
               type="button"
@@ -1606,20 +1575,95 @@ export function AttendanceWorkspace({
             </Button>
           )}
           {activeEvent && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setActiveEvent(null);
-                setQueue([]);
-                setSearchQuery("");
-                setIsSearchSheetOpen(false);
-              }}
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Change Event
-            </Button>
+            <div className="relative">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setIsEventMenuOpen((prev) => !prev)}
+                aria-expanded={isEventMenuOpen}
+                aria-label="Event Actions"
+                title="Event Actions"
+              >
+                <MoreVertical className="h-4 w-4" />
+                <span className="hidden sm:inline">Event Actions</span>
+              </Button>
+              {isEventMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsEventMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 z-50 mt-1.5 w-48 rounded-xl border border-border bg-card p-1.5 shadow-lg">
+                    {canCheckIn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEventMenuOpen(false);
+                          setIsFinishModalOpen(true);
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-primary hover:bg-primary/10"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Finish Attendance
+                      </button>
+                    )}
+                    {canCheckIn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEventMenuOpen(false);
+                          openEditEventModal();
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium hover:bg-accent"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                        Edit Event
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEventMenuOpen(false);
+                        void handleOpenHistoryModal(activeEvent.id);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium hover:bg-accent"
+                    >
+                      <History className="h-3.5 w-3.5 text-muted-foreground" />
+                      History
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEventMenuOpen(false);
+                        setActiveEvent(null);
+                        setQueue([]);
+                        setSearchQuery("");
+                        setIsSearchSheetOpen(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium hover:bg-accent"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5 text-muted-foreground" />
+                      Change Event
+                    </button>
+                    {(canCheckIn || (isEventClosed && canManageClosed)) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEventMenuOpen(false);
+                          setLifecycleReason("");
+                          setLifecycleActionModal("archive");
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-destructive hover:bg-destructive/10"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        Archive Event
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -1770,9 +1814,34 @@ export function AttendanceWorkspace({
               )}
             </div>
           )}
+          {/* Focused Attendance Action Hierarchy */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            {canCheckIn && (
+              <Button
+                type="button"
+                size="lg"
+                onClick={() => setIsFullScreenQrOpen(true)}
+                className="h-12 w-full gap-2 text-sm font-semibold shadow-sm sm:w-auto sm:min-w-[240px]"
+              >
+                <QrCode className="h-5 w-5" />
+                Start QR Scanner
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsPresentSheetOpen(true)}
+              className="h-11 w-full gap-1.5 sm:h-12 sm:w-auto"
+            >
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              Present Today ({records.length})
+            </Button>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Attendance Queue */}
-            <div className="space-y-4 lg:col-span-7">
+            <div className="space-y-4 lg:col-span-12">
               <Card>
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between gap-2">
@@ -1863,282 +1932,316 @@ export function AttendanceWorkspace({
                 </CardContent>
               </Card>
             </div>
-
-            {/* Right Column (Desktop): Present Today (Only visible after attendance begins) */}
-            {hasAttendanceStarted && (
-              <div className="hidden lg:col-span-5 lg:block">
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center justify-between text-sm font-semibold">
-                      <span className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                        Present Today
-                      </span>
-                      <Badge variant="secondary" className="tabular-nums">
-                        {records.length}
-                      </Badge>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 pt-0">
-                    <div className="flex flex-wrap gap-1.5">
-                      {presentFilters.map(({ option, label, count }) => (
-                        <button
-                          key={option}
-                          type="button"
-                          onClick={() => setPresentFilter(option)}
-                          className={cn(
-                            "cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
-                            presentFilter === option
-                              ? "border-primary bg-primary/10 text-primary"
-                              : "border-border bg-muted/20 text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                          )}
-                        >
-                          {label} ({count})
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="max-h-120 space-y-2 overflow-y-auto pr-1">
-                      {groupedPresentForView.length === 0 ? (
-                        <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
-                          No present records for this filter.
-                        </p>
-                      ) : (
-                        groupedPresentForView.map((group) => {
-                          const isOpen =
-                            desktopExpandedGroups[group.level] ?? true;
-                          return (
-                            <div
-                              key={group.level}
-                              className="rounded-lg border border-border"
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDesktopExpandedGroups((prev) => ({
-                                    ...prev,
-                                    [group.level]: !isOpen,
-                                  }))
-                                }
-                                className="flex w-full items-center justify-between px-3 py-2 text-left"
-                              >
-                                <span className="text-sm font-semibold">
-                                  {group.level} ({group.items.length})
-                                </span>
-                                {isOpen ? (
-                                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                                ) : (
-                                  <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
-                                )}
-                              </button>
-
-                              {isOpen && (
-                                <div className="space-y-1 border-t border-border p-2">
-                                  {group.items.map((rec) => (
-                                    <div
-                                      key={rec.id}
-                                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                                    >
-                                      <div className="min-w-0">
-                                        <p className="truncate text-sm font-medium">
-                                          {rec.person_name}
-                                        </p>
-                                        <p className="truncate text-[11px] text-muted-foreground">
-                                          {rec.cross_zone ?? "No Cross Zone"}
-                                        </p>
-                                      </div>
-                                      {canCheckIn && (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                                          onClick={() =>
-                                            handleRemoveRecordOptimistic(rec)
-                                          }
-                                          aria-label={`Remove ${rec.person_name}`}
-                                        >
-                                          <X className="h-3.5 w-3.5" />
-                                        </Button>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Showing {presentFilterCount} of {records.length} present.
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-            )}
           </div>
-
-          {/* Mobile Expandable Attendance Summary (Only after attendance begins) */}
-          {hasAttendanceStarted && (
-            <div className="space-y-3 lg:hidden">
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full justify-between"
-                onClick={() => setMobileSummaryOpen((prev) => !prev)}
-                aria-expanded={mobileSummaryOpen}
-              >
-                <span className="flex items-center gap-2 font-semibold">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  Present Today ({records.length})
-                </span>
-                {mobileSummaryOpen ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </Button>
-
-              {mobileSummaryOpen && (
-                <div className="space-y-3">
-                  <Card>
-                    <CardContent className="space-y-3 pt-4">
-                      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-                        {presentFilters.map(({ option, label, count }) => (
-                          <button
-                            key={option}
-                            type="button"
-                            onClick={() => setPresentFilter(option)}
-                            className={cn(
-                              "shrink-0 cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
-                              presentFilter === option
-                                ? "border-primary bg-primary/10 text-primary"
-                                : "border-border bg-muted/20 text-muted-foreground"
-                            )}
-                          >
-                            {label} ({count})
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="space-y-2">
-                        {groupedPresentForView.length === 0 ? (
-                          <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
-                            No present records for this filter.
-                          </p>
-                        ) : (
-                          groupedPresentForView.map((group) => {
-                            const isOpen =
-                              mobileExpandedGroups[group.level] ?? false;
-                            return (
-                              <div
-                                key={group.level}
-                                className="rounded-lg border border-border"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setMobileExpandedGroups((prev) => ({
-                                      ...prev,
-                                      [group.level]: !isOpen,
-                                    }))
-                                  }
-                                  className="flex w-full items-center justify-between px-3 py-2 text-left"
-                                >
-                                  <span className="text-sm font-semibold">
-                                    {group.level} ({group.items.length})
-                                  </span>
-                                  {isOpen ? (
-                                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                                  ) : (
-                                    <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
-                                  )}
-                                </button>
-
-                                {isOpen && (
-                                  <div className="space-y-1 border-t border-border p-2">
-                                    {group.items.map((rec) => (
-                                      <div
-                                        key={rec.id}
-                                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                                      >
-                                        <div className="min-w-0">
-                                          <p className="truncate text-sm font-medium">
-                                            {rec.person_name}
-                                          </p>
-                                          <p className="truncate text-[11px] text-muted-foreground">
-                                            {rec.cross_zone ?? "No Cross Zone"}
-                                          </p>
-                                        </div>
-                                        {canCheckIn && (
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                                            onClick={() =>
-                                              handleRemoveRecordOptimistic(rec)
-                                            }
-                                            aria-label={`Remove ${rec.person_name}`}
-                                          >
-                                            <X className="h-3.5 w-3.5" />
-                                          </Button>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        Showing {presentFilterCount} of {records.length} present.
-                      </p>
-                    </CardContent>
-                  </Card>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Desktop Attendance Visualizer (Only visible after attendance begins) */}
-          {hasAttendanceStarted && (
-            <section
-              aria-label="Attendance Visualizer"
-              className="hidden space-y-3 lg:block"
-            >
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Attendance by Level
-              </h2>
-              <div className="grid grid-cols-5 gap-3">
-                {levelBreakdown.map((item) => (
-                  <Card key={item.level}>
-                    <CardContent className="space-y-2 p-4">
-                      <p className="truncate text-xs font-medium text-muted-foreground">
-                        {item.level}
-                      </p>
-                      <p className="text-2xl font-bold tabular-nums">
-                        {item.count}
-                      </p>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full bg-primary transition-all duration-300"
-                          style={{
-                            width: `${item.count > 0 ? item.pct : 0}%`,
-                          }}
-                        />
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
       )}
+
+      {/* Present Today Modal for Tablet/Desktop (>=768px) */}
+      {activeEvent && !isLoadingSession && !isMobileSearchUi && (
+        <Dialog open={isPresentSheetOpen} onOpenChange={setIsPresentSheetOpen}>
+          <DialogContent className="w-[calc(100%-2rem)] max-w-150 p-6 lg:max-w-190">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                Present Today ({records.length})
+              </DialogTitle>
+              <DialogDescription>
+                Filter by Church Level and expand groups to inspect checked-in
+                attendees.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {presentFilters.map(({ option, label, count }) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setPresentFilter(option)}
+                    className={cn(
+                      "cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                      presentFilter === option
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-muted/20 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    )}
+                  >
+                    {label} ({count})
+                  </button>
+                ))}
+              </div>
+
+              <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+                {groupedPresentForView.length === 0 ||
+                (presentFilter !== "all" &&
+                  groupedPresentForView.every((g) => g.items.length === 0)) ? (
+                  <p className="rounded-lg border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
+                    No present records for this filter.
+                  </p>
+                ) : presentFilter !== "all" ? (
+                  <div className="space-y-1.5">
+                    {groupedPresentForView.flatMap((group) =>
+                      group.items.map((rec) => (
+                        <div
+                          key={rec.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">
+                              {rec.person_name}
+                            </p>
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {rec.cross_zone ?? "No Cross Zone"}
+                            </p>
+                          </div>
+                          {canCheckIn && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                              onClick={() => handleRemoveRecordOptimistic(rec)}
+                              aria-label={`Remove ${rec.person_name}`}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : (
+                  groupedPresentForView.map((group) => {
+                    const isOpen = desktopExpandedGroups[group.level] ?? true;
+                    return (
+                      <div
+                        key={group.level}
+                        className="rounded-lg border border-border"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDesktopExpandedGroups((prev) => ({
+                              ...prev,
+                              [group.level]: !isOpen,
+                            }))
+                          }
+                          className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left"
+                        >
+                          <span className="text-sm font-semibold">
+                            {group.level} ({group.items.length})
+                          </span>
+                          {isOpen ? (
+                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
+                          )}
+                        </button>
+
+                        {isOpen && (
+                          <div className="space-y-1 border-t border-border p-2">
+                            {group.items.map((rec) => (
+                              <div
+                                key={rec.id}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-medium">
+                                    {rec.person_name}
+                                  </p>
+                                  <p className="truncate text-[11px] text-muted-foreground">
+                                    {rec.cross_zone ?? "No Cross Zone"}
+                                  </p>
+                                </div>
+                                {canCheckIn && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                                    onClick={() =>
+                                      handleRemoveRecordOptimistic(rec)
+                                    }
+                                    aria-label={`Remove ${rec.person_name}`}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Showing {presentFilterCount} of {records.length} present.
+              </p>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Present Today Bottom Sheet for Mobile (<768px) */}
+      {activeEvent &&
+        !isLoadingSession &&
+        isMobileSearchUi &&
+        isPresentSheetOpen && (
+          <div className="fixed inset-0 z-50 md:hidden">
+            <div
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={() => setIsPresentSheetOpen(false)}
+            />
+            <div className="fixed inset-x-0 bottom-0 z-50 h-[78dvh] max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-base font-semibold">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  Present Today ({records.length})
+                </h3>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setIsPresentSheetOpen(false)}
+                  aria-label="Close present today panel"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              <div className="space-y-3">
+                <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+                  {presentFilters.map(({ option, label, count }) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setPresentFilter(option)}
+                      className={cn(
+                        "shrink-0 cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                        presentFilter === option
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-muted/20 text-muted-foreground"
+                      )}
+                    >
+                      {label} ({count})
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  {groupedPresentForView.length === 0 ||
+                  (presentFilter !== "all" &&
+                    groupedPresentForView.every((g) => g.items.length === 0)) ? (
+                    <p className="rounded-lg border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
+                      No present records for this filter.
+                    </p>
+                  ) : presentFilter !== "all" ? (
+                    <div className="space-y-1.5">
+                      {groupedPresentForView.flatMap((group) =>
+                        group.items.map((rec) => (
+                          <div
+                            key={rec.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">
+                                {rec.person_name}
+                              </p>
+                              <p className="truncate text-[11px] text-muted-foreground">
+                                {rec.cross_zone ?? "No Cross Zone"}
+                              </p>
+                            </div>
+                            {canCheckIn && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                                onClick={() =>
+                                  handleRemoveRecordOptimistic(rec)
+                                }
+                                aria-label={`Remove ${rec.person_name}`}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    groupedPresentForView.map((group) => {
+                      const isOpen =
+                        mobileExpandedGroups[group.level] ?? false;
+                      return (
+                        <div
+                          key={group.level}
+                          className="rounded-lg border border-border"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMobileExpandedGroups((prev) => ({
+                                ...prev,
+                                [group.level]: !isOpen,
+                              }))
+                            }
+                            className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left"
+                          >
+                            <span className="text-sm font-semibold">
+                              {group.level} ({group.items.length})
+                            </span>
+                            {isOpen ? (
+                              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                            ) : (
+                              <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
+                            )}
+                          </button>
+
+                          {isOpen && (
+                            <div className="space-y-1 border-t border-border p-2">
+                              {group.items.map((rec) => (
+                                <div
+                                  key={rec.id}
+                                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium">
+                                      {rec.person_name}
+                                    </p>
+                                    <p className="truncate text-[11px] text-muted-foreground">
+                                      {rec.cross_zone ?? "No Cross Zone"}
+                                    </p>
+                                  </div>
+                                  {canCheckIn && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                                      onClick={() =>
+                                        handleRemoveRecordOptimistic(rec)
+                                      }
+                                      aria-label={`Remove ${rec.person_name}`}
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Showing {presentFilterCount} of {records.length} present.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
       {/* Search Person Modal for Tablet/Desktop (>=768px) */}
       {activeEvent && !isLoadingSession && canCheckIn && !isMobileSearchUi && (
@@ -2675,29 +2778,22 @@ export function AttendanceWorkspace({
 
       {/* Mobile Sticky Actions during active Open attendance recording */}
       {activeEvent && !isLoadingSession && canCheckIn && (
-          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card sm:hidden">
-            <div className="border-b border-border px-4 py-2">
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  disabled={isSubmittingQueue || queue.length === 0}
-                  onClick={() => void handleMarkQueuePresent()}
-                >
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card sm:hidden">
+          <div className="px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                className="w-full"
+                disabled={isSubmittingQueue || queue.length === 0}
+                onClick={() => void handleMarkQueuePresent()}
+              >
+                {isSubmittingQueue ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
                   <Check className="h-4 w-4" />
-                  Mark Present ({queue.length})
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsFinishModalOpen(true)}
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  Finish Attendance
-                </Button>
-              </div>
-            </div>
-
-            <div className="px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+                )}
+                Mark Present ({queue.length})
+              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -2712,6 +2808,7 @@ export function AttendanceWorkspace({
               </Button>
             </div>
           </div>
+        </div>
       )}
 
       {/* Duplicate Protection Dialog */}
