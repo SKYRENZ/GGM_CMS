@@ -16,18 +16,32 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { checkInByQrAction } from "@/app/(dashboard)/attendance/actions";
+import { parseAttendanceQrPayload } from "@/lib/attendance/qr";
 import { cn } from "@/lib/utils";
-import type { AttendanceRecord } from "@/types/attendance";
+import type {
+  AttendanceRecord,
+  UnifiedAttendanceSubject,
+} from "@/types/attendance";
 
 interface QrScannerPanelProps {
   eventId: string;
+  records: AttendanceRecord[];
+  subjectByKey: Map<string, UnifiedAttendanceSubject>;
+  pendingSyncCount?: number;
   disabled?: boolean;
+  onOptimisticQrCheckIn: (
+    subject: UnifiedAttendanceSubject,
+    qrPayload: string
+  ) => void;
   onRecordSynced: (record: AttendanceRecord) => void;
 }
 
 interface ScanOutcome {
-  status: "checked_in" | "already_checked_in";
-  record: AttendanceRecord;
+  status: "checked_in" | "already_present";
+  name: string;
+  level: string | null;
+  crossZone: string | null;
+  checkedInAt: string;
 }
 
 function formatTime(iso: string): string {
@@ -36,13 +50,16 @@ function formatTime(iso: string): string {
   return parsed.toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
   });
 }
 
 export function QrScannerPanel({
   eventId,
+  records,
+  subjectByKey,
+  pendingSyncCount = 0,
   disabled = false,
+  onOptimisticQrCheckIn,
   onRecordSynced,
 }: QrScannerPanelProps) {
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
@@ -52,12 +69,11 @@ export function QrScannerPanel({
     payload: "",
     at: 0,
   });
-  const isProcessingRef = React.useRef(false);
 
   const [isScanning, setIsScanning] = React.useState(false);
   const [cameraError, setCameraError] = React.useState<string | null>(null);
   const [manualInput, setManualInput] = React.useState("");
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isFallbackFetching, setIsFallbackFetching] = React.useState(false);
   const [lastOutcome, setLastOutcome] = React.useState<ScanOutcome | null>(
     null
   );
@@ -85,21 +101,76 @@ export function QrScannerPanel({
   const handleQrDetected = React.useCallback(
     async (rawPayload: string) => {
       const trimmed = rawPayload.trim();
-      if (!trimmed || disabled || isProcessingRef.current) return;
+      if (!trimmed || disabled) return;
 
       const now = Date.now();
       if (
         lastScanRef.current.payload === trimmed &&
-        now - lastScanRef.current.at < 2500
+        now - lastScanRef.current.at < 2000
       ) {
         return;
       }
-
       lastScanRef.current = { payload: trimmed, at: now };
-      isProcessingRef.current = true;
-      setIsSubmitting(true);
       setScanError(null);
 
+      // 1. Parse QR locally (<1ms)
+      const parsed = parseAttendanceQrPayload(trimmed);
+      if (!parsed) {
+        const msg = "Invalid QR code. Please scan a valid GGM CMS QR card.";
+        setScanError(msg);
+        toast.error(msg);
+        return;
+      }
+
+      // 2. Local duplicate detection against cached/active records (0 Supabase queries)
+      const existing = records.find((r) => {
+        if (parsed.kind === "person") return r.person_id === parsed.id;
+        if (parsed.kind === "profile") return r.profile_id === parsed.id;
+        return r.person_id === parsed.id || r.profile_id === parsed.id;
+      });
+
+      if (existing) {
+        setLastOutcome({
+          status: "already_present",
+          name: existing.person_name,
+          level: existing.level,
+          crossZone: existing.cross_zone,
+          checkedInAt: existing.checked_in_at,
+        });
+        toast.info(
+          `${existing.person_name} — Already Present (${formatTime(
+            existing.checked_in_at
+          )})`
+        );
+        return;
+      }
+
+      // 3. Look up person/profile in preloaded local directory (<1ms)
+      const localSubject =
+        parsed.kind === "person"
+          ? subjectByKey.get(`person:${parsed.id}`)
+          : parsed.kind === "profile"
+            ? subjectByKey.get(`minister:${parsed.id}`)
+            : subjectByKey.get(`person:${parsed.id}`) ??
+              subjectByKey.get(`minister:${parsed.id}`);
+
+      if (localSubject) {
+        // Instant optimistic check-in; Supabase sync runs in the background
+        const nowIso = new Date().toISOString();
+        setLastOutcome({
+          status: "checked_in",
+          name: localSubject.name,
+          level: localSubject.level,
+          crossZone: localSubject.cross_zone,
+          checkedInAt: nowIso,
+        });
+        toast.success(`Checked in ${localSubject.name}.`);
+        onOptimisticQrCheckIn(localSubject, trimmed);
+        return;
+      }
+
+      // 4. Fallback to server lookup only if not yet in local directory cache
+      setIsFallbackFetching(true);
       try {
         const res = await checkInByQrAction({
           eventId,
@@ -111,22 +182,37 @@ export function QrScannerPanel({
           toast.error(msg);
           return;
         }
-
-        setLastOutcome(res.data);
-        onRecordSynced(res.data.record);
-        if (res.data.status === "already_checked_in") {
+        const { status, record } = res.data;
+        onRecordSynced(record);
+        setLastOutcome({
+          status:
+            status === "already_checked_in" ? "already_present" : "checked_in",
+          name: record.person_name,
+          level: record.level,
+          crossZone: record.cross_zone,
+          checkedInAt: record.checked_in_at,
+        });
+        if (status === "already_checked_in") {
           toast.info(
-            `${res.data.record.person_name} is already checked in.`
+            `${record.person_name} — Already Present (${formatTime(
+              record.checked_in_at
+            )})`
           );
         } else {
-          toast.success(`Checked in ${res.data.record.person_name}.`);
+          toast.success(`Checked in ${record.person_name}.`);
         }
       } finally {
-        isProcessingRef.current = false;
-        setIsSubmitting(false);
+        setIsFallbackFetching(false);
       }
     },
-    [disabled, eventId, onRecordSynced]
+    [
+      disabled,
+      eventId,
+      onOptimisticQrCheckIn,
+      onRecordSynced,
+      records,
+      subjectByKey,
+    ]
   );
 
   React.useEffect(() => {
@@ -160,10 +246,10 @@ export function QrScannerPanel({
           }
         }
       }
-      timer = setTimeout(scanFrame, 160);
+      timer = setTimeout(scanFrame, 120);
     };
 
-    timer = setTimeout(scanFrame, 200);
+    timer = setTimeout(scanFrame, 150);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
@@ -205,14 +291,35 @@ export function QrScannerPanel({
     }
   }
 
+  const syncedCount = Math.max(0, records.length - pendingSyncCount);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      {/* Live Status Bar */}
+      <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+        <Badge variant="secondary">Present: {records.length}</Badge>
+        <Badge
+          variant="outline"
+          className="border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+        >
+          Synced: {syncedCount}
+        </Badge>
+        {pendingSyncCount > 0 && (
+          <Badge
+            variant="outline"
+            className="border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          >
+            Pending Sync: {pendingSyncCount}
+          </Badge>
+        )}
+      </div>
+
       {/* Camera Scanner Box */}
       <div className="overflow-hidden rounded-xl border border-border bg-muted/20">
         <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold">
             <QrCode className="h-4 w-4 text-primary" />
-            <span>QR Scanner (Beta)</span>
+            <span>QR Scanner (Instant Mode)</span>
           </div>
           {isScanning ? (
             <Button
@@ -239,30 +346,30 @@ export function QrScannerPanel({
           )}
         </div>
 
-        <div className="relative flex min-h-[200px] items-center justify-center bg-black/5 p-3">
+        <div className="relative flex min-h-[190px] items-center justify-center bg-black/5 p-3">
           <video
             ref={videoRef}
             playsInline
             muted
             className={cn(
-              "max-h-[260px] w-full rounded-lg object-cover",
+              "max-h-[250px] w-full rounded-lg object-cover",
               !isScanning && "hidden"
             )}
           />
           <canvas ref={canvasRef} className="hidden" />
 
           {!isScanning && (
-            <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <div className="flex flex-col items-center gap-2 py-5 text-center">
               <Camera className="h-8 w-8 text-muted-foreground" />
               <p className="text-xs font-medium text-muted-foreground">
-                Tap &ldquo;Start Camera&rdquo; to scan a member&apos;s QR card,
-                or use a hardware scanner below.
+                Tap &ldquo;Start Camera&rdquo; to scan QR cards continuously, or
+                use a hardware scanner below.
               </p>
             </div>
           )}
 
-          {isSubmitting && (
-            <div className="absolute inset-0 flex items-center justify-center bg-background/60 backdrop-blur-[1px]">
+          {isFallbackFetching && (
+            <div className="absolute inset-0 flex items-center justify-center bg-background/50 backdrop-blur-[1px]">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
             </div>
           )}
@@ -290,14 +397,14 @@ export function QrScannerPanel({
           value={manualInput}
           onChange={(e) => setManualInput(e.target.value)}
           placeholder="Or scan with USB/Bluetooth scanner / paste QR ID..."
-          disabled={disabled || isSubmitting}
+          disabled={disabled}
           className="h-9 text-xs"
         />
         <Button
           type="submit"
           size="sm"
           variant="outline"
-          disabled={disabled || isSubmitting || !manualInput.trim()}
+          disabled={disabled || !manualInput.trim()}
         >
           Check In
         </Button>
@@ -316,17 +423,17 @@ export function QrScannerPanel({
         <div
           className={cn(
             "rounded-xl border p-3.5 text-xs",
-            lastOutcome.status === "already_checked_in"
+            lastOutcome.status === "already_present"
               ? "border-amber-500/40 bg-amber-500/10"
               : "border-emerald-500/40 bg-emerald-500/10"
           )}
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-semibold">
-              {lastOutcome.status === "already_checked_in" ? (
+              {lastOutcome.status === "already_present" ? (
                 <>
                   <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                  <span>Already Checked In</span>
+                  <span>Already Present</span>
                 </>
               ) : (
                 <>
@@ -336,26 +443,22 @@ export function QrScannerPanel({
               )}
             </div>
             <Badge variant="outline" className="tabular-nums">
-              {formatTime(lastOutcome.record.checked_in_at)}
+              {formatTime(lastOutcome.checkedInAt)}
             </Badge>
           </div>
           <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
             <div>
               <span className="text-muted-foreground">Name: </span>
-              <span className="font-semibold">
-                {lastOutcome.record.person_name}
-              </span>
+              <span className="font-semibold">{lastOutcome.name}</span>
             </div>
             <div>
               <span className="text-muted-foreground">Personal Level: </span>
-              <span className="font-medium">
-                {lastOutcome.record.level ?? "—"}
-              </span>
+              <span className="font-medium">{lastOutcome.level ?? "—"}</span>
             </div>
             <div>
               <span className="text-muted-foreground">Cross Zone: </span>
               <span className="font-medium">
-                {lastOutcome.record.cross_zone ?? "—"}
+                {lastOutcome.crossZone ?? "—"}
               </span>
             </div>
           </div>

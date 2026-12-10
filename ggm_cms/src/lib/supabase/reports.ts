@@ -1437,22 +1437,10 @@ async function computeCrossZoneActivityMatrix(
   effectiveLevel: Level | "all",
   filters: ReportFilters
 ): Promise<CrossZoneMatrixData> {
-  const churches = await getSatelliteChurchesWithZones(supabase);
-  const allKnownZones = new Set<string>(PREFERRED_ZONE_ORDER);
-  let churchZones: string[] | null = null;
-
-  for (const ch of churches) {
-    for (const z of ch.cross_zones) {
-      allKnownZones.add(z.name);
-    }
-    if (
-      filters.satellite_church_id &&
-      filters.satellite_church_id !== "all" &&
-      ch.id === filters.satellite_church_id
-    ) {
-      churchZones = ch.cross_zones.map((z) => z.name);
-    }
-  }
+  // Run churches, people, and (when not church-filtered) action steps in parallel (1 RTT).
+  const isChurchScoped =
+    effectiveZone === "all" &&
+    Boolean(filters.satellite_church_id && filters.satellite_church_id !== "all");
 
   let peopleQuery = supabase
     .from("people")
@@ -1461,11 +1449,6 @@ async function computeCrossZoneActivityMatrix(
 
   if (effectiveZone !== "all") {
     peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
-  } else if (churchZones !== null) {
-    peopleQuery =
-      churchZones.length > 0
-        ? peopleQuery.in("cross_zone", churchZones)
-        : peopleQuery.eq("cross_zone", "__none__");
   }
   if (effectiveLevel !== "all") {
     peopleQuery = peopleQuery.eq("level", effectiveLevel);
@@ -1474,13 +1457,53 @@ async function computeCrossZoneActivityMatrix(
     peopleQuery = peopleQuery.eq("status", filters.status);
   }
 
-  const { data: peopleRows } = await peopleQuery;
-  const zoneByPersonId = new Map<string, string>();
-  for (const p of peopleRows ?? []) {
-    if (p.cross_zone) {
-      zoneByPersonId.set(p.id as string, p.cross_zone as string);
-      allKnownZones.add(p.cross_zone as string);
+  let stepQuery = supabase
+    .from("person_action_steps")
+    .select("person_id, action_step, action_date")
+    .is("deleted_at", null)
+    .in(
+      "action_step",
+      MATRIX_ACTION_STEPS.map((m) => m.step)
+    );
+
+  if (filters.year !== "all" && filters.month !== "all") {
+    const padded = String(filters.month).padStart(2, "0");
+    const lastDay = new Date(filters.year, filters.month, 0).getDate();
+    stepQuery = stepQuery
+      .gte("action_date", `${filters.year}-${padded}-01`)
+      .lte("action_date", `${filters.year}-${padded}-${String(lastDay).padStart(2, "0")}`);
+  } else if (filters.year !== "all") {
+    stepQuery = stepQuery
+      .gte("action_date", `${filters.year}-01-01`)
+      .lte("action_date", `${filters.year}-12-31`);
+  }
+
+  const [churches, peopleRes, stepsRes] = await Promise.all([
+    getSatelliteChurchesWithZones(supabase),
+    peopleQuery,
+    stepQuery,
+  ]);
+
+  const allKnownZones = new Set<string>(PREFERRED_ZONE_ORDER);
+  let churchZones: string[] | null = null;
+
+  for (const ch of churches) {
+    for (const z of ch.cross_zones) {
+      allKnownZones.add(z.name);
     }
+    if (isChurchScoped && ch.id === filters.satellite_church_id) {
+      churchZones = ch.cross_zones.map((z) => z.name);
+    }
+  }
+
+  const churchZoneSet = churchZones ? new Set(churchZones) : null;
+  const zoneByPersonId = new Map<string, string>();
+  for (const p of peopleRes.data ?? []) {
+    const zone = p.cross_zone as string | null;
+    if (!zone) continue;
+    if (churchZoneSet && !churchZoneSet.has(zone)) continue;
+    zoneByPersonId.set(p.id as string, zone);
+    allKnownZones.add(zone);
   }
 
   const orderedZones = Array.from(allKnownZones).filter((z) => {
@@ -1498,57 +1521,29 @@ async function computeCrossZoneActivityMatrix(
     return a.localeCompare(b);
   });
 
-  const personIds = Array.from(zoneByPersonId.keys());
   const countsMap = new Map<ActionStep, Map<string, number>>();
   for (const item of MATRIX_ACTION_STEPS) {
     countsMap.set(item.step, new Map());
   }
 
-  if (personIds.length > 0) {
-    let stepQuery = supabase
-      .from("person_action_steps")
-      .select("person_id, action_step, action_date")
-      .is("deleted_at", null)
-      .in(
-        "action_step",
-        MATRIX_ACTION_STEPS.map((m) => m.step)
-      );
-
-    if (effectiveZone !== "all" || churchZones !== null || effectiveLevel !== "all") {
-      stepQuery = stepQuery.in("person_id", personIds);
+  const seenPerStepZone = new Map<string, Set<string>>();
+  for (const row of stepsRes.data ?? []) {
+    const pid = row.person_id as string;
+    const zone = zoneByPersonId.get(pid);
+    if (!zone) continue;
+    const step = row.action_step as ActionStep;
+    const key = `${step}::${zone}`;
+    let seen = seenPerStepZone.get(key);
+    if (!seen) {
+      seen = new Set();
+      seenPerStepZone.set(key, seen);
     }
-    if (filters.year !== "all" && filters.month !== "all") {
-      const padded = String(filters.month).padStart(2, "0");
-      const lastDay = new Date(filters.year, filters.month, 0).getDate();
-      stepQuery = stepQuery
-        .gte("action_date", `${filters.year}-${padded}-01`)
-        .lte("action_date", `${filters.year}-${padded}-${String(lastDay).padStart(2, "0")}`);
-    } else if (filters.year !== "all") {
-      stepQuery = stepQuery
-        .gte("action_date", `${filters.year}-01-01`)
-        .lte("action_date", `${filters.year}-12-31`);
-    }
+    if (seen.has(pid)) continue;
+    seen.add(pid);
 
-    const { data: stepRows } = await stepQuery;
-    const seenPerStepZone = new Map<string, Set<string>>();
-    for (const row of stepRows ?? []) {
-      const pid = row.person_id as string;
-      const zone = zoneByPersonId.get(pid);
-      if (!zone) continue;
-      const step = row.action_step as ActionStep;
-      const key = `${step}::${zone}`;
-      let seen = seenPerStepZone.get(key);
-      if (!seen) {
-        seen = new Set();
-        seenPerStepZone.set(key, seen);
-      }
-      if (seen.has(pid)) continue;
-      seen.add(pid);
-
-      const zoneMap = countsMap.get(step);
-      if (zoneMap) {
-        zoneMap.set(zone, (zoneMap.get(zone) ?? 0) + 1);
-      }
+    const zoneMap = countsMap.get(step);
+    if (zoneMap) {
+      zoneMap.set(zone, (zoneMap.get(zone) ?? 0) + 1);
     }
   }
 

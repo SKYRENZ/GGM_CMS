@@ -6,7 +6,11 @@ import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fetchCrossZoneMatrixAction } from "@/app/(dashboard)/reports/actions";
 import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
-import { recordCacheAccess, trackClientQuery } from "@/lib/perf/logger";
+import {
+  recordCacheAccess,
+  recordReportDiagnostics,
+  trackClientQuery,
+} from "@/lib/perf/logger";
 import { cn } from "@/lib/utils";
 import type { ActionStep, CrossZone } from "@/types/people";
 import type { CrossZoneMatrixData, ReportFilters } from "@/types/reports";
@@ -43,10 +47,11 @@ export function CrossZoneMatrixTab({
         setIsLoading(true);
       }
 
+      const start = performance.now();
       const res = await trackClientQuery(
         "reports:crossZoneMatrix",
         () => fetchCrossZoneMatrixAction(filters),
-        { supabaseCalls: 2 }
+        { supabaseCalls: 3 }
       );
       if (cancelled) return;
       setIsLoading(false);
@@ -58,6 +63,14 @@ export function CrossZoneMatrixTab({
       }
       setMatrix(res.data);
       void idbSetCache(cacheKey, res.data);
+      const totalRows = res.data.rows.reduce((sum, r) => sum + r.total, 0);
+      recordReportDiagnostics({
+        name: "Reports: Cross Zone Matrix",
+        queryCount: 3,
+        queryDurationMs: performance.now() - start,
+        totalRowsProcessed: totalRows,
+        cacheHitStatus: cached?.data ? "hit" : "miss",
+      });
     }
 
     void load();
