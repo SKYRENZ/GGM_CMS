@@ -31,7 +31,10 @@ import {
   type DrilldownConfig,
 } from "@/components/reports/report-drilldown-dialog";
 import { FollowUpSection } from "@/components/reports/follow-up-section";
+import { CrossZoneMatrixTab } from "@/components/reports/cross-zone-matrix-tab";
+import { PeopleExplorerTab } from "@/components/reports/people-explorer-tab";
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
+import { cn } from "@/lib/utils";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
 import {
@@ -167,6 +170,7 @@ export function ReportsWorkspace({
     React.useState<ReportFilters>(initialFilters);
 
   // Progressive Drill-down state (Stage 3: loaded on demand when a card/row is clicked)
+  const [activeTab, setActiveTab] = React.useState<"summary" | "matrix" | "explorer">("summary");
   const [drilldown, setDrilldown] = React.useState<DrilldownConfig | null>(null);
   const [drilldownRows, setDrilldownRows] = React.useState<ReportPersonRow[]>(
     []
@@ -305,12 +309,22 @@ export function ReportsWorkspace({
     statusMessage: "Reports Updated",
   });
 
-  const openDrilldown = async (config: DrilldownConfig) => {
+  const openDrilldown = async (
+    config: DrilldownConfig,
+    overrideFilters?: Partial<ReportFilters>
+  ) => {
     setDrilldown(config);
     setDrilldownRows([]);
     setIsDrilldownLoading(true);
 
-    const res = await fetchReportDrilldownAction(filters, config.metricKey);
+    const effectiveFilters = overrideFilters
+      ? { ...filters, ...overrideFilters }
+      : filters;
+
+    const res = await fetchReportDrilldownAction(
+      effectiveFilters,
+      config.metricKey
+    );
     setIsDrilldownLoading(false);
 
     if (!res.success || !res.data) {
@@ -716,6 +730,73 @@ export function ReportsWorkspace({
         </Button>
       </div>
 
+      {/* Report View Tabs: Summary | Cross Zone Matrix | People Explorer */}
+      <div
+        className="flex items-center gap-2 overflow-x-auto border-b border-border pb-2"
+        role="tablist"
+        aria-label="Cross Zone Report Views"
+      >
+        {(
+          [
+            { id: "summary", label: "Summary" },
+            { id: "matrix", label: "Cross Zone Matrix" },
+            { id: "explorer", label: "People Explorer" },
+          ] as const
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center rounded-lg px-3.5 py-2 text-xs font-medium transition-colors sm:text-sm",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "matrix" && (
+        <CrossZoneMatrixTab
+          filters={filters}
+          onCellDrilldown={(actionStep, label, crossZone) => {
+            const title =
+              crossZone === "all"
+                ? `${label} (All Cross Zones)`
+                : `${crossZone} — ${label}`;
+            void openDrilldown(
+              {
+                metricKey: `action_step:${actionStep}`,
+                title,
+                dateLabel: "Activity Date",
+                getDateValue: (r) => r.action_date ?? r.created_at,
+              },
+              { cross_zone: crossZone }
+            );
+          }}
+        />
+      )}
+
+      {activeTab === "explorer" && (
+        <PeopleExplorerTab
+          initialFilters={filters}
+          churches={churches}
+          churchByZone={churchByZone}
+          lockedCrossZone={data.appliedScope.lockedCrossZone}
+          lockedLevel={data.appliedScope.lockedLevel}
+        />
+      )}
+
+      {activeTab === "summary" && (
+      <>
       {/* SECTION 1: Current Month Ministry Activity (Most Prominent) */}
       {(visiblePrimarySteps.length > 0 || visibleSecondarySteps.length > 0) && (
       <section aria-label="Current Month Activity" className="space-y-3">
@@ -955,6 +1036,51 @@ export function ReportsWorkspace({
           ))}
         </div>
       </section>
+
+      {/* SECTION 5: Level Analytics (Clickable Drill-Down) */}
+      <section aria-label="Level Analytics" className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Level Analytics
+          </h2>
+          <span className="text-xs text-muted-foreground">
+            Click any level to view names
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {LEVELS.map((lvl) => {
+            const count =
+              charts?.byLevel?.find((item) => item.level === lvl)?.count ?? 0;
+            return (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() =>
+                  openDrilldown({
+                    metricKey: `level:${lvl}`,
+                    title: `${lvl} Level`,
+                    dateLabel: "Date Added",
+                    getDateValue: (r) => r.created_at,
+                  })
+                }
+                className="group flex flex-col justify-between rounded-xl border border-border bg-card p-3.5 text-left shadow-xs transition-all hover:border-primary/50 hover:shadow-sm cursor-pointer"
+              >
+                <span className="truncate text-xs font-medium text-muted-foreground">
+                  {lvl}
+                </span>
+                <div className="mt-2 flex items-center justify-between">
+                  <span className="text-xl font-bold tabular-nums">
+                    {count.toLocaleString()}
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+      </>
+      )}
 
       {/* Filter Panel (Desktop Modal / Mobile Bottom Sheet) */}
       {isFilterOpen && (

@@ -4,6 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports } from "@/lib/auth/permissions";
 import {
+  getCrossZoneActivityMatrix,
   getFollowUpReportData,
   getReportDrilldownRows,
   getReportsChartsStage,
@@ -13,6 +14,7 @@ import {
 import { getGatheringReportsData } from "@/lib/supabase/gatherings";
 import type { GatheringReportsData } from "@/types/people";
 import type {
+  CrossZoneMatrixData,
   FollowUpReportData,
   ReportFilters,
   ReportPersonRow,
@@ -161,6 +163,28 @@ export async function fetchReportDrilldownAction(
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to load matching records.";
+    return { success: false, error: message };
+  }
+}
+
+export async function fetchCrossZoneMatrixAction(
+  filters: ReportFilters
+): Promise<ReportActionResult<CrossZoneMatrixData>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to access Reports.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const matrix = await getCrossZoneActivityMatrix(supabase, profile, filters);
+    return { success: true, data: matrix };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to load Cross Zone matrix.";
     return { success: false, error: message };
   }
 }
