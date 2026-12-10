@@ -1480,7 +1480,7 @@ export function AttendanceWorkspace({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {activeEvent?.event_type === "sunday_service" && (
             <Select
               value={sundayDate}
@@ -1575,7 +1575,7 @@ export function AttendanceWorkspace({
             </Button>
           )}
           {activeEvent && (
-            <div className="relative">
+            <div className="relative ml-auto sm:ml-0">
               <Button
                 type="button"
                 size="sm"
