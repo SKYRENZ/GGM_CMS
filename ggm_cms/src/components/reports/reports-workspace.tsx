@@ -31,8 +31,6 @@ import {
   type DrilldownConfig,
 } from "@/components/reports/report-drilldown-dialog";
 import { FollowUpSection } from "@/components/reports/follow-up-section";
-import { CrossZoneMatrixTab } from "@/components/reports/cross-zone-matrix-tab";
-import { PeopleExplorerTab } from "@/components/reports/people-explorer-tab";
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
 import { cn } from "@/lib/utils";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
@@ -94,6 +92,28 @@ const ReportDrilldownDialog = dynamic(
       (m) => m.ReportDrilldownDialog
     ),
   { ssr: false }
+);
+
+const CrossZoneMatrixTab = dynamic(
+  () =>
+    import("@/components/reports/cross-zone-matrix-tab").then(
+      (m) => m.CrossZoneMatrixTab
+    ),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-[320px] w-full rounded-xl" />,
+  }
+);
+
+const PeopleExplorerTab = dynamic(
+  () =>
+    import("@/components/reports/people-explorer-tab").then(
+      (m) => m.PeopleExplorerTab
+    ),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-[420px] w-full rounded-xl" />,
+  }
 );
 
 const MONTHS = [
@@ -189,8 +209,15 @@ export function ReportsWorkspace({
       followUp: initialFollowUp,
     });
     recordReportDiagnostics({
-      name: "Cross Zones Reports",
-      queryCount: 5,
+      name: "Reports: Summary",
+      queryCount: 1,
+      queryDurationMs: 0,
+      totalRowsProcessed: initialSummary.summary.total_people,
+      cacheHitStatus: "ssr",
+    });
+    recordReportDiagnostics({
+      name: "Reports: Totals",
+      queryCount: 2,
       queryDurationMs: 0,
       totalRowsProcessed: initialSummary.summary.total_people,
       cacheHitStatus: "ssr",
@@ -199,7 +226,6 @@ export function ReportsWorkspace({
 
   const applyFilters = React.useCallback(async (next: ReportFilters) => {
     setFilters(next);
-    const start = performance.now();
     const cacheKey = `reports:main:${JSON.stringify(next)}`;
     const cached = await idbGetCache<{
       summary: ReportsSummaryStageData;
@@ -226,7 +252,8 @@ export function ReportsWorkspace({
     let latestCharts = cached?.data?.charts ?? null;
     let latestFollowUp = cached?.data?.followUp ?? null;
 
-    // Stage 1 Summary, Follow-Up, and Stage 2 Charts in parallel
+    // Stage 1 Summary, Follow-Up, and Stage 2 Charts/Totals in parallel
+    const summaryStart = performance.now();
     const summaryPromise = trackClientQuery(
       "reports:crossZonesSummary",
       () => fetchReportsSummaryAction(next),
@@ -241,8 +268,16 @@ export function ReportsWorkspace({
       }
       latestSummary = res.data;
       setData(res.data);
+      recordReportDiagnostics({
+        name: "Reports: Summary",
+        queryCount: 1,
+        queryDurationMs: performance.now() - summaryStart,
+        totalRowsProcessed: res.data.summary.total_people,
+        cacheHitStatus: cached?.data ? "hit" : "miss",
+      });
     });
 
+    const totalsStart = performance.now();
     const followUpPromise = trackClientQuery(
       "reports:crossZonesFollowUp",
       () => fetchFollowUpReportAction(next),
@@ -275,9 +310,9 @@ export function ReportsWorkspace({
         followUp: latestFollowUp,
       });
       recordReportDiagnostics({
-        name: "Cross Zones Reports",
-        queryCount: 7,
-        queryDurationMs: performance.now() - start,
+        name: "Reports: Totals",
+        queryCount: 6,
+        queryDurationMs: performance.now() - totalsStart,
         totalRowsProcessed: latestSummary.summary.total_people,
         cacheHitStatus: cached?.data ? "hit" : "miss",
       });

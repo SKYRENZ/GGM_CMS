@@ -25,7 +25,11 @@ import {
 import { fetchReportDrilldownAction } from "@/app/(dashboard)/reports/actions";
 import { printReportRows } from "@/components/reports/report-drilldown-dialog";
 import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
-import { recordCacheAccess, trackClientQuery } from "@/lib/perf/logger";
+import {
+  recordCacheAccess,
+  recordReportDiagnostics,
+  trackClientQuery,
+} from "@/lib/perf/logger";
 import { exportReportToCsv, exportReportToExcel } from "@/lib/reports/export";
 import {
   ACTION_STEPS,
@@ -110,6 +114,7 @@ export function PeopleExplorerTab({
         setIsLoading(true);
       }
 
+      const start = performance.now();
       const res = await trackClientQuery(
         "reports:peopleExplorer",
         () => fetchReportDrilldownAction(filters, "total_people"),
@@ -125,6 +130,13 @@ export function PeopleExplorerTab({
       }
       setRows(res.data);
       void idbSetCache(cacheKey, res.data);
+      recordReportDiagnostics({
+        name: "Reports: People Explorer",
+        queryCount: 2,
+        queryDurationMs: performance.now() - start,
+        totalRowsProcessed: res.data.length,
+        cacheHitStatus: cached?.data ? "hit" : "miss",
+      });
     }
 
     void load();

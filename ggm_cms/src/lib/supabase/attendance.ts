@@ -712,6 +712,58 @@ export async function searchUnifiedAttendanceSubjects(
   return results.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export async function getAllUnifiedAttendanceSubjects(
+  supabase: SupabaseClient
+): Promise<UnifiedAttendanceSubject[]> {
+  const [peopleRes, profilesRes] = await Promise.all([
+    supabase
+      .from("people")
+      .select("id, full_name, level, cross_zone, engagement_stage")
+      .is("deleted_at", null)
+      .order("full_name", { ascending: true }),
+    supabase
+      .from("profiles")
+      .select("id, full_name, username, personal_level, assigned_cross_zone")
+      .eq("approval_status", "approved")
+      .eq("status", "Active")
+      .order("full_name", { ascending: true, nullsFirst: false }),
+  ]);
+
+  const results: UnifiedAttendanceSubject[] = [];
+
+  for (const p of (peopleRes.data as Array<Record<string, unknown>> | null) ?? []) {
+    results.push({
+      subject_key: `person:${p.id as string}`,
+      person_id: p.id as string,
+      profile_id: null,
+      name: p.full_name as string,
+      level: (p.level as string | null) ?? null,
+      cross_zone: (p.cross_zone as string | null) ?? null,
+      engagement_stage: (p.engagement_stage as string | null) ?? null,
+      source: "person",
+    });
+  }
+
+  for (const pr of (profilesRes.data as Array<Record<string, unknown>> | null) ?? []) {
+    const displayName =
+      (pr.full_name as string | null)?.trim() ||
+      (pr.username as string) ||
+      "Minister";
+    results.push({
+      subject_key: `minister:${pr.id as string}`,
+      person_id: null,
+      profile_id: pr.id as string,
+      name: displayName,
+      level: (pr.personal_level as string | null) ?? null,
+      cross_zone: (pr.assigned_cross_zone as string | null) ?? null,
+      engagement_stage: "Minister",
+      source: "minister",
+    });
+  }
+
+  return results;
+}
+
 export async function markAttendanceCheckIn(
   supabase: SupabaseClient,
   input: {

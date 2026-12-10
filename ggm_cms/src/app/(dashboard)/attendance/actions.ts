@@ -22,6 +22,7 @@ import {
   createSpecialAttendanceEvent,
   deleteAttendanceEvent,
   ensureAttendanceEventSession,
+  getAllUnifiedAttendanceSubjects,
   getArchivedAttendanceEvents,
   getAttendanceEventHistory,
   getAttendanceEvents,
@@ -163,6 +164,28 @@ export async function fetchEventAttendanceRecordsAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to load event attendance.",
+    };
+  }
+}
+
+export async function fetchAttendanceSubjectDirectoryAction(): Promise<
+  AttendanceActionResult<UnifiedAttendanceSubject[]>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewAttendance(profile.role)) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const subjects = await getAllUnifiedAttendanceSubjects(supabase);
+    return { success: true, data: subjects };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to preload attendance directory.",
     };
   }
 }

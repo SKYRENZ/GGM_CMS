@@ -49,16 +49,56 @@ interface PrintHistoryEntry {
 }
 
 const PRINT_HISTORY_STORAGE_KEY = "ggm_qr_print_history_v1";
+const EMPTY_PRINT_HISTORY: PrintHistoryEntry[] = [];
+const historyListeners = new Set<() => void>();
+let cachedHistoryRaw: string | null | undefined;
+let cachedHistoryList: PrintHistoryEntry[] = EMPTY_PRINT_HISTORY;
 
-function readPrintHistory(): PrintHistoryEntry[] {
-  if (typeof window === "undefined") return [];
+function getHistorySnapshot(): PrintHistoryEntry[] {
+  if (typeof window === "undefined") return EMPTY_PRINT_HISTORY;
   try {
     const raw = window.localStorage.getItem(PRINT_HISTORY_STORAGE_KEY);
-    if (!raw) return [];
+    if (raw === cachedHistoryRaw) return cachedHistoryList;
+    cachedHistoryRaw = raw;
+    if (!raw) {
+      cachedHistoryList = EMPTY_PRINT_HISTORY;
+      return cachedHistoryList;
+    }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as PrintHistoryEntry[]) : [];
+    cachedHistoryList = Array.isArray(parsed)
+      ? (parsed as PrintHistoryEntry[])
+      : EMPTY_PRINT_HISTORY;
+    return cachedHistoryList;
   } catch {
-    return [];
+    return EMPTY_PRINT_HISTORY;
+  }
+}
+
+function getServerHistorySnapshot(): PrintHistoryEntry[] {
+  return EMPTY_PRINT_HISTORY;
+}
+
+function subscribeHistory(listener: () => void): () => void {
+  historyListeners.add(listener);
+  return () => {
+    historyListeners.delete(listener);
+  };
+}
+
+function appendPrintHistory(entry: PrintHistoryEntry): void {
+  const next = [entry, ...getHistorySnapshot()].slice(0, 30);
+  const serialized = JSON.stringify(next);
+  cachedHistoryRaw = serialized;
+  cachedHistoryList = next;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(PRINT_HISTORY_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  for (const listener of historyListeners) {
+    listener();
   }
 }
 
@@ -85,8 +125,10 @@ export function QrManagement() {
   // Selection & Layout
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [layout, setLayout] = React.useState<QrPrintLayout>("sheet");
-  const [history, setHistory] = React.useState<PrintHistoryEntry[]>(() =>
-    readPrintHistory()
+  const history = React.useSyncExternalStore(
+    subscribeHistory,
+    getHistorySnapshot,
+    getServerHistorySnapshot
   );
 
   React.useEffect(() => {
@@ -207,18 +249,7 @@ export function QrManagement() {
         filterSummary,
         createdAt: new Date().toISOString(),
       };
-      setHistory((prev) => {
-        const next = [entry, ...prev].slice(0, 30);
-        try {
-          window.localStorage.setItem(
-            PRINT_HISTORY_STORAGE_KEY,
-            JSON.stringify(next)
-          );
-        } catch {
-          // Ignore quota errors
-        }
-        return next;
-      });
+      appendPrintHistory(entry);
       void recordQrPrintHistoryAction({
         layout,
         count,

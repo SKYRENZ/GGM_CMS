@@ -53,6 +53,7 @@ import {
   fetchArchivedAttendanceEventsAction,
   fetchAttendanceEventHistoryAction,
   fetchAttendanceEventsAction,
+  fetchAttendanceSubjectDirectoryAction,
   fetchEventAttendanceRecordsAction,
   finishAttendanceEventAction,
   markAttendanceBatchAction,
@@ -258,6 +259,9 @@ export function AttendanceWorkspace({
   const [searchResults, setSearchResults] = React.useState<
     UnifiedAttendanceSubject[]
   >([]);
+  const [preloadedSubjects, setPreloadedSubjects] = React.useState<
+    UnifiedAttendanceSubject[]
+  >([]);
   const [isSearching, setIsSearching] = React.useState(false);
   const [queue, setQueue] = React.useState<UnifiedAttendanceSubject[]>([]);
   const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
@@ -313,6 +317,106 @@ export function AttendanceWorkspace({
   React.useEffect(() => {
     void idbSetCache("attendance:events", events);
   }, [events]);
+
+  // Preload local attendance directory (IDs, names, level, cross zone) into IndexedDB & memory
+  React.useEffect(() => {
+    let cancelled = false;
+    async function preloadSubjects() {
+      const cached = await idbGetCache<UnifiedAttendanceSubject[]>(
+        "attendance:subjects"
+      );
+      if (!cancelled && cached?.data) {
+        setPreloadedSubjects(cached.data);
+      }
+      const res = await fetchAttendanceSubjectDirectoryAction();
+      if (!cancelled && res.success && res.data) {
+        setPreloadedSubjects(res.data);
+        void idbSetCache("attendance:subjects", res.data);
+      }
+    }
+    void preloadSubjects();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEvent?.id]);
+
+  const subjectByKey = React.useMemo(() => {
+    const map = new Map<string, UnifiedAttendanceSubject>();
+    for (const subj of preloadedSubjects) {
+      map.set(subj.subject_key, subj);
+    }
+    return map;
+  }, [preloadedSubjects]);
+
+  const pendingSyncRecordsCount = React.useMemo(
+    () => records.filter((r) => r.id.startsWith("optimistic-")).length,
+    [records]
+  );
+
+  const handleOptimisticQrCheckIn = React.useCallback(
+    (subject: UnifiedAttendanceSubject, qrPayload: string) => {
+      if (!activeEvent || !canCheckIn) return;
+      const eventId = activeEvent.id;
+      const nowIso = new Date().toISOString();
+      const optimisticId = `optimistic-qr-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 7)}`;
+
+      const optimisticRecord: AttendanceRecord = {
+        id: optimisticId,
+        event_id: eventId,
+        person_id: subject.person_id,
+        profile_id: subject.profile_id,
+        person_name: subject.name,
+        level: subject.level,
+        cross_zone: subject.cross_zone,
+        engagement_stage: subject.engagement_stage,
+        check_in_method: "qr",
+        qr_token: qrPayload,
+        checked_in_by: null,
+        checked_in_at: nowIso,
+      };
+
+      setRecords((prev) => {
+        const next = [optimisticRecord, ...prev];
+        void idbSetCache(`attendance:records:${eventId}`, next);
+        return next;
+      });
+
+      void runWithBackgroundSync({
+        action: () =>
+          markAttendanceBatchAction({
+            eventId,
+            subjects: [subject],
+            method: "qr",
+          }),
+        offlineKind: "attendance_checkin",
+        offlinePayload: {
+          eventId,
+          subjects: [subject],
+          method: "qr",
+        },
+        onSynced: (serverRecords) => {
+          setRecords((prev) => {
+            const withoutOptimistic = prev.filter((r) => r.id !== optimisticId);
+            const existingIds = new Set(withoutOptimistic.map((r) => r.id));
+            const fresh = serverRecords.filter((r) => !existingIds.has(r.id));
+            const next = [...fresh, ...withoutOptimistic];
+            void idbSetCache(`attendance:records:${eventId}`, next);
+            return next;
+          });
+        },
+        onQueuedOffline: () => {
+          // Already updated optimistically; sync-engine will flush when online
+        },
+        onError: (msg) => {
+          setRecords((prev) => prev.filter((r) => r.id !== optimisticId));
+          toast.error(msg);
+        },
+      });
+    },
+    [activeEvent, canCheckIn, runWithBackgroundSync]
+  );
 
   React.useEffect(() => {
     if (!activeEvent) return;
@@ -1291,7 +1395,11 @@ export function AttendanceWorkspace({
       ) : activeEvent ? (
         <QrScannerPanel
           eventId={activeEvent.id}
+          records={records}
+          subjectByKey={subjectByKey}
+          pendingSyncCount={pendingSyncRecordsCount}
           disabled={isEventClosed || !canCheckIn}
+          onOptimisticQrCheckIn={handleOptimisticQrCheckIn}
           onRecordSynced={(record) => {
             setRecords((prev) => {
               if (prev.some((r) => r.id === record.id)) return prev;

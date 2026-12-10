@@ -7,6 +7,7 @@ import { ReportsWorkspace } from "@/components/reports/reports-workspace";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { withServerPerf } from "@/lib/perf/server";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import { getReportBuilderConfig } from "@/app/(dashboard)/reports/builder-actions";
 import {
@@ -53,13 +54,25 @@ async function CrossZoneReportsContent() {
   };
 
   const [initialSummary, initialCharts, churches, initialFollowUp, builderConfig] =
-    await Promise.all([
-      getReportsSummaryStage(supabase, profile, initialFilters),
-      getReportsChartsStage(supabase, profile, initialFilters),
-      getSatelliteChurchesWithZones(supabase),
-      getFollowUpReportData(supabase, profile, initialFilters),
-      getReportBuilderConfig(supabase),
-    ]);
+    await withServerPerf("reports-ssr:total", () =>
+      Promise.all([
+        withServerPerf("reports-ssr:summary", () =>
+          getReportsSummaryStage(supabase, profile, initialFilters)
+        ),
+        withServerPerf("reports-ssr:totals_charts", () =>
+          getReportsChartsStage(supabase, profile, initialFilters)
+        ),
+        withServerPerf("reports-ssr:churches", () =>
+          getSatelliteChurchesWithZones(supabase)
+        ),
+        withServerPerf("reports-ssr:follow_up", () =>
+          getFollowUpReportData(supabase, profile, initialFilters)
+        ),
+        withServerPerf("reports-ssr:builder_config", () =>
+          getReportBuilderConfig(supabase)
+        ),
+      ])
+    );
 
   return (
     <ReportsWorkspace
