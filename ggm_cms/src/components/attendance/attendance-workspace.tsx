@@ -64,6 +64,7 @@ import {
   searchAttendanceSubjectsAction,
   updateAttendanceEventAction,
 } from "@/app/(dashboard)/attendance/actions";
+import { QrScannerPanel } from "@/components/attendance/qr-scanner-panel";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import {
@@ -1287,12 +1288,25 @@ export function AttendanceWorkspace({
             </div>
           )}
         </>
+      ) : activeEvent ? (
+        <QrScannerPanel
+          eventId={activeEvent.id}
+          disabled={isEventClosed || !canCheckIn}
+          onRecordSynced={(record) => {
+            setRecords((prev) => {
+              if (prev.some((r) => r.id === record.id)) return prev;
+              const next = [record, ...prev];
+              void idbSetCache(`attendance:records:${activeEvent.id}`, next);
+              return next;
+            });
+          }}
+        />
       ) : (
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border py-12 text-center">
           <QrCode className="h-10 w-10 text-muted-foreground" />
-          <p className="text-sm font-semibold">QR Check-In Ready</p>
+          <p className="text-sm font-semibold">Select an Event</p>
           <p className="max-w-sm text-xs text-muted-foreground">
-            QR check-in support will be enabled in a future update.
+            Open an attendance event to start scanning QR cards.
           </p>
         </div>
       )}

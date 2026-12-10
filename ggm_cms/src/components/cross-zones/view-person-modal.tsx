@@ -37,6 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { QrIdCard } from "@/components/attendance/qr-id-card";
 import {
   ActionStepBadge,
   LevelBadge,
@@ -527,6 +528,19 @@ export function ViewPersonModal({
                     <ActionStepBadge step={localCurrentStep} />
                   </div>
                 </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Attendance QR Card
+                </h4>
+                <QrIdCard
+                  identityKind="person"
+                  identityId={person.id}
+                  fullName={person.full_name}
+                  personalLevel={person.level}
+                  compact
+                />
               </div>
             </div>
           )}

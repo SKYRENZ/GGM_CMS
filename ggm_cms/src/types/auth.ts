@@ -144,6 +144,7 @@ export const AUDIT_ACTIONS = [
   "Action Step Deleted",
   "Action Step Restored",
   "Action Step Unlocked",
+  "QR Bulk Print",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

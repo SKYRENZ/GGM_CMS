@@ -1,5 +1,6 @@
 import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseAttendanceQrPayload } from "@/lib/attendance/qr";
 import { CACHE_TAGS } from "@/lib/cache/tags";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
@@ -1008,6 +1009,148 @@ export async function markAttendanceBatchCheckIn(
     .filter((rec): rec is AttendanceRecord => Boolean(rec));
 
   return { records, perf };
+}
+
+export async function checkInByQrPayload(
+  supabase: SupabaseClient,
+  input: {
+    eventId: string;
+    qrPayload: string;
+    checkedInBy: string;
+  }
+): Promise<{
+  status: "checked_in" | "already_checked_in";
+  record: AttendanceRecord;
+}> {
+  const parsed = parseAttendanceQrPayload(input.qrPayload);
+  if (!parsed) {
+    throw new Error("Invalid QR code. Please scan a valid GGM CMS QR card.");
+  }
+
+  // Retrieve person or profile directly from database (QR only holds ID).
+  let subject: UnifiedAttendanceSubject | null = null;
+
+  if (parsed.kind === "person" || parsed.kind === "uuid") {
+    const { data: p } = await supabase
+      .from("people")
+      .select("id, full_name, level, cross_zone, engagement_stage")
+      .eq("id", parsed.id)
+      .is("deleted_at", null)
+      .maybeSingle();
+
+    if (p) {
+      subject = {
+        subject_key: `person:${p.id as string}`,
+        person_id: p.id as string,
+        profile_id: null,
+        name: p.full_name as string,
+        level: (p.level as string | null) ?? null,
+        cross_zone: (p.cross_zone as string | null) ?? null,
+        engagement_stage: (p.engagement_stage as string | null) ?? null,
+        source: "person",
+      };
+    }
+  }
+
+  if (!subject && (parsed.kind === "profile" || parsed.kind === "uuid")) {
+    const { data: pr } = await supabase
+      .from("profiles")
+      .select("id, full_name, username, personal_level, assigned_cross_zone")
+      .eq("id", parsed.id)
+      .eq("approval_status", "approved")
+      .eq("status", "Active")
+      .maybeSingle();
+
+    if (pr) {
+      const displayName =
+        (pr.full_name as string | null)?.trim() ||
+        (pr.username as string) ||
+        "Minister";
+      subject = {
+        subject_key: `minister:${pr.id as string}`,
+        person_id: null,
+        profile_id: pr.id as string,
+        name: displayName,
+        level: (pr.personal_level as string | null) ?? null,
+        cross_zone: (pr.assigned_cross_zone as string | null) ?? null,
+        engagement_stage: "Minister",
+        source: "minister",
+      };
+    }
+  }
+
+  if (!subject) {
+    throw new Error("No matching person or active account found for this QR code.");
+  }
+
+  let existingQuery = supabase
+    .from("attendance_records")
+    .select(RECORD_COLUMNS)
+    .eq("event_id", input.eventId);
+
+  if (subject.person_id) {
+    existingQuery = existingQuery.eq("person_id", subject.person_id);
+  } else if (subject.profile_id) {
+    existingQuery = existingQuery.eq("profile_id", subject.profile_id);
+  }
+
+  const [eventRes, existingRes] = await Promise.all([
+    supabase
+      .from("attendance_events")
+      .select("status")
+      .eq("id", input.eventId)
+      .single(),
+    existingQuery.maybeSingle(),
+  ]);
+
+  if ((eventRes.data as { status?: string } | null)?.status === "Closed") {
+    throw new Error(
+      "This attendance event is closed. Only an Admin or Pastor can reopen it."
+    );
+  }
+
+  if (existingRes.data) {
+    return {
+      status: "already_checked_in",
+      record: existingRes.data as AttendanceRecord,
+    };
+  }
+
+  const { data: inserted, error } = await supabase
+    .from("attendance_records")
+    .insert({
+      event_id: input.eventId,
+      person_id: subject.person_id,
+      profile_id: subject.profile_id,
+      person_name: subject.name,
+      level: subject.level,
+      cross_zone: subject.cross_zone,
+      engagement_stage: subject.engagement_stage,
+      check_in_method: "qr",
+      qr_token: input.qrPayload.trim(),
+      checked_in_by: input.checkedInBy,
+    })
+    .select(RECORD_COLUMNS)
+    .single();
+
+  if (error) {
+    // Handle concurrent scan race gracefully
+    if (error.code === "23505") {
+      const { data: raced } = await existingQuery.maybeSingle();
+      if (raced) {
+        return {
+          status: "already_checked_in",
+          record: raced as AttendanceRecord,
+        };
+      }
+    }
+    throw new Error(`Failed to record QR check-in: ${error.message}`);
+  }
+
+  return {
+    status: "checked_in",
+    record: inserted as AttendanceRecord,
+  };
 }
 
 export async function quickAddVisitorAndCheckIn(

@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { requireApprovedProfile } from "@/lib/auth/session";
+import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
+import { recordAuditLog } from "@/lib/supabase/audit";
+import { getGatherings } from "@/lib/supabase/gatherings";
+import type { SatelliteChurchWithZones } from "@/types/people";
 import {
   canCreateSpecialEvent,
   canManageClosedAttendanceEvent,
@@ -13,6 +17,7 @@ import {
 } from "@/lib/auth/permissions";
 import {
   archiveAttendanceEvent,
+  checkInByQrPayload,
   closeAttendanceEvent,
   createSpecialAttendanceEvent,
   deleteAttendanceEvent,
@@ -282,6 +287,148 @@ export async function markAttendanceBatchAction(input: {
           ? err.message
           : "Failed to record batch attendance.",
     };
+  }
+}
+
+export async function checkInByQrAction(input: {
+  eventId: string;
+  qrPayload: string;
+}): Promise<
+  AttendanceActionResult<{
+    status: "checked_in" | "already_checked_in";
+    record: AttendanceRecord;
+  }>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canMarkAttendance(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to mark attendance.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const result = await checkInByQrPayload(supabase, {
+      eventId: input.eventId,
+      qrPayload: input.qrPayload,
+      checkedInBy: profile.id,
+    });
+    return { success: true, data: result };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to process QR check-in.",
+    };
+  }
+}
+
+export interface QrBulkPersonItem {
+  id: string;
+  full_name: string;
+  cross_zone: string | null;
+  level: string;
+  status: string;
+  church_level_ids: string[];
+}
+
+export interface QrBulkDirectoryData {
+  people: QrBulkPersonItem[];
+  churches: SatelliteChurchWithZones[];
+  churchLevels: Array<{ id: string; name: string; levels: string[] }>;
+}
+
+export async function fetchQrBulkDirectoryAction(): Promise<
+  AttendanceActionResult<QrBulkDirectoryData>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (profile.role !== "admin") {
+      return {
+        success: false,
+        error: "Only Admins can access QR Bulk Print Management.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const [peopleRes, churches, gatherings, membersRes] = await Promise.all([
+      supabase
+        .from("people")
+        .select("id, full_name, cross_zone, level, status")
+        .is("deleted_at", null)
+        .order("full_name", { ascending: true }),
+      getSatelliteChurchesWithZones(supabase),
+      getGatherings(supabase),
+      supabase.from("gathering_members").select("gathering_id, person_id"),
+    ]);
+
+    if (peopleRes.error) {
+      return { success: false, error: peopleRes.error.message };
+    }
+
+    const levelsByPerson = new Map<string, string[]>();
+    for (const m of membersRes.data ?? []) {
+      const pid = m.person_id as string;
+      const gid = m.gathering_id as string;
+      const list = levelsByPerson.get(pid);
+      if (list) list.push(gid);
+      else levelsByPerson.set(pid, [gid]);
+    }
+
+    const people: QrBulkPersonItem[] = (peopleRes.data ?? []).map((p) => ({
+      id: p.id as string,
+      full_name: p.full_name as string,
+      cross_zone: (p.cross_zone as string | null) ?? null,
+      level: p.level as string,
+      status: p.status as string,
+      church_level_ids: levelsByPerson.get(p.id as string) ?? [],
+    }));
+
+    return {
+      success: true,
+      data: {
+        people,
+        churches,
+        churchLevels: gatherings.map((g) => ({
+          id: g.id,
+          name: g.name,
+          levels: g.levels,
+        })),
+      },
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load QR directory.",
+    };
+  }
+}
+
+export async function recordQrPrintHistoryAction(input: {
+  layout: string;
+  count: number;
+  filterSummary: string;
+}): Promise<AttendanceActionResult> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (profile.role !== "admin") {
+      return { success: false, error: "Admin access required." };
+    }
+    const supabase = await createServerSupabaseClient();
+    await recordAuditLog(supabase, {
+      action: "QR Bulk Print",
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      details: {
+        layout: input.layout,
+        count: input.count,
+        filter_summary: input.filterSummary,
+      },
+    });
+    return { success: true };
+  } catch {
+    return { success: false };
   }
 }
 

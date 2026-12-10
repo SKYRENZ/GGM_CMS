@@ -26,6 +26,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { AdministrationWorkspace } from "@/components/administration/administration-workspace";
+import { QrIdCard } from "@/components/attendance/qr-id-card";
 import {
   useListPreferences,
   type PageSizeOption,
@@ -225,6 +226,29 @@ export function SettingsWorkspace({
                     </Link>
                   </Button>
                 </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* My QR */}
+          {profile && (
+            <Card>
+              <CardHeader>
+                <CardTitle>My QR</CardTitle>
+                <CardDescription>
+                  Your personal attendance QR card (CR80 standard). Save or print
+                  it for fast event check-in.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <QrIdCard
+                  identityKind="profile"
+                  identityId={profile.id}
+                  fullName={profile.full_name || profile.username}
+                  personalLevel={
+                    profile.personal_level ?? profile.assigned_level ?? "Member"
+                  }
+                />
               </CardContent>
             </Card>
           )}
