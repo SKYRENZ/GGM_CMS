@@ -20,6 +20,8 @@ import type {
   ActivityTrendPoint,
   CoreActivityType,
   CrossZoneChartPoint,
+  CrossZoneMatrixData,
+  CrossZoneMatrixRow,
   FollowUpReportData,
   LevelChartPoint,
   MonthlyGrowthPoint,
@@ -940,18 +942,24 @@ export async function getReportDrilldownRows(
   const targetActionStep = isActionStepMetric
     ? (metricKey.slice("action_step:".length) as ActionStep)
     : null;
+  const isLevelMetric = metricKey.startsWith("level:");
+  const targetLevel = isLevelMetric
+    ? (metricKey.slice("level:".length) as Level)
+    : null;
 
   const needsPeople = metricKey !== "members";
   const needsMembers =
     (metricKey === "total_people" || metricKey === "members") &&
     (status === "all" || status === "Member") &&
-    action_step === "all";
+    action_step === "all" &&
+    (!rawFilters.engagement_stage || rawFilters.engagement_stage === "all") &&
+    !isLevelMetric;
 
   let peopleQuery = needsPeople
     ? supabase
         .from("people")
         .select(
-          "id, full_name, cross_zone, level, status, current_action_step, regular_attendee_date, salvation_shared_date, accepted_christ_date, created_at"
+          "id, full_name, cross_zone, level, status, engagement_stage, current_action_step, regular_attendee_date, salvation_shared_date, accepted_christ_date, created_at"
         )
         .is("deleted_at", null)
         .order("created_at", { ascending: false })
@@ -966,8 +974,13 @@ export async function getReportDrilldownRows(
           ? peopleQuery.in("cross_zone", churchZoneFilter)
           : peopleQuery.eq("cross_zone", "__none__");
     }
-    if (effectiveLevel !== "all") {
+    if (targetLevel) {
+      peopleQuery = peopleQuery.eq("level", targetLevel);
+    } else if (effectiveLevel !== "all") {
       peopleQuery = peopleQuery.eq("level", effectiveLevel);
+    }
+    if (rawFilters.engagement_stage && rawFilters.engagement_stage !== "all") {
+      peopleQuery = peopleQuery.eq("engagement_stage", rawFilters.engagement_stage);
     }
     if (metricKey === "communities") {
       peopleQuery = peopleQuery.eq("status", "Community");
@@ -1078,9 +1091,12 @@ export async function getReportDrilldownRows(
     peopleRows.push({
       id,
       full_name: p.full_name as string,
-      cross_zone: p.cross_zone as CrossZone,
+      cross_zone: (p.cross_zone as CrossZone | null) ?? "Unassigned",
       level: p.level as Level,
       status: p.status as PersonStatus,
+      engagement_stage:
+        (p as { engagement_stage?: ReportPersonRow["engagement_stage"] })
+          .engagement_stage ?? null,
       current_action_step: (p.current_action_step as ActionStep | null) ?? null,
       regular_attendee_date: (p.regular_attendee_date as string | null) ?? null,
       salvation_shared_date: (p.salvation_shared_date as string | null) ?? null,
@@ -1392,6 +1408,216 @@ async function getCachedFollowUpReportData(
     filters
   );
 }
+
+const MATRIX_ACTION_STEPS: Array<{ step: ActionStep; label: string }> = [
+  { step: "Kidstory", label: "Kidstory" },
+  { step: "Nuggets of Truth", label: "Nuggets of Truth" },
+  { step: "Share the Gospel", label: "Share the Gospel" },
+  { step: "Seed Group", label: "Seed Group" },
+  { step: "Visitation (CARE)", label: "Visitation (CARE)" },
+  { step: "Discipleship Group", label: "Discipleship Group" },
+  { step: "Special Events", label: "Special Events" },
+];
+
+const PREFERRED_ZONE_ORDER = [
+  "Bethel",
+  "Zion",
+  "Emmaus",
+  "Mt. Moriah",
+  "Jordan",
+  "Jerusalem",
+  "Ephraim",
+  "Bethany",
+  "Shiloh",
+];
+
+async function computeCrossZoneActivityMatrix(
+  supabase: SupabaseClient,
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters
+): Promise<CrossZoneMatrixData> {
+  const churches = await getSatelliteChurchesWithZones(supabase);
+  const allKnownZones = new Set<string>(PREFERRED_ZONE_ORDER);
+  let churchZones: string[] | null = null;
+
+  for (const ch of churches) {
+    for (const z of ch.cross_zones) {
+      allKnownZones.add(z.name);
+    }
+    if (
+      filters.satellite_church_id &&
+      filters.satellite_church_id !== "all" &&
+      ch.id === filters.satellite_church_id
+    ) {
+      churchZones = ch.cross_zones.map((z) => z.name);
+    }
+  }
+
+  let peopleQuery = supabase
+    .from("people")
+    .select("id, cross_zone")
+    .is("deleted_at", null);
+
+  if (effectiveZone !== "all") {
+    peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
+  } else if (churchZones !== null) {
+    peopleQuery =
+      churchZones.length > 0
+        ? peopleQuery.in("cross_zone", churchZones)
+        : peopleQuery.eq("cross_zone", "__none__");
+  }
+  if (effectiveLevel !== "all") {
+    peopleQuery = peopleQuery.eq("level", effectiveLevel);
+  }
+  if (filters.status !== "all" && filters.status !== "Member") {
+    peopleQuery = peopleQuery.eq("status", filters.status);
+  }
+
+  const { data: peopleRows } = await peopleQuery;
+  const zoneByPersonId = new Map<string, string>();
+  for (const p of peopleRows ?? []) {
+    if (p.cross_zone) {
+      zoneByPersonId.set(p.id as string, p.cross_zone as string);
+      allKnownZones.add(p.cross_zone as string);
+    }
+  }
+
+  const orderedZones = Array.from(allKnownZones).filter((z) => {
+    if (effectiveZone !== "all") return z === effectiveZone;
+    if (churchZones !== null) return churchZones.includes(z);
+    return true;
+  });
+
+  orderedZones.sort((a, b) => {
+    const ia = PREFERRED_ZONE_ORDER.indexOf(a);
+    const ib = PREFERRED_ZONE_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
+
+  const personIds = Array.from(zoneByPersonId.keys());
+  const countsMap = new Map<ActionStep, Map<string, number>>();
+  for (const item of MATRIX_ACTION_STEPS) {
+    countsMap.set(item.step, new Map());
+  }
+
+  if (personIds.length > 0) {
+    let stepQuery = supabase
+      .from("person_action_steps")
+      .select("person_id, action_step, action_date")
+      .is("deleted_at", null)
+      .in(
+        "action_step",
+        MATRIX_ACTION_STEPS.map((m) => m.step)
+      );
+
+    if (effectiveZone !== "all" || churchZones !== null || effectiveLevel !== "all") {
+      stepQuery = stepQuery.in("person_id", personIds);
+    }
+    if (filters.year !== "all" && filters.month !== "all") {
+      const padded = String(filters.month).padStart(2, "0");
+      const lastDay = new Date(filters.year, filters.month, 0).getDate();
+      stepQuery = stepQuery
+        .gte("action_date", `${filters.year}-${padded}-01`)
+        .lte("action_date", `${filters.year}-${padded}-${String(lastDay).padStart(2, "0")}`);
+    } else if (filters.year !== "all") {
+      stepQuery = stepQuery
+        .gte("action_date", `${filters.year}-01-01`)
+        .lte("action_date", `${filters.year}-12-31`);
+    }
+
+    const { data: stepRows } = await stepQuery;
+    const seenPerStepZone = new Map<string, Set<string>>();
+    for (const row of stepRows ?? []) {
+      const pid = row.person_id as string;
+      const zone = zoneByPersonId.get(pid);
+      if (!zone) continue;
+      const step = row.action_step as ActionStep;
+      const key = `${step}::${zone}`;
+      let seen = seenPerStepZone.get(key);
+      if (!seen) {
+        seen = new Set();
+        seenPerStepZone.set(key, seen);
+      }
+      if (seen.has(pid)) continue;
+      seen.add(pid);
+
+      const zoneMap = countsMap.get(step);
+      if (zoneMap) {
+        zoneMap.set(zone, (zoneMap.get(zone) ?? 0) + 1);
+      }
+    }
+  }
+
+  const rows: CrossZoneMatrixRow[] = MATRIX_ACTION_STEPS.map(({ step, label }) => {
+    const zoneMap = countsMap.get(step) ?? new Map<string, number>();
+    const byZone: Record<string, number> = {};
+    let total = 0;
+    for (const z of orderedZones) {
+      const c = zoneMap.get(z) ?? 0;
+      byZone[z] = c;
+      total += c;
+    }
+    return { action_step: step, label, total, byZone };
+  });
+
+  return { zones: orderedZones, rows };
+}
+
+async function getCachedCrossZoneActivityMatrix(
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters
+): Promise<CrossZoneMatrixData | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll, CACHE_TAGS.reportsCharts);
+  if (effectiveZone !== "all") cacheTag(CACHE_TAGS.reportsZone(effectiveZone));
+  if (effectiveLevel !== "all") cacheTag(CACHE_TAGS.reportsLevel(effectiveLevel));
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return computeCrossZoneActivityMatrix(
+    adminClient,
+    effectiveZone,
+    effectiveLevel,
+    filters
+  );
+}
+
+export const getCrossZoneActivityMatrix = cache(
+  async (
+    supabase: SupabaseClient,
+    profile: UserProfile,
+    rawFilters: ReportFilters
+  ): Promise<CrossZoneMatrixData> => {
+    if (!canViewReports(profile.role)) {
+      throw new Error("You do not have permission to view Reports.");
+    }
+
+    const scope = getReportScope(profile);
+    const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
+    const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+
+    const cached = await getCachedCrossZoneActivityMatrix(
+      effectiveZone,
+      effectiveLevel,
+      rawFilters
+    );
+    if (cached !== null) return cached;
+
+    return computeCrossZoneActivityMatrix(
+      supabase,
+      effectiveZone,
+      effectiveLevel,
+      rawFilters
+    );
+  }
+);
 
 export const getFollowUpReportData = cache(
   async (

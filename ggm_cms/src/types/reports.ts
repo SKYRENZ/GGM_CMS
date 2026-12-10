@@ -1,4 +1,10 @@
-import type { ActionStep, CrossZone, Level, PersonStatus } from "@/types/people";
+import type {
+  ActionStep,
+  CrossZone,
+  EngagementStage,
+  Level,
+  PersonStatus,
+} from "@/types/people";
 
 export type ReportStatusFilter = PersonStatus | "Member" | "all";
 
@@ -10,6 +16,7 @@ export interface ReportFilters {
   level: Level | "all";
   status: ReportStatusFilter;
   action_step: ActionStep | "all";
+  engagement_stage?: EngagementStage | "all";
 }
 
 export type ReportMetricKey =
@@ -20,7 +27,8 @@ export type ReportMetricKey =
   | "regular_attendees"
   | "salvation_shared"
   | "accepted_christ"
-  | `action_step:${ActionStep}`;
+  | `action_step:${ActionStep}`
+  | `level:${Level}`;
 
 export interface ReportPersonRow {
   id: string;
@@ -28,6 +36,7 @@ export interface ReportPersonRow {
   cross_zone: CrossZone;
   level: Level | "Unassigned";
   status: PersonStatus | "Member";
+  engagement_stage?: EngagementStage | null;
   current_action_step: ActionStep | null;
   regular_attendee_date: string | null;
   salvation_shared_date: string | null;
@@ -106,6 +115,18 @@ export interface ReportsChartsStageData {
   byLevel: LevelChartPoint[];
   monthlyGrowth: MonthlyGrowthPoint[];
   activityTrends?: ActivityTrendPoint[];
+}
+
+export interface CrossZoneMatrixRow {
+  action_step: ActionStep;
+  label: string;
+  total: number;
+  byZone: Record<string, number>;
+}
+
+export interface CrossZoneMatrixData {
+  zones: string[];
+  rows: CrossZoneMatrixRow[];
 }
 
 export interface ReportsDashboardData {
