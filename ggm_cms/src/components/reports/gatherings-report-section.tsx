@@ -19,7 +19,7 @@ export function GatheringsReportSection({
 }: GatheringsReportSectionProps) {
   if (isLoading || !data) {
     return (
-      <section aria-label="Gathering Reports" className="space-y-3">
+      <section aria-label="Church Level Reports" className="space-y-3">
         <Skeleton className="h-5 w-40" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Skeleton className="h-28 w-full" />
@@ -34,17 +34,17 @@ export function GatheringsReportSection({
 
   return (
     <section
-      aria-label="Gathering Reports"
+      aria-label="Church Level Reports"
       className="space-y-5 border-t border-border pt-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           <Sparkles className="h-3.5 w-3.5 text-primary" />
-          Gathering Reports
+          Church Level Reports
         </h2>
         <Button size="sm" variant="ghost" className="h-7 text-xs" asChild>
-          <Link href="/gatherings">
-            Open Gatherings
+          <Link href="/church-levels">
+            Open Church Levels
             <ExternalLink className="h-3 w-3" />
           </Link>
         </Button>
@@ -56,7 +56,7 @@ export function GatheringsReportSection({
           <Card key={item.gathering_id}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold">
-                {item.gathering_name} Gathering
+                {item.gathering_name}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 pt-0">
