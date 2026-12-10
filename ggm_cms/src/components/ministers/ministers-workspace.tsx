@@ -50,6 +50,9 @@ import type { MinisterSummaryStats } from "@/lib/supabase/ministers";
 import { canManageAccount, getCreatableRoles } from "@/lib/auth/permissions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { fetchMinistersAction } from "@/app/(dashboard)/ministers/actions";
+import { IDB_CACHE_KEYS, idbGetCache, idbSetCache } from "@/lib/offline/idb";
+import { recordCacheAccess, trackClientQuery } from "@/lib/perf/logger";
+import { queryKeys } from "@/lib/queries/keys";
 
 interface MinistersWorkspaceProps {
   actorProfile: Pick<
@@ -114,14 +117,33 @@ export function MinistersWorkspace({
   }, [searchInput]);
 
   const loadMinisters = React.useCallback(async () => {
-    setIsLoading(true);
-    const result = await fetchMinistersAction({
-      search: debouncedSearch,
-      cross_zone: zoneFilter,
-      ministry: ministryFilter,
-      role: roleFilter,
-      status: statusFilter,
-    });
+    const cacheKey = `${IDB_CACHE_KEYS.ministers}:${debouncedSearch}:${zoneFilter}:${ministryFilter}:${roleFilter}:${statusFilter}`;
+    const cached = await idbGetCache<{
+      ministers: UserProfile[];
+      stats: MinisterSummaryStats;
+    }>(cacheKey);
+    if (cached?.data) {
+      recordCacheAccess(true, "ministers:list");
+      setMinisters(cached.data.ministers);
+      setStats(cached.data.stats);
+      setIsLoading(false);
+    } else {
+      recordCacheAccess(false, "ministers:list");
+      setIsLoading(true);
+    }
+
+    const result = await trackClientQuery(
+      "ministers:fetch",
+      () =>
+        fetchMinistersAction({
+          search: debouncedSearch,
+          cross_zone: zoneFilter,
+          ministry: ministryFilter,
+          role: roleFilter,
+          status: statusFilter,
+        }),
+      { supabaseCalls: 2 }
+    );
 
     if (!result.success || !result.data) {
       const msg = result.error ?? "Failed to fetch ministers.";
@@ -135,6 +157,7 @@ export function MinistersWorkspace({
     setMinisters(result.data.ministers);
     setStats(result.data.stats);
     setIsLoading(false);
+    void idbSetCache(cacheKey, result.data);
   }, [debouncedSearch, zoneFilter, ministryFilter, roleFilter, statusFilter]);
 
   React.useEffect(() => {
@@ -236,6 +259,7 @@ export function MinistersWorkspace({
   const { recentUpdateLabel } = useRealtimeTableSync({
     channelName: "ministers-workspace-realtime",
     tables: ["profiles", "cross_zones"],
+    invalidateQueryKeys: [queryKeys.ministers.all],
     onSync: loadMinisters,
     statusMessage: "Ministers Updated",
   });

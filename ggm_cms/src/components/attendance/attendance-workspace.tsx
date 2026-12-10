@@ -135,6 +135,15 @@ function getSundayOptions(currentSundayIso: string): string[] {
   return sundays;
 }
 
+const PRESENT_FILTER_OPTIONS = [
+  "all",
+  ...ATTENDANCE_GATHERING_LEVELS,
+] as const;
+
+type PresentFilter = (typeof PRESENT_FILTER_OPTIONS)[number];
+
+const PRESENT_GROUPS_STORAGE_KEY = "attendance:present-groups:desktop";
+
 interface AttendanceWorkspaceProps {
   userRole: UserRole;
   initialEvents: AttendanceEvent[];
@@ -251,9 +260,21 @@ export function AttendanceWorkspace({
   const [isSearching, setIsSearching] = React.useState(false);
   const [queue, setQueue] = React.useState<UnifiedAttendanceSubject[]>([]);
   const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
+  const [isSearchSheetOpen, setIsSearchSheetOpen] = React.useState(false);
+  const [activeSearchIndex, setActiveSearchIndex] = React.useState(-1);
+  const [isMobileSearchUi, setIsMobileSearchUi] = React.useState(false);
 
   // Mobile expandable Attendance Summary
   const [mobileSummaryOpen, setMobileSummaryOpen] = React.useState(false);
+  const [presentFilter, setPresentFilter] = React.useState<PresentFilter>("all");
+  const [mobileExpandedGroups, setMobileExpandedGroups] = React.useState<
+    Record<string, boolean>
+  >({});
+  const [desktopExpandedGroups, setDesktopExpandedGroups] = React.useState<
+    Record<string, boolean>
+  >({});
+  const [hasLoadedDesktopGroupPrefs, setHasLoadedDesktopGroupPrefs] =
+    React.useState(false);
 
   // Create Special Event modal
   const [isCreateSpecialOpen, setIsCreateSpecialOpen] = React.useState(false);
@@ -492,8 +513,58 @@ export function AttendanceWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeEvent, isLoadingSession, canCheckIn]);
 
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia("(max-width: 767px)");
+    const apply = () => setIsMobileSearchUi(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+
+  React.useEffect(() => {
+    function isEditableTarget(target: EventTarget | null): boolean {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    }
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (!activeEvent || !canCheckIn || isLoadingSession) return;
+      if (isMobileSearchUi) return;
+      if (isEditableTarget(e.target)) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        setCheckInMode("manual");
+        setIsSearchSheetOpen(true);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCheckInMode("manual");
+        setIsSearchSheetOpen(true);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeEvent, canCheckIn, isLoadingSession, isMobileSearchUi]);
+
+  React.useEffect(() => {
+    if (!isSearchSheetOpen || checkInMode !== "manual") return;
+    const timer = setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isSearchSheetOpen, checkInMode]);
+
   async function handleResumeOpenEvent(ev: AttendanceEvent) {
     setSelectionModalType(null);
+    setIsSearchSheetOpen(false);
     if (ev.event_type === "sunday_service") {
       setSundayDate(ev.event_date);
       setIncludePeople(true);
@@ -520,6 +591,7 @@ export function AttendanceWorkspace({
 
   async function handleSelectSpecialEvent(ev: AttendanceEvent) {
     setSelectionModalType(null);
+    setIsSearchSheetOpen(false);
     setIncludePeople(true);
     setIncludeMinisters(true);
     setIsLoadingSession(true);
@@ -739,6 +811,53 @@ export function AttendanceWorkspace({
     [queue]
   );
 
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(PRESENT_GROUPS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      setDesktopExpandedGroups(parsed);
+    } catch {
+      // Ignore malformed stored values.
+    } finally {
+      setHasLoadedDesktopGroupPrefs(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!hasLoadedDesktopGroupPrefs) return;
+    window.localStorage.setItem(
+      PRESENT_GROUPS_STORAGE_KEY,
+      JSON.stringify(desktopExpandedGroups)
+    );
+  }, [desktopExpandedGroups, hasLoadedDesktopGroupPrefs]);
+
+  React.useEffect(() => {
+    // On event switch, reset mobile groups to collapsed by default.
+    setMobileExpandedGroups({});
+    setPresentFilter("all");
+  }, [activeEvent?.id]);
+
+  React.useEffect(() => {
+    if (!isSearchSheetOpen || checkInMode !== "manual") {
+      setActiveSearchIndex(-1);
+      return;
+    }
+    const nextIndex = searchResults.findIndex((subject) => {
+      if (recordBySubjectKey.has(subject.subject_key)) return false;
+      return true;
+    });
+    setActiveSearchIndex(nextIndex);
+  }, [
+    isSearchSheetOpen,
+    checkInMode,
+    searchResults,
+    recordBySubjectKey,
+    queueKeys,
+  ]);
+
   function handleToggleQueue(subject: UnifiedAttendanceSubject) {
     if (!canCheckIn) return;
     if (recordBySubjectKey.has(subject.subject_key)) return;
@@ -750,8 +869,23 @@ export function AttendanceWorkspace({
     });
   }
 
+  function handleQueueFromSearch(subject: UnifiedAttendanceSubject) {
+    if (!canCheckIn) return;
+    if (recordBySubjectKey.has(subject.subject_key)) return;
+    if (queueKeys.has(subject.subject_key)) {
+      setIsSearchSheetOpen(false);
+      setSearchQuery("");
+      return;
+    }
+    setQueue((prev) => [...prev, subject]);
+    setIsSearchSheetOpen(false);
+    setSearchQuery("");
+    toast.success(`${subject.name} added to queue.`);
+  }
+
   async function handleMarkQueuePresent() {
     if (!activeEvent || queue.length === 0 || !canCheckIn) return;
+    setIsSubmittingQueue(true);
     const subjectsToSync = [...queue];
     const eventId = activeEvent.id;
     const nowIso = new Date().toISOString();
@@ -802,6 +936,7 @@ export function AttendanceWorkspace({
         method: "manual",
       },
       onSynced: (serverRecords) => {
+        setIsSubmittingQueue(false);
         setRecords((prev) => {
           const withoutOptimistic = prev.filter(
             (r) => !optimisticIds.has(r.id)
@@ -814,9 +949,11 @@ export function AttendanceWorkspace({
         });
       },
       onQueuedOffline: () => {
+        setIsSubmittingQueue(false);
         toast.info("Saved offline — will sync automatically when connected.");
       },
       onError: (msg) => {
+        setIsSubmittingQueue(false);
         setRecords((prev) => prev.filter((r) => !optimisticIds.has(r.id)));
         toast.error(msg);
       },
@@ -877,6 +1014,290 @@ export function AttendanceWorkspace({
   );
 
   const hasAttendanceStarted = records.length > 0;
+
+  const groupedPresentRecords = React.useMemo(() => {
+    const levelMap = new Map<string, AttendanceRecord[]>();
+    for (const lvl of ATTENDANCE_GATHERING_LEVELS) {
+      levelMap.set(lvl, []);
+    }
+
+    const unassigned: AttendanceRecord[] = [];
+    for (const rec of records) {
+      const bucket = personalLevelToAttendanceBucket(rec.level);
+      if (!bucket) {
+        unassigned.push(rec);
+        continue;
+      }
+      const arr = levelMap.get(bucket);
+      if (arr) arr.push(rec);
+    }
+
+    const ordered: Array<{
+      level: (typeof ATTENDANCE_GATHERING_LEVELS)[number] | "Unassigned";
+      items: AttendanceRecord[];
+    }> = ATTENDANCE_GATHERING_LEVELS.map((level) => ({
+      level,
+      items: levelMap.get(level) ?? [],
+    }));
+
+    if (unassigned.length > 0) {
+      ordered.push({ level: "Unassigned", items: unassigned });
+    }
+
+    return ordered;
+  }, [records]);
+
+  const groupedPresentForView = React.useMemo(() => {
+    if (presentFilter === "all") {
+      return groupedPresentRecords.filter((group) => group.items.length > 0);
+    }
+    return groupedPresentRecords.filter((group) => group.level === presentFilter);
+  }, [groupedPresentRecords, presentFilter]);
+
+  const presentFilterCount = React.useMemo(() => {
+    if (presentFilter === "all") return records.length;
+    const group = groupedPresentRecords.find((g) => g.level === presentFilter);
+    return group?.items.length ?? 0;
+  }, [presentFilter, groupedPresentRecords, records.length]);
+
+  const presentFilters = React.useMemo(
+    () =>
+      PRESENT_FILTER_OPTIONS.map((option) => {
+        if (option === "all") {
+          return { option, label: "All", count: records.length };
+        }
+        const group = groupedPresentRecords.find((g) => g.level === option);
+        return { option, label: option, count: group?.items.length ?? 0 };
+      }),
+    [groupedPresentRecords, records.length]
+  );
+
+  const searchExperienceContent = (
+    <div className="space-y-3">
+      <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
+        <button
+          type="button"
+          onClick={() => setCheckInMode("manual")}
+          className={cn(
+            "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+            checkInMode === "manual"
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          Manual Search
+        </button>
+        <button
+          type="button"
+          onClick={() => setCheckInMode("qr")}
+          className={cn(
+            "inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+            checkInMode === "qr"
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          <QrCode className="h-3 w-3" />
+          QR Check-In
+        </button>
+      </div>
+
+      {checkInMode === "manual" ? (
+        <>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+              <input
+                type="checkbox"
+                checked={includePeople}
+                onChange={(e) => setIncludePeople(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-border accent-primary"
+              />
+              Cross Zone People
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+              <input
+                type="checkbox"
+                checked={includeMinisters}
+                onChange={(e) => setIncludeMinisters(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-border accent-primary"
+              />
+              Ministers
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
+              <input
+                type="checkbox"
+                checked={includeMembers}
+                onChange={(e) => setIncludeMembers(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-border accent-primary"
+              />
+              Members
+            </label>
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              ref={searchInputRef}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (!searchResults.length) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  const next = searchResults.findIndex((subject, idx) => {
+                    if (idx <= activeSearchIndex) return false;
+                    return !recordBySubjectKey.has(subject.subject_key);
+                  });
+                  if (next >= 0) setActiveSearchIndex(next);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  for (
+                    let idx = activeSearchIndex - 1;
+                    idx >= 0;
+                    idx -= 1
+                  ) {
+                    if (
+                      !recordBySubjectKey.has(searchResults[idx]!.subject_key)
+                    ) {
+                      setActiveSearchIndex(idx);
+                      break;
+                    }
+                  }
+                  return;
+                }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const selected = searchResults[activeSearchIndex];
+                  if (!selected) return;
+                  handleQueueFromSearch(selected);
+                }
+              }}
+              placeholder="Search person by name..."
+              className={searchQuery ? "pl-9 pr-9" : "pl-9"}
+            />
+            {searchQuery.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSearchResults([]);
+                  searchInputRef.current?.focus();
+                }}
+                aria-label="Clear search"
+                title="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+
+          {!trimmedSearch ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              Type a name to search and select attendees.
+            </p>
+          ) : isSearching ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Searching...
+            </div>
+          ) : searchResults.length === 0 ? (
+            <div className="space-y-3 py-6 text-center">
+              <p className="text-xs text-muted-foreground">
+                No matching people found for &ldquo;{trimmedSearch}&rdquo;.
+              </p>
+              <Button type="button" size="sm" onClick={openQuickAddModal}>
+                <Plus className="h-4 w-4" />
+                Quick Add Visitor
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                {searchResults.map((subject, idx) => {
+                  const isAlreadyPresent = recordBySubjectKey.has(
+                    subject.subject_key
+                  );
+                  const isQueued = queueKeys.has(subject.subject_key);
+                  const isActive = idx === activeSearchIndex;
+
+                  return (
+                    <button
+                      key={subject.subject_key}
+                      type="button"
+                      disabled={isAlreadyPresent || !canCheckIn}
+                      onClick={() => handleQueueFromSearch(subject)}
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                        isAlreadyPresent
+                          ? "cursor-default border-emerald-500/30 bg-emerald-500/10"
+                          : isQueued
+                            ? "cursor-default border-primary bg-primary/10"
+                            : "cursor-pointer border-border bg-background hover:border-primary/50 hover:bg-accent/40",
+                        isActive && !isAlreadyPresent && "border-primary bg-primary/10"
+                      )}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {subject.name}
+                        </p>
+                        <div className="mt-0.5 grid grid-cols-1 gap-1 text-xs text-muted-foreground sm:grid-cols-2">
+                          <span className="truncate">
+                            Level: {subject.level ?? "No Level"}
+                          </span>
+                          <span className="truncate">
+                            Cross Zone: {subject.cross_zone ?? "No Cross Zone"}
+                          </span>
+                        </div>
+                      </div>
+
+                      {isAlreadyPresent ? (
+                        <Badge className="shrink-0 bg-emerald-500 text-white hover:bg-emerald-500">
+                          <Check className="mr-1 h-3 w-3" />
+                          Present
+                        </Badge>
+                      ) : isQueued ? (
+                        <Badge className="shrink-0">
+                          <Check className="mr-1 h-3 w-3" />
+                          Queued
+                        </Badge>
+                      ) : (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs font-medium">
+                          <UserPlus className="h-3 w-3" />
+                          Select
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex justify-end pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={openQuickAddModal}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Quick Add Visitor
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border py-12 text-center">
+          <QrCode className="h-10 w-10 text-muted-foreground" />
+          <p className="text-sm font-semibold">QR Check-In Ready</p>
+          <p className="max-w-sm text-xs text-muted-foreground">
+            QR check-in support will be enabled in a future update.
+          </p>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -953,6 +1374,21 @@ export function AttendanceWorkspace({
                 className="bg-transparent text-xs font-medium focus:outline-none"
               />
             </div>
+          )}
+          {activeEvent && canCheckIn && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setCheckInMode("manual");
+                setIsSearchSheetOpen(true);
+              }}
+              title="Search Person"
+            >
+              <Search className="h-4 w-4" />
+              Search Person
+            </Button>
           )}
           {activeEvent && canCheckIn && (
             <Button
@@ -1040,6 +1476,7 @@ export function AttendanceWorkspace({
                 setActiveEvent(null);
                 setQueue([]);
                 setSearchQuery("");
+                setIsSearchSheetOpen(false);
               }}
             >
               <ArrowLeft className="h-4 w-4" />
@@ -1169,7 +1606,7 @@ export function AttendanceWorkspace({
 
       {/* STEP 2: Active Event Check-In Workflow */}
       {activeEvent && !isLoadingSession && (
-        <div className={cn("space-y-6", canCheckIn && "pb-20 sm:pb-0")}>
+        <div className={cn("space-y-6", canCheckIn && "pb-44 sm:pb-0")}>
           {isEventClosed && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm">
               <div className="flex items-center gap-2 text-muted-foreground">
@@ -1196,240 +1633,48 @@ export function AttendanceWorkspace({
             </div>
           )}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            {/* Search Person + Attendance Queue */}
+            {/* Attendance Queue */}
             <div className="space-y-4 lg:col-span-7">
-              <Card>
-                <CardHeader className="space-y-3 pb-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                      <Users className="h-4 w-4 text-primary" />
-                      Search Person
-                    </CardTitle>
-                    <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setCheckInMode("manual")}
-                        className={cn(
-                          "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                          checkInMode === "manual"
-                            ? "bg-primary text-primary-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        Manual Search
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCheckInMode("qr")}
-                        className={cn(
-                          "inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                          checkInMode === "qr"
-                            ? "bg-primary text-primary-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        <QrCode className="h-3 w-3" />
-                        QR Check-In
-                      </button>
-                    </div>
-                  </div>
-
-                  {checkInMode === "manual" && (
-                    <div className="space-y-2.5">
-                      <div className="flex flex-wrap items-center gap-3 text-xs">
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
-                          <input
-                            type="checkbox"
-                            checked={includePeople}
-                            onChange={(e) => setIncludePeople(e.target.checked)}
-                            className="h-3.5 w-3.5 rounded border-border accent-primary"
-                          />
-                          Cross Zone People
-                        </label>
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
-                          <input
-                            type="checkbox"
-                            checked={includeMinisters}
-                            onChange={(e) =>
-                              setIncludeMinisters(e.target.checked)
-                            }
-                            className="h-3.5 w-3.5 rounded border-border accent-primary"
-                          />
-                          Ministers
-                        </label>
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
-                          <input
-                            type="checkbox"
-                            checked={includeMembers}
-                            onChange={(e) =>
-                              setIncludeMembers(e.target.checked)
-                            }
-                            className="h-3.5 w-3.5 rounded border-border accent-primary"
-                          />
-                          Members
-                        </label>
-                      </div>
-                      <div className="relative">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          ref={searchInputRef}
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Search person by name..."
-                          className={searchQuery ? "pl-9 pr-9" : "pl-9"}
-                          autoFocus
-                        />
-                        {searchQuery.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSearchQuery("");
-                              setSearchResults([]);
-                              searchInputRef.current?.focus();
-                            }}
-                            aria-label="Clear search"
-                            title="Clear search"
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </CardHeader>
-
-                <CardContent className="pt-0">
-                  {checkInMode === "qr" ? (
-                    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border py-12 text-center">
-                      <QrCode className="h-10 w-10 text-muted-foreground" />
-                      <p className="text-sm font-semibold">QR Check-In Ready</p>
-                      <p className="max-w-sm text-xs text-muted-foreground">
-                        QR check-in support will be enabled in a future update.
-                        Use Manual Search to queue and mark attendees present.
-                      </p>
-                    </div>
-                  ) : !trimmedSearch ? (
-                    <p className="py-6 text-center text-xs text-muted-foreground">
-                      Type a name above to search and select attendees.
-                    </p>
-                  ) : isSearching ? (
-                    <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Searching...
-                    </div>
-                  ) : searchResults.length === 0 ? (
-                    <div className="space-y-3 py-6 text-center">
-                      <p className="text-xs text-muted-foreground">
-                        No matching people found for &ldquo;{trimmedSearch}&rdquo;.
-                      </p>
-                      {canCheckIn && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={openQuickAddModal}
-                        >
-                          <Plus className="h-4 w-4" />
-                          Quick Add Visitor
-                        </Button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
-                      {searchResults.map((subject) => {
-                        const isAlreadyPresent = recordBySubjectKey.has(
-                          subject.subject_key
-                        );
-                        const isQueued = queueKeys.has(subject.subject_key);
-
-                        return (
-                          <button
-                            key={subject.subject_key}
-                            type="button"
-                            disabled={isAlreadyPresent || !canCheckIn}
-                            onClick={() => handleToggleQueue(subject)}
-                            className={cn(
-                              "flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
-                              isAlreadyPresent
-                                ? "cursor-default border-emerald-500/30 bg-emerald-500/10"
-                                : isQueued
-                                  ? "cursor-pointer border-primary bg-primary/10"
-                                  : "cursor-pointer border-border bg-background hover:border-primary/50 hover:bg-accent/40"
-                            )}
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold">
-                                {subject.name}
-                              </p>
-                              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                                {subject.level ?? "No Level"} &bull;{" "}
-                                {subject.cross_zone ?? "No Cross Zone"}
-                              </p>
-                            </div>
-
-                            {isAlreadyPresent ? (
-                              <Badge className="shrink-0 bg-emerald-500 text-white hover:bg-emerald-500">
-                                <Check className="mr-1 h-3 w-3" />
-                                Present
-                              </Badge>
-                            ) : isQueued ? (
-                              <Badge className="shrink-0">
-                                <Check className="mr-1 h-3 w-3" />
-                                Queued
-                              </Badge>
-                            ) : (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs font-medium">
-                                <UserPlus className="h-3 w-3" />
-                                Select
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                      </div>
-                      {canCheckIn && (
-                        <div className="flex justify-end pt-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={openQuickAddModal}
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            Quick Add Visitor
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Attendance Queue */}
               <Card>
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between gap-2">
                     <CardTitle className="text-sm font-semibold tabular-nums">
                       Selected ({queue.length})
                     </CardTitle>
-                    {queue.length > 0 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-xs text-muted-foreground"
-                        onClick={() => setQueue([])}
-                      >
-                        Clear Queue
-                      </Button>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {canCheckIn && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="hidden h-8 sm:inline-flex"
+                          onClick={() => {
+                            setCheckInMode("manual");
+                            setIsSearchSheetOpen(true);
+                          }}
+                        >
+                          <Search className="h-3.5 w-3.5" />
+                          Search Person
+                        </Button>
+                      )}
+                      {queue.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs text-muted-foreground"
+                          onClick={() => setQueue([])}
+                        >
+                          Clear Queue
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3 pt-0">
                   {queue.length === 0 ? (
                     <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
-                      Tap people above to add them to the attendance queue.
+                      Use Search Person to add attendees to the queue.
                     </p>
                   ) : (
                     <>
@@ -1464,7 +1709,7 @@ export function AttendanceWorkspace({
 
                       <Button
                         type="button"
-                        className="w-full"
+                        className="hidden w-full sm:inline-flex"
                         disabled={isSubmittingQueue || !canCheckIn}
                         onClick={() => void handleMarkQueuePresent()}
                       >
@@ -1496,37 +1741,100 @@ export function AttendanceWorkspace({
                       </Badge>
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="pt-0">
-                    <div className="max-h-[30rem] space-y-1.5 overflow-y-auto pr-1">
-                      {records.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {rec.person_name}
-                            </p>
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              {rec.level ?? "No Level"} &bull;{" "}
-                              {rec.cross_zone ?? "No Cross Zone"}
-                            </p>
-                          </div>
-                          {canCheckIn && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                              onClick={() => handleRemoveRecordOptimistic(rec)}
-                              aria-label={`Remove ${rec.person_name}`}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </Button>
+                  <CardContent className="space-y-3 pt-0">
+                    <div className="flex flex-wrap gap-1.5">
+                      {presentFilters.map(({ option, label, count }) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => setPresentFilter(option)}
+                          className={cn(
+                            "cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                            presentFilter === option
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border bg-muted/20 text-muted-foreground hover:border-primary/40 hover:text-foreground"
                           )}
-                        </div>
+                        >
+                          {label} ({count})
+                        </button>
                       ))}
                     </div>
+
+                    <div className="max-h-120 space-y-2 overflow-y-auto pr-1">
+                      {groupedPresentForView.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
+                          No present records for this filter.
+                        </p>
+                      ) : (
+                        groupedPresentForView.map((group) => {
+                          const isOpen =
+                            desktopExpandedGroups[group.level] ?? true;
+                          return (
+                            <div
+                              key={group.level}
+                              className="rounded-lg border border-border"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDesktopExpandedGroups((prev) => ({
+                                    ...prev,
+                                    [group.level]: !isOpen,
+                                  }))
+                                }
+                                className="flex w-full items-center justify-between px-3 py-2 text-left"
+                              >
+                                <span className="text-sm font-semibold">
+                                  {group.level} ({group.items.length})
+                                </span>
+                                {isOpen ? (
+                                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                ) : (
+                                  <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
+                                )}
+                              </button>
+
+                              {isOpen && (
+                                <div className="space-y-1 border-t border-border p-2">
+                                  {group.items.map((rec) => (
+                                    <div
+                                      key={rec.id}
+                                      className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="truncate text-sm font-medium">
+                                          {rec.person_name}
+                                        </p>
+                                        <p className="truncate text-[11px] text-muted-foreground">
+                                          {rec.cross_zone ?? "No Cross Zone"}
+                                        </p>
+                                      </div>
+                                      {canCheckIn && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                                          onClick={() =>
+                                            handleRemoveRecordOptimistic(rec)
+                                          }
+                                          aria-label={`Remove ${rec.person_name}`}
+                                        >
+                                          <X className="h-3.5 w-3.5" />
+                                        </Button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Showing {presentFilterCount} of {records.length} present.
+                    </p>
                   </CardContent>
                 </Card>
               </div>
@@ -1545,7 +1853,7 @@ export function AttendanceWorkspace({
               >
                 <span className="flex items-center gap-2 font-semibold">
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  Attendance Summary ({records.length})
+                  Present Today ({records.length})
                 </span>
                 {mobileSummaryOpen ? (
                   <ChevronUp className="h-4 w-4" />
@@ -1556,56 +1864,101 @@ export function AttendanceWorkspace({
 
               {mobileSummaryOpen && (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {levelBreakdown.map((item) => (
-                      <Card key={item.level}>
-                        <CardContent className="space-y-1.5 p-3">
-                          <p className="truncate text-[11px] font-medium text-muted-foreground">
-                            {item.level}
-                          </p>
-                          <p className="text-xl font-bold tabular-nums">
-                            {item.count}
-                          </p>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-
                   <Card>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-sm font-semibold">
-                        Present Today ({records.length})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-1.5 pt-0">
-                      {records.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {rec.person_name}
-                            </p>
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              {rec.level ?? "No Level"} &bull;{" "}
-                              {rec.cross_zone ?? "No Cross Zone"}
-                            </p>
-                          </div>
-                          {canCheckIn && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                              onClick={() => handleRemoveRecordOptimistic(rec)}
-                              aria-label={`Remove ${rec.person_name}`}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      ))}
+                    <CardContent className="space-y-3 pt-4">
+                      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+                        {presentFilters.map(({ option, label, count }) => (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setPresentFilter(option)}
+                            className={cn(
+                              "shrink-0 cursor-pointer rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                              presentFilter === option
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-muted/20 text-muted-foreground"
+                            )}
+                          >
+                            {label} ({count})
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="space-y-2">
+                        {groupedPresentForView.length === 0 ? (
+                          <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
+                            No present records for this filter.
+                          </p>
+                        ) : (
+                          groupedPresentForView.map((group) => {
+                            const isOpen =
+                              mobileExpandedGroups[group.level] ?? false;
+                            return (
+                              <div
+                                key={group.level}
+                                className="rounded-lg border border-border"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setMobileExpandedGroups((prev) => ({
+                                      ...prev,
+                                      [group.level]: !isOpen,
+                                    }))
+                                  }
+                                  className="flex w-full items-center justify-between px-3 py-2 text-left"
+                                >
+                                  <span className="text-sm font-semibold">
+                                    {group.level} ({group.items.length})
+                                  </span>
+                                  {isOpen ? (
+                                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                                  ) : (
+                                    <ChevronUp className="h-4 w-4 rotate-180 text-muted-foreground" />
+                                  )}
+                                </button>
+
+                                {isOpen && (
+                                  <div className="space-y-1 border-t border-border p-2">
+                                    {group.items.map((rec) => (
+                                      <div
+                                        key={rec.id}
+                                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="truncate text-sm font-medium">
+                                            {rec.person_name}
+                                          </p>
+                                          <p className="truncate text-[11px] text-muted-foreground">
+                                            {rec.cross_zone ?? "No Cross Zone"}
+                                          </p>
+                                        </div>
+                                        {canCheckIn && (
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                                            onClick={() =>
+                                              handleRemoveRecordOptimistic(rec)
+                                            }
+                                            aria-label={`Remove ${rec.person_name}`}
+                                          >
+                                            <X className="h-3.5 w-3.5" />
+                                          </Button>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Showing {presentFilterCount} of {records.length} present.
+                      </p>
                     </CardContent>
                   </Card>
                 </div>
@@ -1648,6 +2001,50 @@ export function AttendanceWorkspace({
           )}
         </div>
       )}
+
+      {/* Search Person Modal for Tablet/Desktop (>=768px) */}
+      {activeEvent && !isLoadingSession && canCheckIn && !isMobileSearchUi && (
+        <Dialog open={isSearchSheetOpen} onOpenChange={setIsSearchSheetOpen}>
+          <DialogContent className="w-[calc(100%-2rem)] max-w-150 p-6 lg:max-w-190">
+            <DialogHeader>
+              <DialogTitle>Search Person</DialogTitle>
+              <DialogDescription>
+                Find attendees quickly and add them to the selected queue.
+              </DialogDescription>
+            </DialogHeader>
+            {searchExperienceContent}
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Search Person Bottom Sheet for Mobile (<768px) */}
+      {activeEvent &&
+        !isLoadingSession &&
+        canCheckIn &&
+        isMobileSearchUi &&
+        isSearchSheetOpen && (
+          <div className="fixed inset-0 z-50 md:hidden">
+            <div
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={() => setIsSearchSheetOpen(false)}
+            />
+            <div className="fixed inset-x-0 bottom-0 z-50 h-[78dvh] max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl">
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-base font-semibold">Search Person</h3>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setIsSearchSheetOpen(false)}
+                  aria-label="Close search panel"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              {searchExperienceContent}
+            </div>
+          </div>
+        )}
 
       {/* Floating Event Selection Panel (Mobile Bottom Sheet / Desktop Modal) */}
       {selectionModalType && (
@@ -2138,26 +2535,45 @@ export function AttendanceWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* Mobile Sticky Footer during active Open attendance recording */}
+      {/* Mobile Sticky Actions during active Open attendance recording */}
       {activeEvent && !isLoadingSession && canCheckIn && (
-        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-border bg-card/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
-          <div>
-            <p className="text-base font-bold tabular-nums leading-tight">
-              {records.length} Present
-            </p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {activeEvent.title}
-            </p>
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card sm:hidden">
+            <div className="border-b border-border px-4 py-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  disabled={isSubmittingQueue || queue.length === 0}
+                  onClick={() => void handleMarkQueuePresent()}
+                >
+                  <Check className="h-4 w-4" />
+                  Mark Present ({queue.length})
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsFinishModalOpen(true)}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Finish Attendance
+                </Button>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  setCheckInMode("manual");
+                  setIsSearchSheetOpen(true);
+                }}
+              >
+                <Search className="h-4 w-4" />
+                Search Person
+              </Button>
+            </div>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setIsFinishModalOpen(true)}
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            Finish Attendance
-          </Button>
-        </div>
       )}
 
       {/* Duplicate Protection Dialog */}

@@ -724,32 +724,38 @@ async function queryActivityTrends(
     if (allowedZones.length === 0) return [];
   }
 
-  let peopleQuery = supabase
-    .from("people")
-    .select("id")
-    .is("deleted_at", null);
-  if (allowedZones) {
-    peopleQuery = peopleQuery.in("cross_zone", allowedZones);
-  }
-  if (effectiveLevel !== "all") {
-    peopleQuery = peopleQuery.eq("level", effectiveLevel);
+  let personIds: string[] | null = null;
+  if (allowedZones || effectiveLevel !== "all") {
+    let peopleQuery = supabase
+      .from("people")
+      .select("id")
+      .is("deleted_at", null);
+    if (allowedZones) {
+      peopleQuery = peopleQuery.in("cross_zone", allowedZones);
+    }
+    if (effectiveLevel !== "all") {
+      peopleQuery = peopleQuery.eq("level", effectiveLevel);
+    }
+
+    const { data: peopleRows, error: pErr } = await peopleQuery;
+    if (pErr || !peopleRows || peopleRows.length === 0) return [];
+    personIds = peopleRows.map((p) => p.id as string);
   }
 
-  const { data: peopleRows, error: pErr } = await peopleQuery;
-  if (pErr || !peopleRows || peopleRows.length === 0) return [];
-
-  const personIds = peopleRows.map((p) => p.id as string);
   let stepQuery = supabase
     .from("person_action_steps")
     .select("action_step, action_date")
     .is("deleted_at", null)
-    .in("person_id", personIds)
     .in("action_step", [
       "Kidstory",
       "Nuggets of Truth",
       "Share the Gospel",
       "Seed Group",
     ]);
+
+  if (personIds) {
+    stepQuery = stepQuery.in("person_id", personIds);
+  }
 
   if (year !== "all") {
     stepQuery = stepQuery
@@ -797,6 +803,23 @@ async function queryActivityTrends(
     }));
 }
 
+async function getCachedActivityTrends(
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters
+): Promise<ActivityTrendPoint[] | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll, CACHE_TAGS.reportsCharts);
+  if (effectiveZone !== "all") cacheTag(CACHE_TAGS.reportsZone(effectiveZone));
+  if (effectiveLevel !== "all") cacheTag(CACHE_TAGS.reportsLevel(effectiveLevel));
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return queryActivityTrends(adminClient, effectiveZone, effectiveLevel, filters);
+}
+
 export const getReportsChartsStage = cache(
   async (
     supabase: SupabaseClient,
@@ -816,23 +839,29 @@ export const getReportsChartsStage = cache(
       level: effectiveLevel,
     };
 
-    const activityTrendsPromise = queryActivityTrends(
-      supabase,
-      effectiveZone,
-      effectiveLevel,
-      normalizedFilters
-    );
+    const [cached, cachedTrends] = await Promise.all([
+      getCachedChartsStage(
+        effectiveZone,
+        effectiveLevel,
+        normalizedFilters,
+        scope.scopeLabel,
+        scope.lockedCrossZone,
+        scope.lockedLevel
+      ),
+      getCachedActivityTrends(effectiveZone, effectiveLevel, normalizedFilters),
+    ]);
 
-    const cached = await getCachedChartsStage(
-      effectiveZone,
-      effectiveLevel,
-      normalizedFilters,
-      scope.scopeLabel,
-      scope.lockedCrossZone,
-      scope.lockedLevel
-    );
+    const resolveActivityTrends = async () =>
+      cachedTrends ??
+      queryActivityTrends(
+        supabase,
+        effectiveZone,
+        effectiveLevel,
+        normalizedFilters
+      );
+
     if (cached !== null) {
-      return { ...cached, activityTrends: await activityTrendsPromise };
+      return { ...cached, activityTrends: await resolveActivityTrends() };
     }
 
     const mvCharts = await tryQueryChartsFromMVs(
@@ -842,7 +871,7 @@ export const getReportsChartsStage = cache(
       normalizedFilters
     );
     if (mvCharts) {
-      return { ...mvCharts, activityTrends: await activityTrendsPromise };
+      return { ...mvCharts, activityTrends: await resolveActivityTrends() };
     }
 
     const full = await querySummaryAndCharts(
@@ -854,7 +883,7 @@ export const getReportsChartsStage = cache(
       scope.lockedCrossZone,
       scope.lockedLevel
     );
-    return { ...full.charts, activityTrends: await activityTrendsPromise };
+    return { ...full.charts, activityTrends: await resolveActivityTrends() };
   }
 );
 
@@ -1103,18 +1132,12 @@ function formatYearMonthLong(year: number, month: number): string {
   });
 }
 
-export async function getFollowUpReportData(
+async function computeFollowUpReportData(
   supabase: SupabaseClient,
-  profile: UserProfile,
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
   rawFilters: ReportFilters
 ): Promise<FollowUpReportData> {
-  if (!canViewReports(profile.role)) {
-    throw new Error("You do not have permission to view Reports.");
-  }
-
-  const scope = getReportScope(profile);
-  const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
-  const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
   const effectiveChurchId =
     rawFilters.satellite_church_id && rawFilters.satellite_church_id !== "all"
       ? rawFilters.satellite_church_id
@@ -1347,3 +1370,55 @@ export async function getFollowUpReportData(
     missing_by_activity: missingByActivity,
   };
 }
+
+async function getCachedFollowUpReportData(
+  effectiveZone: CrossZone | "all",
+  effectiveLevel: Level | "all",
+  filters: ReportFilters
+): Promise<FollowUpReportData | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll, CACHE_TAGS.reportsSummary);
+  if (effectiveZone !== "all") cacheTag(CACHE_TAGS.reportsZone(effectiveZone));
+  if (effectiveLevel !== "all") cacheTag(CACHE_TAGS.reportsLevel(effectiveLevel));
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return computeFollowUpReportData(
+    adminClient,
+    effectiveZone,
+    effectiveLevel,
+    filters
+  );
+}
+
+export const getFollowUpReportData = cache(
+  async (
+    supabase: SupabaseClient,
+    profile: UserProfile,
+    rawFilters: ReportFilters
+  ): Promise<FollowUpReportData> => {
+    if (!canViewReports(profile.role)) {
+      throw new Error("You do not have permission to view Reports.");
+    }
+
+    const scope = getReportScope(profile);
+    const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
+    const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+
+    const cached = await getCachedFollowUpReportData(
+      effectiveZone,
+      effectiveLevel,
+      rawFilters
+    );
+    if (cached !== null) return cached;
+
+    return computeFollowUpReportData(
+      supabase,
+      effectiveZone,
+      effectiveLevel,
+      rawFilters
+    );
+  }
+);

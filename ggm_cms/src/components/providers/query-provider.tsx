@@ -12,6 +12,7 @@ import {
   flushOfflineSyncQueue,
   isLikelyNetworkError,
 } from "@/lib/offline/sync-engine";
+import { recordRevalidationEvent } from "@/lib/perf/logger";
 
 export type SyncState = "idle" | "syncing" | "synced" | "offline" | "error";
 
@@ -124,6 +125,7 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
         }.`
       );
       void queryClient.invalidateQueries();
+      recordRevalidationEvent("cacheInvalidation", "offlineSyncFlush", 0);
     } else if (result.hadError) {
       setState(navigator.onLine ? "error" : "offline");
     } else {

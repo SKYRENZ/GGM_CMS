@@ -1,4 +1,7 @@
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { CACHE_TAGS } from "@/lib/cache/tags";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import {
   ATTENDANCE_GATHERING_LEVELS,
@@ -19,6 +22,17 @@ const EVENT_COLUMNS =
 
 const RECORD_COLUMNS =
   "id, event_id, person_id, profile_id, person_name, level, cross_zone, engagement_stage, check_in_method, qr_token, checked_in_by, checked_in_at";
+
+export interface AttendanceBatchPerfMetrics {
+  queryCount: number;
+  totalSupabaseMs: number;
+  timingsMs: {
+    eventStatus: number;
+    fetchExistingPeople: number;
+    fetchExistingProfiles: number;
+    insertRecords: number;
+  };
+}
 
 export async function getAttendanceEvents(
   supabase: SupabaseClient,
@@ -762,6 +776,240 @@ export async function markAttendanceCheckIn(
   return data as AttendanceRecord;
 }
 
+export async function markAttendanceBatchCheckIn(
+  supabase: SupabaseClient,
+  input: {
+    eventId: string;
+    subjects: UnifiedAttendanceSubject[];
+    method?: CheckInMethod;
+    checkedInBy: string;
+  }
+): Promise<{ records: AttendanceRecord[]; perf: AttendanceBatchPerfMetrics }> {
+  const perf: AttendanceBatchPerfMetrics = {
+    queryCount: 0,
+    totalSupabaseMs: 0,
+    timingsMs: {
+      eventStatus: 0,
+      fetchExistingPeople: 0,
+      fetchExistingProfiles: 0,
+      insertRecords: 0,
+    },
+  };
+
+  async function timed<T>(
+    key: keyof AttendanceBatchPerfMetrics["timingsMs"],
+    fn: () => PromiseLike<T>
+  ): Promise<T> {
+    const start = performance.now();
+    try {
+      return await fn();
+    } finally {
+      const duration = performance.now() - start;
+      perf.queryCount += 1;
+      perf.totalSupabaseMs += duration;
+      perf.timingsMs[key] += duration;
+    }
+  }
+
+  const uniqueSubjects = new Map<string, UnifiedAttendanceSubject>();
+  for (const subject of input.subjects) {
+    uniqueSubjects.set(subject.subject_key, subject);
+  }
+  const subjects = Array.from(uniqueSubjects.values());
+
+  const personSubjects = subjects.filter(
+    (s): s is UnifiedAttendanceSubject & { person_id: string } =>
+      Boolean(s.person_id)
+  );
+  const profileSubjects = subjects.filter(
+    (s): s is UnifiedAttendanceSubject & { profile_id: string } =>
+      Boolean(s.profile_id)
+  );
+
+  const personIds = Array.from(new Set(personSubjects.map((s) => s.person_id)));
+  const profileIds = Array.from(
+    new Set(profileSubjects.map((s) => s.profile_id))
+  );
+
+  // Round-trip 1: validate event status and fetch any already-checked-in records in parallel.
+  // We pre-check instead of using ON CONFLICT upsert because attendance_records uses partial
+  // unique indexes (WHERE person_id IS NOT NULL / WHERE profile_id IS NOT NULL).
+  const [eventRes, existingPeopleRes, existingProfilesRes] = await Promise.all([
+    timed("eventStatus", () =>
+      supabase
+        .from("attendance_events")
+        .select("status")
+        .eq("id", input.eventId)
+        .single()
+    ),
+    personIds.length > 0
+      ? timed("fetchExistingPeople", () =>
+          supabase
+            .from("attendance_records")
+            .select(RECORD_COLUMNS)
+            .eq("event_id", input.eventId)
+            .in("person_id", personIds)
+        )
+      : Promise.resolve({ data: [] as AttendanceRecord[], error: null }),
+    profileIds.length > 0
+      ? timed("fetchExistingProfiles", () =>
+          supabase
+            .from("attendance_records")
+            .select(RECORD_COLUMNS)
+            .eq("event_id", input.eventId)
+            .in("profile_id", profileIds)
+        )
+      : Promise.resolve({ data: [] as AttendanceRecord[], error: null }),
+  ]);
+
+  if ((eventRes.data as { status?: string } | null)?.status === "Closed") {
+    throw new Error(
+      "This attendance event is closed. Only an Admin or Pastor can reopen it."
+    );
+  }
+  if (existingPeopleRes.error) {
+    throw new Error(
+      `Failed to check existing attendance records (people): ${existingPeopleRes.error.message}`
+    );
+  }
+  if (existingProfilesRes.error) {
+    throw new Error(
+      `Failed to check existing attendance records (profiles): ${existingProfilesRes.error.message}`
+    );
+  }
+
+  const existingPeople = (existingPeopleRes.data ?? []) as AttendanceRecord[];
+  const existingProfiles = (existingProfilesRes.data ?? []) as AttendanceRecord[];
+  const existingPersonIds = new Set(
+    existingPeople.map((r) => r.person_id).filter(Boolean) as string[]
+  );
+  const existingProfileIds = new Set(
+    existingProfiles.map((r) => r.profile_id).filter(Boolean) as string[]
+  );
+
+  const method = input.method ?? "manual";
+  const rowsToInsert = [
+    ...personSubjects
+      .filter((s) => !existingPersonIds.has(s.person_id))
+      .map((subject) => ({
+        event_id: input.eventId,
+        person_id: subject.person_id,
+        profile_id: null,
+        person_name: subject.name,
+        level: subject.level,
+        cross_zone: subject.cross_zone,
+        engagement_stage: subject.engagement_stage,
+        check_in_method: method,
+        qr_token: null,
+        checked_in_by: input.checkedInBy,
+      })),
+    ...profileSubjects
+      .filter((s) => !existingProfileIds.has(s.profile_id))
+      .map((subject) => ({
+        event_id: input.eventId,
+        person_id: null,
+        profile_id: subject.profile_id,
+        person_name: subject.name,
+        level: subject.level,
+        cross_zone: subject.cross_zone,
+        engagement_stage: subject.engagement_stage,
+        check_in_method: method,
+        qr_token: null,
+        checked_in_by: input.checkedInBy,
+      })),
+  ];
+
+  // Round-trip 2: single combined batch insert returning inserted rows directly.
+  let insertedRecords: AttendanceRecord[] = [];
+  if (rowsToInsert.length > 0) {
+    const { data, error } = await timed("insertRecords", () =>
+      supabase
+        .from("attendance_records")
+        .insert(rowsToInsert)
+        .select(RECORD_COLUMNS)
+    );
+
+    if (error) {
+      // Handle rare concurrent check-in race by re-reading and inserting only remaining rows.
+      if (error.code === "23505") {
+        const [retryPeopleRes, retryProfilesRes] = await Promise.all([
+          personIds.length > 0
+            ? timed("fetchExistingPeople", () =>
+                supabase
+                  .from("attendance_records")
+                  .select(RECORD_COLUMNS)
+                  .eq("event_id", input.eventId)
+                  .in("person_id", personIds)
+              )
+            : Promise.resolve({ data: [] as AttendanceRecord[], error: null }),
+          profileIds.length > 0
+            ? timed("fetchExistingProfiles", () =>
+                supabase
+                  .from("attendance_records")
+                  .select(RECORD_COLUMNS)
+                  .eq("event_id", input.eventId)
+                  .in("profile_id", profileIds)
+              )
+            : Promise.resolve({ data: [] as AttendanceRecord[], error: null }),
+        ]);
+
+        const latestPeople = (retryPeopleRes.data ?? []) as AttendanceRecord[];
+        const latestProfiles = (retryProfilesRes.data ?? []) as AttendanceRecord[];
+        existingPeople.splice(0, existingPeople.length, ...latestPeople);
+        existingProfiles.splice(0, existingProfiles.length, ...latestProfiles);
+
+        const latestPersonIds = new Set(
+          latestPeople.map((r) => r.person_id).filter(Boolean) as string[]
+        );
+        const latestProfileIds = new Set(
+          latestProfiles.map((r) => r.profile_id).filter(Boolean) as string[]
+        );
+
+        const remainingRows = rowsToInsert.filter((row) =>
+          row.person_id
+            ? !latestPersonIds.has(row.person_id)
+            : row.profile_id
+              ? !latestProfileIds.has(row.profile_id)
+              : false
+        );
+
+        if (remainingRows.length > 0) {
+          const { data: retryInserted, error: retryError } = await timed(
+            "insertRecords",
+            () =>
+              supabase
+                .from("attendance_records")
+                .insert(remainingRows)
+                .select(RECORD_COLUMNS)
+          );
+          if (retryError) {
+            throw new Error(
+              `Failed to mark batch attendance: ${retryError.message}`
+            );
+          }
+          insertedRecords = (retryInserted ?? []) as AttendanceRecord[];
+        }
+      } else {
+        throw new Error(`Failed to mark batch attendance: ${error.message}`);
+      }
+    } else {
+      insertedRecords = (data ?? []) as AttendanceRecord[];
+    }
+  }
+
+  const bySubjectKey = new Map<string, AttendanceRecord>();
+  for (const rec of [...existingPeople, ...existingProfiles, ...insertedRecords]) {
+    if (rec.person_id) bySubjectKey.set(`person:${rec.person_id}`, rec);
+    if (rec.profile_id) bySubjectKey.set(`minister:${rec.profile_id}`, rec);
+  }
+
+  const records = subjects
+    .map((subject) => bySubjectKey.get(subject.subject_key))
+    .filter((rec): rec is AttendanceRecord => Boolean(rec));
+
+  return { records, perf };
+}
+
 export async function quickAddVisitorAndCheckIn(
   supabase: SupabaseClient,
   input: {
@@ -855,13 +1103,13 @@ export async function removeAttendanceCheckIn(
   }
 }
 
-export async function getAttendanceReportsData(
+async function computeAttendanceReportsData(
   supabase: SupabaseClient,
   filters: Pick<ReportFilters, "month" | "year">
 ): Promise<AttendanceReportData> {
   let eventsQuery = supabase
     .from("attendance_events")
-    .select(EVENT_COLUMNS)
+    .select("id, event_type, title, level, gathering_type, event_date")
     .eq("is_active", true)
     .eq("is_archived", false)
     .order("event_date", { ascending: true });
@@ -898,10 +1146,12 @@ export async function getAttendanceReportsData(
   const eventIds = events.map((e) => e.id);
   const { data: recordRows } = await supabase
     .from("attendance_records")
-    .select(RECORD_COLUMNS)
+    .select("event_id, profile_id, level, cross_zone")
     .in("event_id", eventIds);
 
-  const records = (recordRows ?? []) as AttendanceRecord[];
+  const records = (recordRows ?? []) as Array<
+    Pick<AttendanceRecord, "event_id" | "profile_id" | "level" | "cross_zone">
+  >;
   const profileIds = Array.from(
     new Set(
       records.map((r) => r.profile_id).filter((id): id is string => Boolean(id))
@@ -1022,4 +1272,27 @@ export async function getAttendanceReportsData(
     byChurch,
     totalCheckIns: records.length,
   };
+}
+
+async function getCachedAttendanceReportsData(
+  filters: Pick<ReportFilters, "month" | "year">
+): Promise<AttendanceReportData | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll);
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return computeAttendanceReportsData(adminClient, filters);
+}
+
+export async function getAttendanceReportsData(
+  supabase: SupabaseClient,
+  filters: Pick<ReportFilters, "month" | "year">
+): Promise<AttendanceReportData> {
+  const cached = await getCachedAttendanceReportsData(filters);
+  if (cached !== null) return cached;
+
+  return computeAttendanceReportsData(supabase, filters);
 }

@@ -22,6 +22,7 @@ import {
   getAttendanceEvents,
   getAttendanceReportsData,
   getEventAttendanceRecords,
+  markAttendanceBatchCheckIn,
   markAttendanceCheckIn,
   quickAddVisitorAndCheckIn,
   removeAttendanceCheckIn,
@@ -209,8 +210,6 @@ export async function markAttendanceCheckInAction(input: {
       ...input,
       checkedInBy: profile.id,
     });
-    revalidatePath("/attendance");
-    revalidatePath("/reports/attendance");
     return { success: true, data: record };
   } catch (err) {
     return {
@@ -227,6 +226,7 @@ export async function markAttendanceBatchAction(input: {
   method?: CheckInMethod;
 }): Promise<AttendanceActionResult<AttendanceRecord[]>> {
   try {
+    const actionStart = performance.now();
     const profile = await requireApprovedProfile();
     if (!canMarkAttendance(profile.role)) {
       return {
@@ -238,18 +238,41 @@ export async function markAttendanceBatchAction(input: {
       return { success: true, data: [] };
     }
     const supabase = await createServerSupabaseClient();
-    const records = await Promise.all(
-      input.subjects.map((subject) =>
-        markAttendanceCheckIn(supabase, {
-          eventId: input.eventId,
-          subject,
-          method: input.method ?? "manual",
-          checkedInBy: profile.id,
-        })
-      )
+
+    const markStart = performance.now();
+    const { records, perf } = await markAttendanceBatchCheckIn(supabase, {
+      eventId: input.eventId,
+      subjects: input.subjects,
+      method: input.method ?? "manual",
+      checkedInBy: profile.id,
+    });
+    const markDurationMs = performance.now() - markStart;
+
+    const totalMs = performance.now() - actionStart;
+    console.info(
+      "[perf][attendance] markAttendanceBatchAction",
+      JSON.stringify({
+        eventId: input.eventId,
+        requestedSubjects: input.subjects.length,
+        returnedRecords: records.length,
+        queryCount: perf.queryCount,
+        insertDurationMs: Number(markDurationMs.toFixed(2)),
+        revalidateDurationMs: 0,
+        totalSupabaseMs: Number(perf.totalSupabaseMs.toFixed(2)),
+        supabaseResponseTimesMs: {
+          eventStatus: Number(perf.timingsMs.eventStatus.toFixed(2)),
+          fetchExistingPeople: Number(
+            perf.timingsMs.fetchExistingPeople.toFixed(2)
+          ),
+          fetchExistingProfiles: Number(
+            perf.timingsMs.fetchExistingProfiles.toFixed(2)
+          ),
+          insertRecords: Number(perf.timingsMs.insertRecords.toFixed(2)),
+        },
+        totalActionMs: Number(totalMs.toFixed(2)),
+      })
     );
-    revalidatePath("/attendance");
-    revalidatePath("/reports/attendance");
+
     return { success: true, data: records };
   } catch (err) {
     return {
@@ -311,8 +334,6 @@ export async function removeAttendanceCheckInAction(
     }
     const supabase = await createServerSupabaseClient();
     await removeAttendanceCheckIn(supabase, recordId);
-    revalidatePath("/attendance");
-    revalidatePath("/reports/attendance");
     return { success: true };
   } catch (err) {
     return {

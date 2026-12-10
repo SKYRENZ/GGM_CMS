@@ -616,8 +616,42 @@ export async function bulkCreatePersonActionSteps(
     throw new Error(`Failed to save action steps: ${insertError.message}`);
   }
 
-  // Sync current_action_step for each person based on their latest action_date
-  await Promise.all(uniqueIds.map((id) => syncCurrentActionStep(supabase, id)));
+  // Sync current_action_step in batch: 1 SELECT + grouped UPDATEs by latest step
+  const { data: allSteps } = await supabase
+    .from("person_action_steps")
+    .select("person_id, action_step")
+    .in("person_id", uniqueIds)
+    .is("deleted_at", null)
+    .order("action_date", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  const latestByPerson = new Map<string, ActionStep | null>();
+  for (const row of allSteps ?? []) {
+    const pid = row.person_id as string;
+    if (!latestByPerson.has(pid)) {
+      latestByPerson.set(pid, row.action_step as ActionStep);
+    }
+  }
+
+  const idsByStep = new Map<ActionStep | null, string[]>();
+  for (const id of uniqueIds) {
+    const step = latestByPerson.get(id) ?? input.action_step;
+    const list = idsByStep.get(step);
+    if (list) {
+      list.push(id);
+    } else {
+      idsByStep.set(step, [id]);
+    }
+  }
+
+  await Promise.all(
+    Array.from(idsByStep.entries()).map(([step, ids]) =>
+      supabase
+        .from("people")
+        .update({ current_action_step: step })
+        .in("id", ids)
+    )
+  );
 
   return { updatedCount: uniqueIds.length };
 }

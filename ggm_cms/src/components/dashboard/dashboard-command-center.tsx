@@ -8,7 +8,11 @@ import {
   fetchAttendanceEventsAction,
   fetchAttendanceReportsAction,
 } from "@/app/(dashboard)/attendance/actions";
-import { idbSetCache } from "@/lib/offline/idb";
+import { fetchChurchesWithZonesAction } from "@/app/(dashboard)/cross-zones/actions";
+import { fetchMinistersAction } from "@/app/(dashboard)/ministers/actions";
+import { fetchReportBuilderConfigAction } from "@/app/(dashboard)/reports/builder-actions";
+import { IDB_CACHE_KEYS, idbSetCache } from "@/lib/offline/idb";
+import { queryKeys } from "@/lib/queries/keys";
 import {
   Activity,
   ArrowRight,
@@ -67,6 +71,7 @@ export function DashboardCommandCenter({
       "/cross-zones",
       "/gatherings",
       "/attendance",
+      "/ministers",
       "/reports/cross-zones",
       "/reports/attendance",
     ];
@@ -79,11 +84,11 @@ export function DashboardCommandCenter({
     const year = now.getFullYear();
 
     void queryClient.prefetchQuery({
-      queryKey: ["attendance", "events"],
+      queryKey: queryKeys.attendance.events(),
       queryFn: async () => {
         const res = await fetchAttendanceEventsAction();
         if (res.success && res.data) {
-          await idbSetCache("attendance:events", res.data);
+          await idbSetCache(IDB_CACHE_KEYS.attendanceEvents, res.data);
           return res.data;
         }
         return [];
@@ -91,11 +96,47 @@ export function DashboardCommandCenter({
     });
 
     void queryClient.prefetchQuery({
-      queryKey: ["reports", "attendance", year, month],
+      queryKey: queryKeys.reports.attendance(year, month),
       queryFn: async () => {
         const res = await fetchAttendanceReportsAction({ month, year });
         if (res.success && res.data) {
-          await idbSetCache(`reports:attendance:${year}:${month}`, res.data);
+          await idbSetCache(IDB_CACHE_KEYS.reportsAttendance(year, month), res.data);
+          return res.data;
+        }
+        return null;
+      },
+    });
+
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.crossZones.churchesWithZones(),
+      queryFn: async () => {
+        const res = await fetchChurchesWithZonesAction();
+        if (res.success && res.data) {
+          await idbSetCache(IDB_CACHE_KEYS.crossZones, res.data);
+          return res.data;
+        }
+        return [];
+      },
+    });
+
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.ministers.all,
+      queryFn: async () => {
+        const res = await fetchMinistersAction({});
+        if (res.success && res.data) {
+          await idbSetCache(IDB_CACHE_KEYS.ministers, res.data);
+          return res.data;
+        }
+        return null;
+      },
+    });
+
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.configurations.reportBuilder(),
+      queryFn: async () => {
+        const res = await fetchReportBuilderConfigAction();
+        if (res.success && res.data) {
+          await idbSetCache(IDB_CACHE_KEYS.configurations, res.data);
           return res.data;
         }
         return null;

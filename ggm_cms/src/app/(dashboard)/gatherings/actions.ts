@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { canManageGathering, canViewGatherings } from "@/lib/auth/permissions";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { invalidatePeopleCaches } from "@/lib/cache/tags";
+import { withServerPerf } from "@/lib/perf/server";
 import {
   addPersonToGatheringDatabase,
   assignPersonToCrossZone,
@@ -116,15 +117,18 @@ export async function saveGatheringAttendanceAction(
       };
     }
 
-    const result = await saveGatheringAttendance(
-      supabase,
-      gatheringId,
-      date,
-      presentPersonIds,
-      profile.id
+    const result = await withServerPerf(
+      "saveGatheringAttendanceAction",
+      () =>
+        saveGatheringAttendance(
+          supabase,
+          gatheringId,
+          date,
+          presentPersonIds,
+          profile.id
+        ),
+      { defaultSupabaseCalls: 4, metadata: { presentCount: presentPersonIds.length } }
     );
-    revalidatePath("/gatherings");
-    revalidatePath("/reports");
     return { success: true, data: result };
   } catch (err) {
     return {

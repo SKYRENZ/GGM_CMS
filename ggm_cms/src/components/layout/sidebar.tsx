@@ -28,6 +28,7 @@ import { REPORT_CATEGORIES } from "@/lib/reports/categories";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { AdminDebugOverlay } from "@/components/administration/admin-debug-overlay";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
@@ -527,6 +528,7 @@ export function DashboardShell({
           {children}
         </main>
       </div>
+      <AdminDebugOverlay isAdmin={profile?.role === "admin"} />
     </div>
   );
 }

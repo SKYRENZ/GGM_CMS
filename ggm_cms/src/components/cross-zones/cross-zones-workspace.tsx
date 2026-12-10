@@ -71,6 +71,9 @@ import {
   fetchChurchesWithZonesAction,
   fetchPeopleAction,
 } from "@/app/(dashboard)/cross-zones/actions";
+import { IDB_CACHE_KEYS, idbGetCache, idbSetCache } from "@/lib/offline/idb";
+import { recordCacheAccess, trackClientQuery } from "@/lib/perf/logger";
+import { queryKeys } from "@/lib/queries/keys";
 
 interface CrossZonesWorkspaceProps {
   userRole: UserRole;
@@ -176,18 +179,40 @@ export function CrossZonesWorkspace({
     preferences.mode === "infinite" ? 0 : (currentPage - 1) * preferences.pageSize;
 
   const loadPeople = React.useCallback(async () => {
-    setIsLoading(true);
+    const cacheKey = IDB_CACHE_KEYS.people(
+      `${selectedZone}:${debouncedSearch}:${levelFilter}:${statusFilter}:${actionStepFilter}:${effectiveLimit}:${effectiveOffset}`
+    );
+    const cached = await idbGetCache<{
+      people: Person[];
+      totalCount: number;
+      counts: Record<CrossZone, number>;
+    }>(cacheKey);
+    if (cached?.data) {
+      recordCacheAccess(true, "cross-zones:people");
+      setPeople(cached.data.people);
+      setTotalCount(cached.data.totalCount);
+      setCounts(cached.data.counts);
+      setIsLoading(false);
+    } else {
+      recordCacheAccess(false, "cross-zones:people");
+      setIsLoading(true);
+    }
     setErrorMessage(null);
 
-    const result = await fetchPeopleAction({
-      cross_zone: selectedZone,
-      search: debouncedSearch,
-      level: levelFilter,
-      status: statusFilter,
-      action_step: actionStepFilter,
-      limit: effectiveLimit,
-      offset: effectiveOffset,
-    });
+    const result = await trackClientQuery(
+      "cross-zones:fetchPeople",
+      () =>
+        fetchPeopleAction({
+          cross_zone: selectedZone,
+          search: debouncedSearch,
+          level: levelFilter,
+          status: statusFilter,
+          action_step: actionStepFilter,
+          limit: effectiveLimit,
+          offset: effectiveOffset,
+        }),
+      { supabaseCalls: 2 }
+    );
 
     if (!result.success || !result.data) {
       const msg = result.error ?? "Failed to fetch Cross Zone records.";
@@ -201,6 +226,11 @@ export function CrossZonesWorkspace({
     setTotalCount(result.data.totalCount);
     setCounts(result.data.counts);
     setIsLoading(false);
+    void idbSetCache(cacheKey, {
+      people: result.data.people,
+      totalCount: result.data.totalCount,
+      counts: result.data.counts,
+    });
   }, [
     selectedZone,
     debouncedSearch,
@@ -394,9 +424,14 @@ export function CrossZonesWorkspace({
   }, [churches, selectedZone]);
 
   const refreshChurchesAndCounts = React.useCallback(async () => {
-    const res = await fetchChurchesWithZonesAction(false);
+    const res = await trackClientQuery(
+      "cross-zones:fetchChurches",
+      () => fetchChurchesWithZonesAction(false),
+      { supabaseCalls: 2 }
+    );
     if (res.success && res.data) {
       setChurches(res.data);
+      void idbSetCache(IDB_CACHE_KEYS.crossZones, res.data);
       const nextZones = res.data.flatMap((c) => c.cross_zones.map((z) => z.name));
       if (nextZones.length > 0 && !nextZones.includes(selectedZone)) {
         setSelectedZone(nextZones[0]);
@@ -414,6 +449,7 @@ export function CrossZonesWorkspace({
       "cross_zones",
       "satellite_churches",
     ],
+    invalidateQueryKeys: [queryKeys.people.all, queryKeys.crossZones.all],
     onSync: refreshChurchesAndCounts,
     statusMessage: "Cross Zones Updated",
   });
