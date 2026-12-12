@@ -691,12 +691,28 @@ export async function searchUnifiedAttendanceSubjects(
     includePeople?: boolean;
     includeMinisters?: boolean;
     includeMembers?: boolean;
+    crossZone?: string;
+    levelBucket?: string;
   } = {}
 ): Promise<UnifiedAttendanceSubject[]> {
   const q = rawQuery.trim();
   const includePeople = options.includePeople ?? true;
   const includeMinisters = options.includeMinisters ?? true;
   const includeMembers = options.includeMembers ?? true;
+  const crossZone =
+    options.crossZone && options.crossZone !== "all"
+      ? options.crossZone
+      : undefined;
+  const levelBucket =
+    options.levelBucket && options.levelBucket !== "all"
+      ? options.levelBucket
+      : undefined;
+  const levelValues =
+    levelBucket === "Adult & Young Adult"
+      ? ["Adult", "Young Adult", "Adult & Young Adult"]
+      : levelBucket
+        ? [levelBucket]
+        : undefined;
 
   if (!includePeople && !includeMinisters && !includeMembers) {
     return [];
@@ -712,6 +728,12 @@ export async function searchUnifiedAttendanceSubjects(
       .limit(25);
     if (!includePeople && includeMembers) {
       peopleQuery = peopleQuery.eq("status", "Member");
+    }
+    if (crossZone) {
+      peopleQuery = peopleQuery.eq("cross_zone", crossZone);
+    }
+    if (levelValues) {
+      peopleQuery = peopleQuery.in("level", levelValues);
     }
     if (q) {
       peopleQuery = peopleQuery.ilike("full_name", `%${q}%`);
@@ -735,6 +757,12 @@ export async function searchUnifiedAttendanceSubjects(
       profilesQuery = profilesQuery.neq("role", "member");
     } else if (!includeMinisters && includeMembers) {
       profilesQuery = profilesQuery.eq("role", "member");
+    }
+    if (crossZone) {
+      profilesQuery = profilesQuery.eq("assigned_cross_zone", crossZone);
+    }
+    if (levelValues) {
+      profilesQuery = profilesQuery.in("personal_level", levelValues);
     }
     if (q) {
       profilesQuery = profilesQuery.or(

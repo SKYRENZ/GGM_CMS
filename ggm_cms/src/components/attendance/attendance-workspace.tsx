@@ -91,7 +91,7 @@ import {
   recordCacheAccess,
 } from "@/lib/perf/logger";
 import { cn } from "@/lib/utils";
-import { LEVELS } from "@/types/people";
+import { CROSS_ZONES, LEVELS } from "@/types/people";
 import {
   ATTENDANCE_GATHERING_LEVELS,
   GATHERING_TYPES_BY_LEVEL,
@@ -182,18 +182,44 @@ function filterLocalAttendanceSubjects(
     includePeople: boolean;
     includeMinisters: boolean;
     includeMembers: boolean;
+    crossZoneFilter: string;
+    levelFilter: string;
   }
 ): UnifiedAttendanceSubject[] {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return [];
-  const { includePeople, includeMinisters, includeMembers } = options;
+  const {
+    includePeople,
+    includeMinisters,
+    includeMembers,
+    crossZoneFilter,
+    levelFilter,
+  } = options;
   if (!includePeople && !includeMinisters && !includeMembers) return [];
+
+  const crossZoneLower =
+    crossZoneFilter !== "all" ? crossZoneFilter.toLowerCase() : null;
+  const targetLevel = levelFilter !== "all" ? levelFilter : null;
 
   const tokens = q.split(/\s+/).filter(Boolean);
   const startsWithMatches: UnifiedAttendanceSubject[] = [];
   const containsMatches: UnifiedAttendanceSubject[] = [];
 
   for (const subj of subjects) {
+    // Apply Cross Zone & Level filters before searching
+    if (
+      crossZoneLower &&
+      (subj.cross_zone ?? "").toLowerCase() !== crossZoneLower
+    ) {
+      continue;
+    }
+    if (
+      targetLevel &&
+      personalLevelToAttendanceBucket(subj.level) !== targetLevel
+    ) {
+      continue;
+    }
+
     if (subj.source === "person") {
       if (!includePeople && !includeMembers) continue;
       if (!includePeople && includeMembers && subj.person_status !== "Member") {
@@ -352,7 +378,44 @@ export function AttendanceWorkspace({
   const [includePeople, setIncludePeople] = React.useState(true);
   const [includeMinisters, setIncludeMinisters] = React.useState(true);
   const [includeMembers, setIncludeMembers] = React.useState(true);
+  const [crossZoneFilter, setCrossZoneFilter] = React.useState<string>("all");
+  const [levelFilter, setLevelFilter] = React.useState<string>("all");
   const [searchQuery, setSearchQuery] = React.useState("");
+
+  const availableCrossZoneOptions = React.useMemo(() => {
+    const source = crossZones.length > 0 ? crossZones : [...CROSS_ZONES];
+    return Array.from(new Set(source)).sort((a, b) => a.localeCompare(b));
+  }, [crossZones]);
+
+  const applyEventAwareSearchFilters = React.useCallback(
+    (ev: AttendanceEvent) => {
+      if (
+        ev.event_type === "special_event" &&
+        ev.event_scope === "Cross Zone" &&
+        ev.event_owner
+      ) {
+        setCrossZoneFilter(ev.event_owner);
+        setLevelFilter("all");
+      } else if (ev.event_type === "gathering" && ev.level) {
+        setCrossZoneFilter("all");
+        setLevelFilter(personalLevelToAttendanceBucket(ev.level) ?? "all");
+      } else if (
+        ev.event_type === "special_event" &&
+        ev.event_scope === "Church Level" &&
+        ev.event_owner
+      ) {
+        setCrossZoneFilter("all");
+        setLevelFilter(
+          personalLevelToAttendanceBucket(ev.event_owner) ?? "all"
+        );
+      } else {
+        setCrossZoneFilter("all");
+        setLevelFilter("all");
+      }
+      setBroaderSearchResults(null);
+    },
+    []
+  );
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const [preloadedSubjects, setPreloadedSubjects] = React.useState<
     UnifiedAttendanceSubject[]
@@ -556,6 +619,8 @@ export function AttendanceWorkspace({
       includePeople,
       includeMinisters,
       includeMembers,
+      crossZoneFilter,
+      levelFilter,
     });
   }, [
     activeEvent,
@@ -564,6 +629,8 @@ export function AttendanceWorkspace({
     includePeople,
     includeMinisters,
     includeMembers,
+    crossZoneFilter,
+    levelFilter,
   ]);
 
   const searchResults = broaderSearchResults ?? localSearchResults;
@@ -582,6 +649,8 @@ export function AttendanceWorkspace({
           includePeople,
           includeMinisters,
           includeMembers,
+          crossZoneFilter,
+          levelFilter,
         }
       );
       const durationMs = performance.now() - start;
@@ -603,6 +672,8 @@ export function AttendanceWorkspace({
         includePeople,
         includeMinisters,
         includeMembers,
+        crossZone: crossZoneFilter,
+        levelBucket: levelFilter,
       });
       const durationMs = performance.now() - start;
       if (cancelled) return;
@@ -630,6 +701,8 @@ export function AttendanceWorkspace({
     includePeople,
     includeMinisters,
     includeMembers,
+    crossZoneFilter,
+    levelFilter,
   ]);
 
   async function handleBroaderSupabaseSearch() {
@@ -640,6 +713,8 @@ export function AttendanceWorkspace({
       includePeople,
       includeMinisters,
       includeMembers,
+      crossZone: crossZoneFilter,
+      levelBucket: levelFilter,
     });
     const durationMs = performance.now() - start;
     setIsSearching(false);
@@ -695,6 +770,7 @@ export function AttendanceWorkspace({
     setEvents((prev) =>
       prev.some((e) => e.id === res.data!.id) ? prev : [res.data!, ...prev]
     );
+    applyEventAwareSearchFilters(res.data);
     setActiveEvent(res.data);
     setQueue([]);
     setSearchQuery("");
@@ -749,6 +825,7 @@ export function AttendanceWorkspace({
     setEvents((prev) =>
       prev.some((e) => e.id === res.data!.id) ? prev : [res.data!, ...prev]
     );
+    applyEventAwareSearchFilters(res.data);
     setActiveEvent(res.data);
     setQueue([]);
     setSearchQuery("");
@@ -881,6 +958,7 @@ export function AttendanceWorkspace({
       setIncludeMinisters(true);
     }
     setIsLoadingSession(true);
+    applyEventAwareSearchFilters(ev);
     setActiveEvent(ev);
     setQueue([]);
     setSearchQuery("");
@@ -895,6 +973,7 @@ export function AttendanceWorkspace({
     setIncludePeople(true);
     setIncludeMinisters(true);
     setIsLoadingSession(true);
+    applyEventAwareSearchFilters(ev);
     setActiveEvent(ev);
     setQueue([]);
     setSearchQuery("");
@@ -1531,6 +1610,48 @@ export function AttendanceWorkspace({
               />
               Members
             </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Select
+              value={crossZoneFilter}
+              onValueChange={(val) => {
+                setCrossZoneFilter(val);
+                setBroaderSearchResults(null);
+              }}
+            >
+              <SelectTrigger className="h-8 text-xs" aria-label="Cross Zone Filter">
+                <SelectValue placeholder="All Zones" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Zones</SelectItem>
+                {availableCrossZoneOptions.map((zone) => (
+                  <SelectItem key={zone} value={zone}>
+                    {zone}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={levelFilter}
+              onValueChange={(val) => {
+                setLevelFilter(val);
+                setBroaderSearchResults(null);
+              }}
+            >
+              <SelectTrigger className="h-8 text-xs" aria-label="Level Filter">
+                <SelectValue placeholder="All Levels" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Levels</SelectItem>
+                {ATTENDANCE_GATHERING_LEVELS.map((lvl) => (
+                  <SelectItem key={lvl} value={lvl}>
+                    {lvl}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="relative">

@@ -43,6 +43,16 @@ import {
   isWidgetVisibleForRole,
   type ReportWidgetConfig,
 } from "@/lib/reports/builder-config";
+import {
+  DynamicReportSections,
+  getWidgetThemeBorderClass,
+} from "@/components/reports/dynamic-report-sections";
+import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
+import {
+  getDefaultPageConfig,
+  type ReportPageConfig,
+  type UnifiedReportWidgetConfig,
+} from "@/lib/reports/report-registry";
 import type { UserRole } from "@/types/auth";
 import { fetchGatheringReportsAction } from "@/app/(dashboard)/reports/actions";
 import { LEVELS, type GatheringReportsData, type Level } from "@/types/people";
@@ -69,6 +79,10 @@ interface GatheringsReportsWorkspaceProps {
   scopeLabel: string;
   lockedLevel: Level | null;
   widgetConfig?: ReportWidgetConfig[];
+  reportLayout?: {
+    pageConfig: ReportPageConfig;
+    customResults: Record<string, BuilderWidgetResult>;
+  };
   userRole?: UserRole;
 }
 
@@ -78,8 +92,13 @@ export function GatheringsReportsWorkspace({
   scopeLabel,
   lockedLevel,
   widgetConfig = [],
+  reportLayout,
   userRole = "admin",
 }: GatheringsReportsWorkspaceProps) {
+  const effectiveLayout = reportLayout ?? {
+    pageConfig: getDefaultPageConfig("church-levels"),
+    customResults: {},
+  };
   const currentYear = new Date().getFullYear();
   const years = React.useMemo(
     () => [currentYear - 2, currentYear - 1, currentYear, currentYear + 1],
@@ -316,164 +335,125 @@ export function GatheringsReportsWorkspace({
         </div>
       </div>
 
-      {/* Section 1: Gathering Growth Summary */}
-      {(showAttendance || showFirstTime || showReturning) && (
-      <section aria-label="Gathering Growth" className="space-y-3">
-        <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <TrendingUp className="h-3.5 w-3.5 text-primary" />
-          Gathering Growth
-        </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {showAttendance && (
-          <Card>
-            <CardContent className="p-4">
-              <p className="text-xs font-medium text-muted-foreground">
-                {getWidgetTitle(widgetConfig, "attendance", "Attendance")}
-              </p>
-              <p className="mt-1.5 text-3xl font-bold tabular-nums">
-                {totals.attendance.toLocaleString()}
-              </p>
-            </CardContent>
-          </Card>
-          )}
-          {showFirstTime && (
-          <Card>
-            <CardContent className="p-4">
-              <p className="text-xs font-medium text-muted-foreground">
-                {getWidgetTitle(
-                  widgetConfig,
-                  "first_time_visitors",
-                  "First-Time Attendees"
-                )}
-              </p>
-              <p className="mt-1.5 text-3xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                {totals.firstTime.toLocaleString()}
-              </p>
-            </CardContent>
-          </Card>
-          )}
-          {showReturning && (
-          <Card>
-            <CardContent className="p-4">
-              <p className="text-xs font-medium text-muted-foreground">
-                {getWidgetTitle(
-                  widgetConfig,
-                  "returning_visitors",
-                  "Returning Attendees"
-                )}
-              </p>
-              <p className="mt-1.5 text-3xl font-bold tabular-nums">
-                {totals.returning.toLocaleString()}
-              </p>
-            </CardContent>
-          </Card>
-          )}
-        </div>
-      </section>
-      )}
+      <DynamicReportSections
+        pageConfig={effectiveLayout.pageConfig}
+        userRole={userRole}
+        customResults={effectiveLayout.customResults}
+        renderSystemWidget={(widget: UnifiedReportWidgetConfig) => {
+          const themeClass = getWidgetThemeBorderClass(widget.colorTheme);
+          if (widget.systemKey === "attendance") {
+            return (
+              <Card className={themeClass}>
+                <CardContent className="p-4">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {widget.title}
+                  </p>
+                  <p className="mt-1.5 text-3xl font-bold tabular-nums">
+                    {totals.attendance.toLocaleString()}
+                  </p>
+                  {data.summaries.length > 0 && (
+                    <div className="mt-3 space-y-1 border-t border-border pt-2">
+                      {data.summaries.map((item) => (
+                        <div
+                          key={item.gathering_id}
+                          className="flex items-center justify-between text-xs"
+                        >
+                          <span className="text-muted-foreground">
+                            {item.gathering_name}
+                          </span>
+                          <span className="font-semibold tabular-nums">
+                            {item.total_attendance.toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          }
 
-      {/* Section 2: Attendance by Gathering */}
-      {showAttendance && (
-      <section aria-label="Attendance by Gathering" className="space-y-3">
-        <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <Sparkles className="h-3.5 w-3.5 text-primary" />
-          Attendance by Gathering
-        </h2>
-        {data.summaries.length === 0 ? (
-          <Card>
-            <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              No Gathering attendance recorded for the selected period.
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {data.summaries.map((item) => (
-              <Card key={item.gathering_id}>
+          if (widget.systemKey === "first_time_visitors") {
+            return (
+              <Card className={themeClass}>
+                <CardContent className="p-4">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {widget.title}
+                  </p>
+                  <p className="mt-1.5 text-3xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {totals.firstTime.toLocaleString()}
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          }
+
+          if (widget.systemKey === "returning_visitors") {
+            return (
+              <Card className={themeClass}>
+                <CardContent className="p-4">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {widget.title}
+                  </p>
+                  <p className="mt-1.5 text-3xl font-bold tabular-nums">
+                    {totals.returning.toLocaleString()}
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          }
+
+          if (widget.systemKey === "attendance_trends") {
+            if (data.trends.length === 0) return null;
+            return (
+              <Card className={themeClass}>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-semibold">
-                    {item.gathering_name}
+                    {widget.title}
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 pt-0">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-xs text-muted-foreground">
-                      Attendance
-                    </span>
-                    <span className="text-2xl font-bold tabular-nums">
-                      {item.total_attendance.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-border pt-2 text-xs">
-                    <span className="text-muted-foreground">
-                      First-Time:{" "}
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {item.new_attendees}
-                      </span>
-                    </span>
-                    <span className="text-muted-foreground">
-                      Returning:{" "}
-                      <span className="font-semibold text-foreground">
-                        {item.returning_attendees}
-                      </span>
-                    </span>
+                <CardContent className="pt-2">
+                  <div className="h-[240px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart
+                        data={data.trends}
+                        margin={{ top: 8, right: 12, left: -16, bottom: 8 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          contentStyle={{
+                            borderRadius: "0.5rem",
+                            fontSize: "12px",
+                          }}
+                        />
+                        <Legend wrapperStyle={{ fontSize: "11px" }} />
+                        <Line
+                          type="monotone"
+                          dataKey="attendance"
+                          name="Total Attendance"
+                          stroke="#2563eb"
+                          strokeWidth={2}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="new_attendees"
+                          name="First-Time Attendees"
+                          stroke="#10b981"
+                          strokeWidth={2}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
                   </div>
                 </CardContent>
               </Card>
-            ))}
-          </div>
-        )}
-      </section>
-      )}
+            );
+          }
 
-      {/* Section 3: Attendance Trends */}
-      {showTrends && data.trends.length > 0 && (
-        <section aria-label="Attendance Trends" className="space-y-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {getWidgetTitle(
-              widgetConfig,
-              "attendance_trends",
-              "Attendance Trends"
-            )}
-          </h2>
-          <Card>
-            <CardContent className="pt-4">
-              <div className="h-[240px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={data.trends}
-                    margin={{ top: 8, right: 12, left: -16, bottom: 8 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: "0.5rem",
-                        fontSize: "12px",
-                      }}
-                    />
-                    <Legend wrapperStyle={{ fontSize: "11px" }} />
-                    <Line
-                      type="monotone"
-                      dataKey="attendance"
-                      name="Total Attendance"
-                      stroke="#2563eb"
-                      strokeWidth={2}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="new_attendees"
-                      name="First-Time Attendees"
-                      stroke="#10b981"
-                      strokeWidth={2}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-        </section>
-      )}
+          return null;
+        }}
+      />
     </div>
   );
 }

@@ -52,6 +52,16 @@ import {
   fetchReportsChartsAction,
   fetchReportsSummaryAction,
 } from "@/app/(dashboard)/reports/actions";
+import {
+  DynamicReportSections,
+  getWidgetThemeBorderClass,
+} from "@/components/reports/dynamic-report-sections";
+import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
+import {
+  getDefaultPageConfig,
+  type ReportPageConfig,
+  type UnifiedReportWidgetConfig,
+} from "@/lib/reports/report-registry";
 import { exportReportToCsv, exportReportToExcel } from "@/lib/reports/export";
 import {
   ACTION_STEPS,
@@ -138,6 +148,10 @@ interface ReportsWorkspaceProps {
   churches: SatelliteChurchWithZones[];
   initialFollowUp: FollowUpReportData;
   widgetConfig?: ReportWidgetConfig[];
+  reportLayout?: {
+    pageConfig: ReportPageConfig;
+    customResults: Record<string, BuilderWidgetResult>;
+  };
   userRole?: UserRole;
 }
 
@@ -160,8 +174,13 @@ export function ReportsWorkspace({
   churches,
   initialFollowUp,
   widgetConfig = DEFAULT_WIDGET_CONFIG,
+  reportLayout,
   userRole = "admin",
 }: ReportsWorkspaceProps) {
+  const effectiveLayout = reportLayout ?? {
+    pageConfig: getDefaultPageConfig("cross-zones"),
+    customResults: {},
+  };
   const currentYear = new Date().getFullYear();
   const years = React.useMemo(
     () => [currentYear - 2, currentYear - 1, currentYear, currentYear + 1],
@@ -832,288 +851,275 @@ export function ReportsWorkspace({
 
       {activeTab === "summary" && (
       <>
-      {/* SECTION 1: Current Month Ministry Activity (Most Prominent) */}
-      {(visiblePrimarySteps.length > 0 || visibleSecondarySteps.length > 0) && (
-      <section aria-label="Current Month Activity" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {periodHeading}
-          </h2>
-          <span className="text-xs text-muted-foreground">
-            Click any card to view names
-          </span>
-        </div>
+      <DynamicReportSections
+        pageConfig={effectiveLayout.pageConfig}
+        userRole={userRole}
+        customResults={effectiveLayout.customResults}
+        renderSystemWidget={(widget: UnifiedReportWidgetConfig) => {
+          const themeClass = getWidgetThemeBorderClass(widget.colorTheme);
+          const widgetIdToStep: Record<string, ActionStep> = {
+            kidstory: "Kidstory",
+            nuggets_of_truth: "Nuggets of Truth",
+            share_the_gospel: "Share the Gospel",
+            seed_group: "Seed Group",
+            visitation: "Visitation (CARE)",
+            discipleship: "Discipleship Group",
+            special_events: "Special Events",
+          };
 
-        {visiblePrimarySteps.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {visiblePrimarySteps.map((step) => {
+          const step = widget.systemKey
+            ? widgetIdToStep[widget.systemKey]
+            : undefined;
+          if (step) {
             const count = data?.summary?.action_steps?.[step] ?? 0;
-            const wid = stepWidgetIdMap[step];
-            const displayTitle = wid
-              ? getWidgetTitle(widgetConfig, wid, step)
-              : step;
+            const canClick =
+              widget.drillDownEnabled && widget.clickAction !== "none";
             return (
               <button
-                key={step}
                 type="button"
-                onClick={() =>
-                  openDrilldown({
+                disabled={!canClick}
+                onClick={() => {
+                  if (!canClick) return;
+                  void openDrilldown({
                     metricKey: `action_step:${step}`,
-                    title: displayTitle,
+                    title: widget.title,
                     dateLabel: "Date",
                     getDateValue: (r) => r.action_date ?? r.created_at,
-                  })
-                }
-                className="group flex flex-col justify-between rounded-xl border border-primary/20 bg-card p-5 text-left shadow-xs transition-all hover:border-primary hover:shadow-md cursor-pointer"
+                  });
+                }}
+                className={cn(
+                  "group flex flex-col justify-between rounded-xl border border-primary/20 bg-card p-5 text-left shadow-xs transition-all",
+                  themeClass,
+                  canClick
+                    ? "cursor-pointer hover:border-primary hover:shadow-md"
+                    : "cursor-default"
+                )}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wide text-primary">
-                    {displayTitle}
+                    {widget.title}
                   </span>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  {canClick && (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  )}
                 </div>
                 <p className="mt-3 text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
                   {count.toLocaleString()}
                 </p>
               </button>
             );
-          })}
-        </div>
-        )}
+          }
 
-        {/* Other Action Steps */}
-        {visibleSecondarySteps.length > 0 && (
-        <Card className="overflow-hidden">
-          <div className="grid divide-y divide-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
-            {visibleSecondarySteps.map((step) => {
-              const count = data?.summary?.action_steps?.[step] ?? 0;
-              const wid = stepWidgetIdMap[step];
-              const displayTitle = wid
-                ? getWidgetTitle(widgetConfig, wid, step)
-                : step;
-              return (
-                <button
-                  key={step}
-                  type="button"
-                  onClick={() =>
-                    openDrilldown({
-                      metricKey: `action_step:${step}`,
-                      title: displayTitle,
-                      dateLabel: "Date",
-                      getDateValue: (r) => r.action_date ?? r.created_at,
-                    })
-                  }
-                  className="group flex items-center justify-between px-4 py-3 text-left transition-colors hover:bg-accent/50 cursor-pointer"
-                >
-                  <span className="truncate text-xs font-medium sm:text-sm">
-                    {displayTitle}
-                  </span>
-                  <span className="ml-2 flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
-                    {count.toLocaleString()}
-                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
-        )}
-      </section>
-      )}
-
-      {/* SECTION 2: Monthly Summary Submission */}
-      {showMonthlySummary && (
-        <FollowUpSection
-          data={followUp}
-          isLoading={isFollowUpLoading}
-          title={getWidgetTitle(
-            widgetConfig,
-            "monthly_summary_submission",
-            "Monthly Summary Submission"
-          )}
-          showMissingList={showMissingZones}
-        />
-      )}
-
-      {/* SECTION 3: Spiritual Progress */}
-      {showSpiritualProgress && (
-      <section aria-label="Spiritual Progress" className="space-y-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {getWidgetTitle(
-            widgetConfig,
-            "spiritual_progress",
-            "Spiritual Progress"
-          )}
-        </h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {spiritualProgressCards.map((card) => (
-            <button
-              key={card.key}
-              type="button"
-              onClick={() =>
-                openDrilldown({
-                  metricKey: card.key,
-                  title: card.label,
-                  dateLabel: card.dateLabel,
-                  getDateValue: card.getDateValue,
-                })
-              }
-              className="group flex items-center justify-between rounded-xl border border-border bg-card p-4 text-left shadow-xs transition-all hover:border-primary/50 hover:shadow-sm cursor-pointer"
-            >
-              <div className="min-w-0">
-                <p className="text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
-                  {card.value.toLocaleString()}
-                </p>
-                <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground sm:text-sm">
-                  {card.label}
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-            </button>
-          ))}
-        </div>
-      </section>
-      )}
-
-      {/* SECTION 4: Church Performance */}
-      {showTopPerformingZones && !lockedCrossZone && (charts?.byChurch?.length ?? 0) > 0 && (
-        <section aria-label="Church Performance" className="space-y-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Church Performance
-          </h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {(charts?.byChurch ?? []).map((church) => (
-              <button
-                key={church.satellite_church_id}
-                type="button"
-                onClick={() =>
-                  applyFilters({
-                    ...filters,
-                    satellite_church_id:
-                      filters.satellite_church_id ===
-                      church.satellite_church_id
-                        ? "all"
-                        : church.satellite_church_id,
-                    cross_zone: "all",
-                  })
-                }
-                className={`rounded-xl border p-4 text-left shadow-xs transition-all cursor-pointer ${
-                  filters.satellite_church_id === church.satellite_church_id
-                    ? "border-primary bg-primary/5"
-                    : "border-border bg-card hover:border-primary/40"
-                }`}
-              >
-                <p className="truncate text-xs font-semibold text-muted-foreground">
-                  {church.satellite_church_name}
-                </p>
-                <p className="mt-1.5 text-2xl font-bold tabular-nums">
-                  {church.count.toLocaleString()}
-                </p>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* SECTION 4: Cross Zone Growth */}
-      {showTopPerformingZones && (
-      <section aria-label="Cross Zone Growth" className="space-y-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {getWidgetTitle(
-            widgetConfig,
-            "top_performing_zones",
-            "Cross Zone Growth"
-          )}
-        </h2>
-        {isChartsLoading || !charts ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Skeleton className="h-[220px] w-full" />
-            <Skeleton className="h-[220px] w-full" />
-            <Skeleton className="h-[220px] w-full" />
-            <Skeleton className="h-[220px] w-full" />
-          </div>
-        ) : (
-          <ReportsCharts charts={charts} />
-        )}
-      </section>
-      )}
-
-      {/* SECTION 5: Overall Totals */}
-      <section aria-label="Overall Totals" className="space-y-3 border-t border-border pt-6">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Overall Totals
-        </h2>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {overallTotalCards.map((card) => (
-            <button
-              key={card.key}
-              type="button"
-              onClick={() =>
-                openDrilldown({
-                  metricKey: card.key,
-                  title: card.label,
-                  dateLabel: card.dateLabel,
-                  getDateValue: card.getDateValue,
-                })
-              }
-              className="group flex items-center justify-between rounded-xl border border-border bg-muted/20 p-4 text-left transition-all hover:border-primary/50 hover:bg-card cursor-pointer"
-            >
-              <div className="min-w-0">
-                <p className="text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
-                  {card.value.toLocaleString()}
-                </p>
-                <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
-                  {card.label}
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* SECTION 5: Level Analytics (Clickable Drill-Down) */}
-      <section aria-label="Level Analytics" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Level Analytics
-          </h2>
-          <span className="text-xs text-muted-foreground">
-            Click any level to view names
-          </span>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {LEVELS.map((lvl) => {
-            const count =
-              charts?.byLevel?.find((item) => item.level === lvl)?.count ?? 0;
+          if (widget.systemKey === "monthly_summary_submission") {
             return (
-              <button
-                key={lvl}
-                type="button"
-                onClick={() =>
-                  openDrilldown({
-                    metricKey: `level:${lvl}`,
-                    title: `${lvl} Level`,
-                    dateLabel: "Date Added",
-                    getDateValue: (r) => r.created_at,
-                  })
-                }
-                className="group flex flex-col justify-between rounded-xl border border-border bg-card p-3.5 text-left shadow-xs transition-all hover:border-primary/50 hover:shadow-sm cursor-pointer"
-              >
-                <span className="truncate text-xs font-medium text-muted-foreground">
-                  {lvl}
-                </span>
-                <div className="mt-2 flex items-center justify-between">
-                  <span className="text-xl font-bold tabular-nums">
-                    {count.toLocaleString()}
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                </div>
-              </button>
+              <div className="lg:col-span-full">
+                <FollowUpSection
+                  data={followUp}
+                  isLoading={isFollowUpLoading}
+                  title={widget.title}
+                  showMissingList={showMissingZones}
+                />
+              </div>
             );
-          })}
-        </div>
-      </section>
+          }
+
+          if (widget.systemKey === "cross_zones_missing_summary") {
+            return null;
+          }
+
+          if (widget.systemKey === "spiritual_progress") {
+            return (
+              <div className="lg:col-span-full grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {spiritualProgressCards.map((card) => {
+                  const canClick =
+                    widget.drillDownEnabled && widget.clickAction !== "none";
+                  return (
+                    <button
+                      key={card.key}
+                      type="button"
+                      disabled={!canClick}
+                      onClick={() => {
+                        if (!canClick) return;
+                        void openDrilldown({
+                          metricKey: card.key,
+                          title: card.label,
+                          dateLabel: card.dateLabel,
+                          getDateValue: card.getDateValue,
+                        });
+                      }}
+                      className={cn(
+                        "group flex items-center justify-between rounded-xl border border-border bg-card p-4 text-left shadow-xs transition-all",
+                        themeClass,
+                        canClick
+                          ? "cursor-pointer hover:border-primary/50 hover:shadow-sm"
+                          : "cursor-default"
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
+                          {card.value.toLocaleString()}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground sm:text-sm">
+                          {card.label}
+                        </p>
+                      </div>
+                      {canClick && (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          }
+
+          if (widget.systemKey === "top_performing_zones") {
+            return (
+              <div className="lg:col-span-full space-y-4">
+                {!lockedCrossZone && (charts?.byChurch?.length ?? 0) > 0 && (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                    {(charts?.byChurch ?? []).map((church) => (
+                      <button
+                        key={church.satellite_church_id}
+                        type="button"
+                        onClick={() =>
+                          applyFilters({
+                            ...filters,
+                            satellite_church_id:
+                              filters.satellite_church_id ===
+                              church.satellite_church_id
+                                ? "all"
+                                : church.satellite_church_id,
+                            cross_zone: "all",
+                          })
+                        }
+                        className={`rounded-xl border p-4 text-left shadow-xs transition-all cursor-pointer ${
+                          filters.satellite_church_id ===
+                          church.satellite_church_id
+                            ? "border-primary bg-primary/5"
+                            : "border-border bg-card hover:border-primary/40"
+                        }`}
+                      >
+                        <p className="truncate text-xs font-semibold text-muted-foreground">
+                          {church.satellite_church_name}
+                        </p>
+                        <p className="mt-1.5 text-2xl font-bold tabular-nums">
+                          {church.count.toLocaleString()}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {isChartsLoading || !charts ? (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <Skeleton className="h-[220px] w-full" />
+                    <Skeleton className="h-[220px] w-full" />
+                    <Skeleton className="h-[220px] w-full" />
+                    <Skeleton className="h-[220px] w-full" />
+                  </div>
+                ) : (
+                  <ReportsCharts charts={charts} />
+                )}
+              </div>
+            );
+          }
+
+          if (widget.systemKey === "overall_totals") {
+            const canClick =
+              widget.drillDownEnabled && widget.clickAction !== "none";
+            return (
+              <div className="lg:col-span-full grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {overallTotalCards.map((card) => (
+                  <button
+                    key={card.key}
+                    type="button"
+                    disabled={!canClick}
+                    onClick={() => {
+                      if (!canClick) return;
+                      void openDrilldown({
+                        metricKey: card.key,
+                        title: card.label,
+                        dateLabel: card.dateLabel,
+                        getDateValue: card.getDateValue,
+                      });
+                    }}
+                    className={cn(
+                      "group flex items-center justify-between rounded-xl border border-border bg-muted/20 p-4 text-left transition-all",
+                      themeClass,
+                      canClick
+                        ? "cursor-pointer hover:border-primary/50 hover:bg-card"
+                        : "cursor-default"
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
+                        {card.value.toLocaleString()}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+                        {card.label}
+                      </p>
+                    </div>
+                    {canClick && (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            );
+          }
+
+          if (widget.systemKey === "level_analytics") {
+            const canClick =
+              widget.drillDownEnabled && widget.clickAction !== "none";
+            return (
+              <div className="lg:col-span-full grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {LEVELS.map((lvl) => {
+                  const count =
+                    charts?.byLevel?.find((item) => item.level === lvl)
+                      ?.count ?? 0;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      disabled={!canClick}
+                      onClick={() => {
+                        if (!canClick) return;
+                        void openDrilldown({
+                          metricKey: `level:${lvl}`,
+                          title: `${lvl} Level`,
+                          dateLabel: "Date Added",
+                          getDateValue: (r) => r.created_at,
+                        });
+                      }}
+                      className={cn(
+                        "group flex flex-col justify-between rounded-xl border border-border bg-card p-3.5 text-left shadow-xs transition-all",
+                        themeClass,
+                        canClick
+                          ? "cursor-pointer hover:border-primary/50 hover:shadow-sm"
+                          : "cursor-default"
+                      )}
+                    >
+                      <span className="truncate text-xs font-medium text-muted-foreground">
+                        {lvl}
+                      </span>
+                      <div className="mt-2 flex items-center justify-between">
+                        <span className="text-xl font-bold tabular-nums">
+                          {count.toLocaleString()}
+                        </span>
+                        {canClick && (
+                          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          }
+
+          return null;
+        }}
+      />
       </>
       )}
 

@@ -8,6 +8,7 @@ import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getAttendanceReportsData } from "@/lib/supabase/attendance";
+import { getReportPageLayoutData } from "@/app/(dashboard)/reports/custom-builder-actions";
 
 async function AttendanceReportsContent() {
   await connection();
@@ -40,13 +41,18 @@ async function AttendanceReportsContent() {
     year: now.getFullYear(),
   };
 
-  const initialData = await getAttendanceReportsData(supabase, initialFilters);
+  const [initialData, reportLayout] = await Promise.all([
+    getAttendanceReportsData(supabase, initialFilters),
+    getReportPageLayoutData(supabase, "attendance"),
+  ]);
 
   return (
     <AttendanceReportsWorkspace
       initialData={initialData}
       initialFilters={initialFilters}
       scopeLabel={scope.scopeLabel}
+      reportLayout={reportLayout}
+      userRole={profile.role}
     />
   );
 }
