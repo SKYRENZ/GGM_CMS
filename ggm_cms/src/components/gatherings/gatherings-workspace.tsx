@@ -177,13 +177,19 @@ export function GatheringsWorkspace({
       const cacheKey = IDB_CACHE_KEYS.gatherings(gId, initialDate);
 
       const cacheReadStart = performance.now();
-      const cached = await idbGetCache<{ people: GatheringPersonRow[] }>(cacheKey);
+      const cached = await idbGetCache<{
+        people: GatheringPersonRow[];
+        notes?: GatheringMinistryNote[];
+      }>(cacheKey);
       const cacheReadMs = Number((performance.now() - cacheReadStart).toFixed(2));
 
       if (requestId !== workspaceRequestIdRef.current) return;
       if (cached?.data?.people) {
         recordCacheAccess(true, "gatherings:workspace");
         setPeople(cached.data.people);
+        if (cached.data.notes) {
+          setNotes(cached.data.notes);
+        }
         setIsLoading(false);
       } else {
         recordCacheAccess(false, "gatherings:workspace");
@@ -198,9 +204,13 @@ export function GatheringsWorkspace({
         return;
       }
       setPeople(res.data.people);
+      setNotes(res.data.notes);
 
       const cacheWriteStart = performance.now();
-      await idbSetCache(cacheKey, { people: res.data.people });
+      await idbSetCache(cacheKey, {
+        people: res.data.people,
+        notes: res.data.notes,
+      });
       const cacheWriteMs = Number((performance.now() - cacheWriteStart).toFixed(2));
 
       const totalMs = Number((performance.now() - totalStart).toFixed(2));

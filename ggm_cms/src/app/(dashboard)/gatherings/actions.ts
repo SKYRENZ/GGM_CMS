@@ -14,6 +14,7 @@ import {
   getGatheringMinistryNotes,
   getGatheringPeopleWithPerf,
   getGatherings,
+  getGatheringWorkspaceWithPerf,
   removePersonFromGathering,
   saveGatheringAttendance,
   searchExistingPeopleForGathering,
@@ -47,11 +48,11 @@ export async function fetchGatheringWorkspaceAction(
   GatheringActionResult<{
     people: GatheringPersonRow[];
     presentIds: string[];
+    notes: GatheringMinistryNote[];
     perf?: GatheringWorkspacePerf;
   }>
 > {
   try {
-    const totalStart = performance.now();
     const authStart = performance.now();
     const profile = await requireApprovedProfile();
     const authMs = Number((performance.now() - authStart).toFixed(2));
@@ -63,67 +64,29 @@ export async function fetchGatheringWorkspaceAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const gatheringsStart = performance.now();
-    const presentStart = performance.now();
-    const [gatherings, presentIds] = await Promise.all([
-      getGatherings(supabase),
-      getGatheringAttendanceForDate(supabase, gatheringId, date),
-    ]);
-    const gatheringsMs = Number((performance.now() - gatheringsStart).toFixed(2));
-    const presentMs = Number((performance.now() - presentStart).toFixed(2));
-
-    const gathering = gatherings.find((g) => g.id === gatheringId);
-    if (!gathering) {
-      return { success: false, error: "Gathering not found." };
-    }
-
     const scopedZone =
       profile.role === "leader" ? profile.assigned_cross_zone : null;
 
-    const peopleRes = await getGatheringPeopleWithPerf(
+    const workspace = await getGatheringWorkspaceWithPerf(
       supabase,
       gatheringId,
-      gathering.levels,
+      date,
       search,
       scopedZone
     );
-
-    const steps = [
-      {
-        name: "Gatherings Metadata Query",
-        durationMs: gatheringsMs,
-        rowsReturned: gatherings.length,
-        rowsProcessed: gatherings.length,
-        cacheStatus: gatheringsMs < 15 ? ("hit" as const) : ("miss" as const),
-      },
-      {
-        name: "Date Attendance Query",
-        durationMs: presentMs,
-        rowsReturned: presentIds.length,
-        rowsProcessed: presentIds.length,
-        cacheStatus: "miss" as const,
-      },
-      ...peopleRes.steps,
-    ];
-
-    const supabaseTimeMs = Number(
-      steps.reduce((sum, s) => sum + s.durationMs, 0).toFixed(2)
-    );
-    const totalServerMs = Number((performance.now() - totalStart).toFixed(2));
+    if (!workspace) {
+      return { success: false, error: "Gathering not found." };
+    }
 
     return {
       success: true,
       data: {
-        people: peopleRes.people,
-        presentIds,
+        people: workspace.people,
+        presentIds: workspace.presentIds,
+        notes: workspace.notes,
         perf: {
+          ...workspace.perf,
           authMs,
-          gatheringsMs,
-          supabaseTimeMs,
-          transformationsMs: peopleRes.transformationsMs,
-          totalServerMs,
-          supabaseCalls: 1 + peopleRes.supabaseCalls,
-          steps,
         },
       },
     };

@@ -538,6 +538,88 @@ export function PerformanceMonitor() {
         </Card>
       </div>
 
+      {/* 4b. Top 10 Slowest Queries */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Top 10 Slowest Queries</CardTitle>
+          <CardDescription>
+            Slowest individual query steps and operations with duration, rows
+            returned, cache status, and page source.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {summary.slowestQueries.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No queries recorded yet in this session.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th className="py-2 pr-3 font-medium">#</th>
+                    <th className="py-2 pr-3 font-medium">Query</th>
+                    <th className="py-2 pr-3 font-medium">Duration</th>
+                    <th className="py-2 pr-3 font-medium">Rows Returned</th>
+                    <th className="py-2 pr-3 font-medium">Cache Status</th>
+                    <th className="py-2 font-medium">Page Source</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {summary.slowestQueries.map((q, idx) => (
+                    <tr key={q.id}>
+                      <td className="py-2 pr-3 text-muted-foreground tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="py-2 pr-3">
+                        <p className="font-medium">{q.queryName}</p>
+                        {q.endpoint !== q.queryName && (
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {q.endpoint}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-2 pr-3 font-mono font-semibold tabular-nums">
+                        <span
+                          className={cn(
+                            q.durationMs > 1000
+                              ? "text-destructive"
+                              : q.durationMs > 500
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-emerald-600 dark:text-emerald-400"
+                          )}
+                        >
+                          {q.durationMs}ms
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3 tabular-nums">
+                        {q.rowsReturned.toLocaleString()}
+                      </td>
+                      <td className="py-2 pr-3">
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "text-[10px] uppercase",
+                            q.cacheStatus === "hit"
+                              ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                              : "border-border text-muted-foreground"
+                          )}
+                        >
+                          {q.cacheStatus}
+                        </Badge>
+                      </td>
+                      <td className="py-2 font-mono text-[11px] text-muted-foreground">
+                        {q.pageSource}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* 5. Query Inspector & 6. Page Performance */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>

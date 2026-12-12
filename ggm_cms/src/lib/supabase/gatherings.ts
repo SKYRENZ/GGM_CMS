@@ -325,6 +325,243 @@ export async function getGatheringPeopleWithPerf(
   return { people: mapped, steps, transformationsMs, supabaseCalls };
 }
 
+export async function getGatheringWorkspaceWithPerf(
+  supabase: SupabaseClient,
+  gatheringId: string,
+  date: string,
+  search?: string,
+  scopedCrossZone?: CrossZone | null
+): Promise<{
+  people: GatheringPersonRow[];
+  presentIds: string[];
+  notes: GatheringMinistryNote[];
+  perf: GatheringWorkspacePerf;
+} | null> {
+  const totalStart = performance.now();
+  const steps: GatheringQueryStepPerf[] = [];
+  let supabaseCalls = 0;
+
+  // RTT 1: Run metadata, date attendance, membership, attendance counts, and notes in parallel
+  const gStart = performance.now();
+  const mStart = performance.now();
+  const nStart = performance.now();
+
+  const [gatherings, presentIds, memberRes, attendanceRes, notesRes] =
+    await Promise.all([
+      getGatherings(supabase).then((res) => ({
+        res,
+        ms: Number((performance.now() - gStart).toFixed(2)),
+      })),
+      getGatheringAttendanceForDate(supabase, gatheringId, date),
+      supabase
+        .from("gathering_members")
+        .select("person_id, follow_up_flagged")
+        .eq("gathering_id", gatheringId)
+        .then((res) => ({
+          res,
+          ms: Number((performance.now() - mStart).toFixed(2)),
+        })),
+      supabase
+        .from("gathering_attendance")
+        .select("person_id")
+        .eq("gathering_id", gatheringId),
+      supabase
+        .from("gathering_ministry_notes")
+        .select(
+          "id, gathering_id, person_id, note_type, content, created_by, created_by_name, created_at"
+        )
+        .eq("gathering_id", gatheringId)
+        .order("created_at", { ascending: false })
+        .limit(100)
+        .then((res) => ({
+          res,
+          ms: Number((performance.now() - nStart).toFixed(2)),
+        })),
+    ]);
+
+  supabaseCalls += 4;
+  const gathering = gatherings.res.find((g) => g.id === gatheringId);
+  if (!gathering) {
+    return null;
+  }
+
+  let memberRows: Array<{ person_id: string; follow_up_flagged?: boolean }> =
+    [];
+  let membershipMs = memberRes.ms;
+  if (
+    memberRes.res.error &&
+    memberRes.res.error.message.includes("follow_up_flagged")
+  ) {
+    const legacyStart = performance.now();
+    const legacyRes = await supabase
+      .from("gathering_members")
+      .select("person_id")
+      .eq("gathering_id", gatheringId);
+    membershipMs = Number((performance.now() - legacyStart).toFixed(2));
+    supabaseCalls += 1;
+    memberRows = (legacyRes.data as Array<{ person_id: string }> | null) ?? [];
+  } else {
+    memberRows =
+      (memberRes.res.data as Array<{
+        person_id: string;
+        follow_up_flagged?: boolean;
+      }> | null) ?? [];
+  }
+
+  steps.push({
+    name: "Membership Query",
+    durationMs: membershipMs,
+    rowsReturned: memberRows.length,
+    rowsProcessed: memberRows.length,
+    cacheStatus: "miss",
+  });
+
+  const rawNotes = (notesRes.res.data ?? []) as GatheringMinistryNote[];
+  steps.push({
+    name: "Notes Query",
+    durationMs: notesRes.ms,
+    rowsReturned: rawNotes.length,
+    rowsProcessed: rawNotes.length,
+    cacheStatus: "miss",
+  });
+
+  const flaggedMap = new Map<string, boolean>();
+  const memberIds = memberRows.map((m) => {
+    flaggedMap.set(m.person_id, Boolean(m.follow_up_flagged));
+    return m.person_id;
+  });
+
+  const PEOPLE_SELECT =
+    "id, full_name, age, gender, mobile_number, social_media, cross_zone, level, status, engagement_stage, is_pending_profile, regular_attendee_date, salvation_shared_date, accepted_christ_date, current_action_step, deleted_at, created_at, updated_at";
+
+  const applySearch = <T extends { or: (f: string) => T }>(q: T): T => {
+    if (search && search.trim().length > 0) {
+      const term = search.trim();
+      return q.or(
+        `full_name.ilike.%${term}%,cross_zone.ilike.%${term}%,mobile_number.ilike.%${term}%`
+      );
+    }
+    return q;
+  };
+
+  let membersQuery =
+    memberIds.length > 0
+      ? supabase
+          .from("people")
+          .select(PEOPLE_SELECT)
+          .is("deleted_at", null)
+          .in("id", memberIds)
+      : null;
+
+  if (membersQuery && scopedCrossZone) {
+    membersQuery = membersQuery.eq("cross_zone", scopedCrossZone);
+  }
+  if (membersQuery) {
+    membersQuery = applySearch(membersQuery);
+  }
+
+  let unassignedQuery =
+    !scopedCrossZone && gathering.levels.length > 0
+      ? supabase
+          .from("people")
+          .select(PEOPLE_SELECT)
+          .is("deleted_at", null)
+          .is("cross_zone", null)
+          .in("level", [...gathering.levels])
+      : null;
+
+  if (unassignedQuery) {
+    unassignedQuery = applySearch(unassignedQuery);
+  }
+
+  // RTT 2: Load people rows in parallel
+  const peopleStart = performance.now();
+  const [membersRes, unassignedRes] = await Promise.all([
+    membersQuery ?? Promise.resolve({ data: [] as Person[], error: null }),
+    unassignedQuery ?? Promise.resolve({ data: [] as Person[], error: null }),
+  ]);
+  const peopleMs = Number((performance.now() - peopleStart).toFixed(2));
+  if (membersQuery) supabaseCalls += 1;
+  if (unassignedQuery) supabaseCalls += 1;
+
+  if (membersRes.error) {
+    throw new Error(
+      `Failed to load church level people: ${membersRes.error.message}`
+    );
+  }
+  if (unassignedRes.error) {
+    throw new Error(
+      `Failed to load unassigned church level people: ${unassignedRes.error.message}`
+    );
+  }
+
+  // Transformations
+  const transformStart = performance.now();
+  const dedupedById = new Map<string, Person>();
+  for (const p of (membersRes.data ?? []) as Person[]) {
+    dedupedById.set(p.id, p);
+  }
+  for (const p of (unassignedRes.data ?? []) as Person[]) {
+    if (!dedupedById.has(p.id)) {
+      dedupedById.set(p.id, p);
+    }
+  }
+  const personList = Array.from(dedupedById.values()).sort((a, b) =>
+    a.full_name.localeCompare(b.full_name)
+  );
+
+  steps.push({
+    name: "People Query",
+    durationMs: peopleMs,
+    rowsReturned: personList.length,
+    rowsProcessed: personList.length,
+    cacheStatus: "miss",
+  });
+
+  const attendanceRows = (attendanceRes.data ?? []) as Array<{
+    person_id: string;
+  }>;
+  const countMap = new Map<string, number>();
+  for (const row of attendanceRows) {
+    countMap.set(row.person_id, (countMap.get(row.person_id) ?? 0) + 1);
+  }
+
+  const mappedPeople: GatheringPersonRow[] = personList.map((p) => ({
+    ...p,
+    attendance_count: countMap.get(p.id) ?? 0,
+    follow_up_flagged: flaggedMap.get(p.id) ?? false,
+  }));
+
+  const nameById = new Map(personList.map((p) => [p.id, p.full_name]));
+  const enrichedNotes: GatheringMinistryNote[] = rawNotes.map((n) => ({
+    ...n,
+    person_name: n.person_id ? (nameById.get(n.person_id) ?? null) : null,
+  }));
+
+  const transformationsMs = Number(
+    (performance.now() - transformStart).toFixed(2)
+  );
+  const supabaseTimeMs = Number(
+    steps.reduce((sum, s) => sum + s.durationMs, 0).toFixed(2)
+  );
+  const totalServerMs = Number((performance.now() - totalStart).toFixed(2));
+
+  return {
+    people: mappedPeople,
+    presentIds,
+    notes: enrichedNotes,
+    perf: {
+      authMs: 0,
+      gatheringsMs: gatherings.ms,
+      supabaseTimeMs,
+      transformationsMs,
+      totalServerMs,
+      supabaseCalls,
+      steps,
+    },
+  };
+}
+
 export async function getGatheringPeople(
   supabase: SupabaseClient,
   gatheringId: string,
