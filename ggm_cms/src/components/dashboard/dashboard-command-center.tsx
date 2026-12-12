@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,7 +15,6 @@ import { fetchReportBuilderConfigAction } from "@/app/(dashboard)/reports/builde
 import { IDB_CACHE_KEYS, idbSetCache } from "@/lib/offline/idb";
 import { queryKeys } from "@/lib/queries/keys";
 import {
-  Activity,
   ArrowRight,
   BarChart3,
   Lock,
@@ -26,40 +26,54 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
-import { MinisterFormModal } from "@/components/ministers/minister-form-modal";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CROSS_ZONES } from "@/types/people";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 import { canModifyRecords, getCreatableRoles } from "@/lib/auth/permissions";
-import type { RecentActivityItem } from "@/lib/supabase/dashboard";
+
+const DashboardRecentActivity = dynamic(
+  () =>
+    import("@/components/dashboard/dashboard-recent-activity").then(
+      (mod) => mod.DashboardRecentActivity
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <Card>
+        <CardHeader className="pb-3">
+          <Skeleton className="h-5 w-36" />
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+        </CardContent>
+      </Card>
+    ),
+  }
+);
+
+const PersonFormModal = dynamic(
+  () =>
+    import("@/components/cross-zones/person-form-modal").then(
+      (mod) => mod.PersonFormModal
+    ),
+  { ssr: false }
+);
+
+const MinisterFormModal = dynamic(
+  () =>
+    import("@/components/ministers/minister-form-modal").then(
+      (mod) => mod.MinisterFormModal
+    ),
+  { ssr: false }
+);
 
 interface DashboardCommandCenterProps {
   profile: UserProfile;
-  recentActivity: RecentActivityItem[];
-}
-
-function formatRelativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const minutes = Math.max(1, Math.floor(diffMs / 60000));
-  if (minutes < 60) {
-    return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
-  }
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "Yesterday";
-  if (days < 7) return `${days} days ago`;
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
 }
 
 export function DashboardCommandCenter({
   profile,
-  recentActivity,
 }: DashboardCommandCenterProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -79,69 +93,77 @@ export function DashboardCommandCenter({
       router.prefetch(r);
     }
 
-    const now = new Date();
-    const month = now.getMonth() + 1;
-    const year = now.getFullYear();
+    const runPrefetches = () => {
+      const now = new Date();
+      const month = now.getMonth() + 1;
+      const year = now.getFullYear();
 
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.attendance.events(),
-      queryFn: async () => {
-        const res = await fetchAttendanceEventsAction();
-        if (res.success && res.data) {
-          await idbSetCache(IDB_CACHE_KEYS.attendanceEvents, res.data);
-          return res.data;
-        }
-        return [];
-      },
-    });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.attendance.events(),
+        queryFn: async () => {
+          const res = await fetchAttendanceEventsAction();
+          if (res.success && res.data) {
+            await idbSetCache(IDB_CACHE_KEYS.attendanceEvents, res.data);
+            return res.data;
+          }
+          return [];
+        },
+      });
 
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.reports.attendance(year, month),
-      queryFn: async () => {
-        const res = await fetchAttendanceReportsAction({ month, year });
-        if (res.success && res.data) {
-          await idbSetCache(IDB_CACHE_KEYS.reportsAttendance(year, month), res.data);
-          return res.data;
-        }
-        return null;
-      },
-    });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.reports.attendance(year, month),
+        queryFn: async () => {
+          const res = await fetchAttendanceReportsAction({ month, year });
+          if (res.success && res.data) {
+            await idbSetCache(
+              IDB_CACHE_KEYS.reportsAttendance(year, month),
+              res.data
+            );
+            return res.data;
+          }
+          return null;
+        },
+      });
 
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.crossZones.churchesWithZones(),
-      queryFn: async () => {
-        const res = await fetchChurchesWithZonesAction();
-        if (res.success && res.data) {
-          await idbSetCache(IDB_CACHE_KEYS.crossZones, res.data);
-          return res.data;
-        }
-        return [];
-      },
-    });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.crossZones.churchesWithZones(),
+        queryFn: async () => {
+          const res = await fetchChurchesWithZonesAction();
+          if (res.success && res.data) {
+            await idbSetCache(IDB_CACHE_KEYS.crossZones, res.data);
+            return res.data;
+          }
+          return [];
+        },
+      });
 
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.ministers.all,
-      queryFn: async () => {
-        const res = await fetchMinistersAction({});
-        if (res.success && res.data) {
-          await idbSetCache(IDB_CACHE_KEYS.ministers, res.data);
-          return res.data;
-        }
-        return null;
-      },
-    });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.ministers.all,
+        queryFn: async () => {
+          const res = await fetchMinistersAction({});
+          if (res.success && res.data) {
+            await idbSetCache(IDB_CACHE_KEYS.ministers, res.data);
+            return res.data;
+          }
+          return null;
+        },
+      });
 
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.configurations.reportBuilder(),
-      queryFn: async () => {
-        const res = await fetchReportBuilderConfigAction();
-        if (res.success && res.data) {
-          await idbSetCache(IDB_CACHE_KEYS.configurations, res.data);
-          return res.data;
-        }
-        return null;
-      },
-    });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.configurations.reportBuilder(),
+        queryFn: async () => {
+          const res = await fetchReportBuilderConfigAction();
+          if (res.success && res.data) {
+            await idbSetCache(IDB_CACHE_KEYS.configurations, res.data);
+            return res.data;
+          }
+          return null;
+        },
+      });
+    };
+
+    const timer = setTimeout(runPrefetches, 1500);
+    return () => clearTimeout(timer);
   }, [queryClient, router]);
 
   const displayName = profile.full_name || profile.username;
@@ -254,44 +276,8 @@ export function DashboardCommandCenter({
         )}
       </div>
 
-      {/* Recent Activity */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Activity className="h-4 w-4 text-primary" />
-            Recent Activity
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          {recentActivity.length === 0 ? (
-            <div className="px-6 pb-6 text-sm text-muted-foreground">
-              No recent ministry updates yet. Start by adding a person or
-              recording an action step in Cross Zones.
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {recentActivity.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-start justify-between gap-3 px-6 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">
-                      {item.subject}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {item.description}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    {formatRelativeTime(item.timestamp)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* Lazy-loaded Recent Activity */}
+      <DashboardRecentActivity />
 
       {/* Desktop-only Quick Cross Zone Links */}
       <Card className="hidden md:block">
@@ -314,24 +300,28 @@ export function DashboardCommandCenter({
         </CardContent>
       </Card>
 
-      {/* Quick Action Modals */}
-      <PersonFormModal
-        key={`dash-person-${isAddPersonOpen}`}
-        open={isAddPersonOpen}
-        onOpenChange={setIsAddPersonOpen}
-        defaultCrossZone={profile.assigned_cross_zone}
-        onSuccess={() => router.refresh()}
-      />
+      {/* Quick Action Modals (lazy-loaded on open) */}
+      {isAddPersonOpen && (
+        <PersonFormModal
+          key={`dash-person-${isAddPersonOpen}`}
+          open={isAddPersonOpen}
+          onOpenChange={setIsAddPersonOpen}
+          defaultCrossZone={profile.assigned_cross_zone}
+          onSuccess={() => router.refresh()}
+        />
+      )}
 
-      <MinisterFormModal
-        key={`dash-minister-${isAddMinisterOpen}`}
-        open={isAddMinisterOpen}
-        onOpenChange={setIsAddMinisterOpen}
-        actorRole={profile.role}
-        actorCrossZone={profile.assigned_cross_zone}
-        actorLevel={profile.assigned_level}
-        onSuccess={() => router.refresh()}
-      />
+      {isAddMinisterOpen && (
+        <MinisterFormModal
+          key={`dash-minister-${isAddMinisterOpen}`}
+          open={isAddMinisterOpen}
+          onOpenChange={setIsAddMinisterOpen}
+          actorRole={profile.role}
+          actorCrossZone={profile.assigned_cross_zone}
+          actorLevel={profile.assigned_level}
+          onSuccess={() => router.refresh()}
+        />
+      )}
     </div>
   );
 }

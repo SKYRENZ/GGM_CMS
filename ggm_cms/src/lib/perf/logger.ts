@@ -37,6 +37,7 @@ export interface SlowQueryEntry {
   rowsReturned: number;
   rowsProcessed: number;
   cacheStatus: "hit" | "miss";
+  pageSource: string;
   timestamp: number;
 }
 
@@ -297,6 +298,7 @@ function recordApiExecution(
     cacheReadMs?: number;
     cacheWriteMs?: number;
     stepDetails?: QueryStepDetail[];
+    pageSource?: string;
   }
 ): void {
   const stepDetails = extra?.stepDetails ?? [];
@@ -318,6 +320,10 @@ function recordApiExecution(
   state.cacheReadMs += cReadMs;
   state.cacheWriteMs += cWriteMs;
 
+  const pageSource =
+    extra?.pageSource ??
+    (typeof window !== "undefined" ? window.location.pathname : "server");
+
   if (stepDetails.length > 0) {
     for (const step of stepDetails) {
       state.slowestQueries.push({
@@ -328,9 +334,26 @@ function recordApiExecution(
         rowsReturned: step.rowsReturned,
         rowsProcessed: step.rowsProcessed,
         cacheStatus: step.cacheStatus,
+        pageSource,
         timestamp: Date.now(),
       });
     }
+    state.slowestQueries.sort((a, b) => b.durationMs - a.durationMs);
+    if (state.slowestQueries.length > 30) {
+      state.slowestQueries.length = 30;
+    }
+  } else {
+    state.slowestQueries.push({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      queryName: name,
+      endpoint: name,
+      durationMs: Number(durationMs.toFixed(2)),
+      rowsReturned: 0,
+      rowsProcessed: 0,
+      cacheStatus: "miss",
+      pageSource,
+      timestamp: Date.now(),
+    });
     state.slowestQueries.sort((a, b) => b.durationMs - a.durationMs);
     if (state.slowestQueries.length > 30) {
       state.slowestQueries.length = 30;
@@ -755,6 +778,14 @@ export function formatDiagnosticsReport(
     "",
     "== ATTENDANCE SEARCH ==",
     `Searches: ${summary.attendanceSearch.searchCount} | Avg: ${summary.attendanceSearch.avgSearchMs}ms | Worst: ${summary.attendanceSearch.worstSearchMs}ms | Last Results: ${summary.attendanceSearch.lastResultsReturned} | Cache Usage: ${summary.attendanceSearch.cacheUsageRate}% (${summary.attendanceSearch.localCacheHits} local / ${summary.attendanceSearch.supabaseFallbacks} supabase)`,
+    "",
+    "== TOP 10 SLOWEST QUERIES ==",
+    ...(summary.slowestQueries.length > 0
+      ? summary.slowestQueries.map(
+          (q, idx) =>
+            `${idx + 1}. ${q.queryName} (${q.endpoint}): ${q.durationMs}ms | rows=${q.rowsReturned} | cache=${q.cacheStatus} | page=${q.pageSource}`
+        )
+      : ["- No queries recorded yet in this session."]),
   ];
 
   return lines.join("\n");
