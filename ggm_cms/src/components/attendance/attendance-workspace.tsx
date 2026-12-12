@@ -67,6 +67,11 @@ import {
   updateAttendanceEventAction,
 } from "@/app/(dashboard)/attendance/actions";
 import { QrScannerPanel } from "@/components/attendance/qr-scanner-panel";
+import { SpecialEventsSelector } from "@/components/attendance/special-events-selector";
+import {
+  CreateSpecialEventModal,
+  type CreateSpecialEventFormValues,
+} from "@/components/attendance/create-special-event-modal";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import {
@@ -87,12 +92,15 @@ import {
   ATTENDANCE_GATHERING_LEVELS,
   GATHERING_TYPES_BY_LEVEL,
   personalLevelToAttendanceBucket,
-  SPECIAL_EVENT_PRESETS,
+  SPECIAL_EVENT_SCOPES,
+  SPECIAL_EVENT_TYPES,
   type AttendanceEvent,
   type AttendanceEventHistory,
   type AttendanceEventType,
   type AttendanceLevelBucket,
   type AttendanceRecord,
+  type SpecialEventScope,
+  type SpecialEventStatus,
   type UnifiedAttendanceSubject,
 } from "@/types/attendance";
 import type { UserRole } from "@/types/auth";
@@ -150,14 +158,18 @@ const PRESENT_GROUPS_STORAGE_KEY = "attendance:present-groups:desktop";
 interface AttendanceWorkspaceProps {
   userRole: UserRole;
   initialEvents: AttendanceEvent[];
+  initialSpecialEvents?: AttendanceEvent[];
   initialDate: string;
+  churches?: string[];
   crossZones?: string[];
 }
 
 export function AttendanceWorkspace({
   userRole,
   initialEvents,
+  initialSpecialEvents,
   initialDate,
+  churches = [],
   crossZones = [],
 }: AttendanceWorkspaceProps) {
   const canCreateSpecial = canCreateSpecialEvent(userRole);
@@ -174,6 +186,13 @@ export function AttendanceWorkspace({
   );
 
   const [events, setEvents] = React.useState<AttendanceEvent[]>(initialEvents);
+  const [specialEventsList, setSpecialEventsList] = React.useState<
+    AttendanceEvent[]
+  >(
+    () =>
+      initialSpecialEvents ??
+      initialEvents.filter((e) => e.event_type === "special_event")
+  );
   const [selectionModalType, setSelectionModalType] =
     React.useState<AttendanceEventType | null>(null);
   const [selectedGatheringLevel, setSelectedGatheringLevel] =
@@ -189,7 +208,8 @@ export function AttendanceWorkspace({
   const [activeEvent, setActiveEvent] = React.useState<AttendanceEvent | null>(
     null
   );
-  const isEventClosed = activeEvent?.status === "Closed";
+  const isEventClosed =
+    activeEvent?.status === "Closed" || Boolean(activeEvent?.is_archived);
   const canCheckIn = canMarkAttendance(userRole) && !isEventClosed;
   const [isFinishModalOpen, setIsFinishModalOpen] = React.useState(false);
   const [isFinishingEvent, setIsFinishingEvent] = React.useState(false);
@@ -210,7 +230,11 @@ export function AttendanceWorkspace({
       | {
           kind: "special";
           title: string;
+          specialEventType: string;
+          eventScope: SpecialEventScope;
+          eventOwner: string;
           eventDate: string;
+          status: SpecialEventStatus;
         };
   } | null>(null);
 
@@ -222,6 +246,11 @@ export function AttendanceWorkspace({
   const [editEventDate, setEditEventDate] = React.useState(initialDate);
   const [editLevel, setEditLevel] = React.useState<string>("");
   const [editGatheringType, setEditGatheringType] = React.useState<string>("");
+  const [editEventScope, setEditEventScope] =
+    React.useState<SpecialEventScope>("Church-wide");
+  const [editSpecialEventType, setEditSpecialEventType] =
+    React.useState<string>("Christmas Party");
+  const [editEventOwner, setEditEventOwner] = React.useState<string>("");
   const [editReason, setEditReason] = React.useState("");
   const [isSavingEdit, setIsSavingEdit] = React.useState(false);
 
@@ -287,8 +316,6 @@ export function AttendanceWorkspace({
 
   // Create Special Event modal
   const [isCreateSpecialOpen, setIsCreateSpecialOpen] = React.useState(false);
-  const [specialTitle, setSpecialTitle] = React.useState("");
-  const [specialDate, setSpecialDate] = React.useState(initialDate);
   const [isCreatingSpecial, setIsCreatingSpecial] = React.useState(false);
 
   // Quick Add Visitor modal
@@ -584,6 +611,9 @@ export function AttendanceWorkspace({
     setEvents((prev) =>
       prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
     );
+    setSpecialEventsList((prev) =>
+      prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
+    );
     setQueue([]);
     setIsFinishModalOpen(false);
     toast.success("Attendance event closed.");
@@ -600,6 +630,9 @@ export function AttendanceWorkspace({
     }
     setActiveEvent(res.data);
     setEvents((prev) =>
+      prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
+    );
+    setSpecialEventsList((prev) =>
       prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
     );
     toast.success("Attendance event reopened.");
@@ -713,18 +746,29 @@ export function AttendanceWorkspace({
   }
 
   async function handleCreateSpecialEvent(
-    e: React.FormEvent,
+    values: CreateSpecialEventFormValues,
     forceCreate = false
   ) {
-    e.preventDefault();
-    if (!specialTitle.trim()) {
+    if (!values.title.trim()) {
       toast.error("Please enter an event name.");
+      return;
+    }
+    if (!values.specialEventType.trim()) {
+      toast.error("Please select an event type.");
+      return;
+    }
+    if (values.eventScope !== "Church-wide" && !values.eventOwner.trim()) {
+      toast.error("Please select an event owner.");
       return;
     }
     setIsCreatingSpecial(true);
     const res = await createSpecialEventAction({
-      title: specialTitle,
-      eventDate: specialDate,
+      title: values.title,
+      specialEventType: values.specialEventType,
+      eventScope: values.eventScope,
+      eventOwner: values.eventOwner || null,
+      eventDate: values.eventDate,
+      status: values.status,
       forceCreate,
     });
     setIsCreatingSpecial(false);
@@ -738,17 +782,25 @@ export function AttendanceWorkspace({
         existing: res.data,
         pending: {
           kind: "special",
-          title: specialTitle,
-          eventDate: specialDate,
+          title: values.title,
+          specialEventType: values.specialEventType,
+          eventScope: values.eventScope,
+          eventOwner: values.eventOwner,
+          eventDate: values.eventDate,
+          status: values.status,
         },
       });
       return;
     }
     toast.success(`Created ${res.data.title}.`);
-    setEvents((prev) => [res.data!, ...prev]);
+    if (!res.data.is_archived) {
+      setEvents((prev) => [res.data!, ...prev]);
+    }
+    setSpecialEventsList((prev) => [res.data!, ...prev]);
     setIsCreateSpecialOpen(false);
-    setSpecialTitle("");
-    await handleSelectSpecialEvent(res.data);
+    if (!res.data.is_archived) {
+      await handleSelectSpecialEvent(res.data);
+    }
   }
 
   function openEditEventModal() {
@@ -758,6 +810,9 @@ export function AttendanceWorkspace({
     setEditEventDate(activeEvent.event_date);
     setEditLevel(activeEvent.level ?? "");
     setEditGatheringType(activeEvent.gathering_type ?? "");
+    setEditEventScope(activeEvent.event_scope ?? "Church-wide");
+    setEditSpecialEventType(activeEvent.special_event_type ?? "Christmas Party");
+    setEditEventOwner(activeEvent.event_owner ?? "");
     setEditReason("");
     setIsEditEventOpen(true);
   }
@@ -776,6 +831,11 @@ export function AttendanceWorkspace({
       level: editEventType === "gathering" ? editLevel || null : null,
       gatheringType:
         editEventType === "gathering" ? editGatheringType || null : null,
+      eventScope: editEventType === "special_event" ? editEventScope : null,
+      specialEventType:
+        editEventType === "special_event" ? editSpecialEventType : null,
+      eventOwner:
+        editEventType === "special_event" ? editEventOwner || null : null,
       reason: editReason,
     });
     setIsSavingEdit(false);
@@ -787,6 +847,18 @@ export function AttendanceWorkspace({
     setEvents((prev) =>
       prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
     );
+    if (res.data.event_type === "special_event") {
+      setSpecialEventsList((prev) => {
+        const exists = prev.some((ev) => ev.id === res.data!.id);
+        return exists
+          ? prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
+          : [res.data!, ...prev];
+      });
+    } else {
+      setSpecialEventsList((prev) =>
+        prev.filter((ev) => ev.id !== res.data!.id)
+      );
+    }
     setIsEditEventOpen(false);
     toast.success("Attendance event updated.");
   }
@@ -805,6 +877,11 @@ export function AttendanceWorkspace({
         return;
       }
       setEvents((prev) => prev.filter((ev) => ev.id !== activeEvent.id));
+      if (res.data?.event_type === "special_event") {
+        setSpecialEventsList((prev) =>
+          prev.map((ev) => (ev.id === res.data!.id ? res.data! : ev))
+        );
+      }
       setActiveEvent(null);
       setRecords([]);
       setQueue([]);
@@ -822,6 +899,9 @@ export function AttendanceWorkspace({
         return;
       }
       setEvents((prev) => prev.filter((ev) => ev.id !== activeEvent.id));
+      setSpecialEventsList((prev) =>
+        prev.filter((ev) => ev.id !== activeEvent.id)
+      );
       setActiveEvent(null);
       setRecords([]);
       setQueue([]);
@@ -851,6 +931,11 @@ export function AttendanceWorkspace({
     }
     setArchivedEvents((prev) => prev.filter((item) => item.id !== ev.id));
     setEvents((prev) => [res.data!, ...prev]);
+    if (res.data.event_type === "special_event") {
+      setSpecialEventsList((prev) =>
+        prev.map((item) => (item.id === res.data!.id ? res.data! : item))
+      );
+    }
     toast.success(`Restored ${ev.title}.`);
   }
 
@@ -1112,10 +1197,7 @@ export function AttendanceWorkspace({
     });
   }, [records]);
 
-  const specialEvents = React.useMemo(
-    () => events.filter((e) => e.event_type === "special_event"),
-    [events]
-  );
+  const specialEvents = specialEventsList;
 
   const openEvents = React.useMemo(
     () => events.filter((e) => e.status !== "Closed"),
@@ -1459,6 +1541,33 @@ export function AttendanceWorkspace({
               ? `${activeEvent.title} • ${formatLongDate(activeEvent.event_date)}`
               : "Select an event to begin attendance check-in."}
           </p>
+          {activeEvent?.event_type === "special_event" && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {activeEvent.event_scope && (
+                <Badge variant="outline" className="text-[11px]">
+                  {activeEvent.event_scope}
+                </Badge>
+              )}
+              {activeEvent.special_event_type && (
+                <Badge variant="secondary" className="text-[11px]">
+                  {activeEvent.special_event_type}
+                </Badge>
+              )}
+              {activeEvent.event_owner && (
+                <Badge variant="outline" className="text-[11px]">
+                  Owner: {activeEvent.event_owner}
+                </Badge>
+              )}
+              {activeEvent.is_archived && (
+                <Badge
+                  variant="outline"
+                  className="border-border bg-muted text-[11px] text-muted-foreground"
+                >
+                  Archived
+                </Badge>
+              )}
+            </div>
+          )}
           {activeEvent && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
               <Badge variant="secondary">Present: {records.length}</Badge>
@@ -2294,7 +2403,14 @@ export function AttendanceWorkspace({
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
             onClick={() => setSelectionModalType(null)}
           />
-          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border">
+          <div
+            className={cn(
+              "fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border",
+              selectionModalType === "special_event"
+                ? "sm:max-w-2xl"
+                : "sm:max-w-md"
+            )}
+          >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-semibold">
                 {selectionModalType === "sunday_service"
@@ -2517,50 +2633,16 @@ export function AttendanceWorkspace({
             })()}
 
             {selectionModalType === "special_event" && (
-              <div className="space-y-4">
-                {specialEvents.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border py-6 text-center text-xs text-muted-foreground">
-                    No special events created yet.
-                  </p>
-                ) : (
-                  <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                    {specialEvents.map((ev) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() => void handleSelectSpecialEvent(ev)}
-                        className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-accent/40"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold">{ev.title}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatLongDate(ev.event_date)}
-                          </p>
-                        </div>
-                        <Badge variant="outline" className="text-[11px]">
-                          Select
-                        </Badge>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {canCreateSpecial && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => {
-                      setSelectionModalType(null);
-                      setSpecialDate(initialDate);
-                      setIsCreateSpecialOpen(true);
-                    }}
-                  >
-                    <Plus className="h-4 w-4" />
-                    Create Special Event
-                  </Button>
-                )}
-              </div>
+              <SpecialEventsSelector
+                events={specialEvents}
+                canCreate={canCreateSpecial}
+                onSelect={(ev) => void handleSelectSpecialEvent(ev)}
+                onOpenCreate={() => {
+                  setSelectionModalType(null);
+                  setIsCreateSpecialOpen(true);
+                }}
+                formatLongDate={formatLongDate}
+              />
             )}
           </div>
         </div>
@@ -2643,77 +2725,16 @@ export function AttendanceWorkspace({
       </Dialog>
 
       {/* Create Special Event Dialog (Admin / Pastor only) */}
-      <Dialog open={isCreateSpecialOpen} onOpenChange={setIsCreateSpecialOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Special Event</DialogTitle>
-            <DialogDescription>
-              Choose a preset or enter a custom ministry event name.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleCreateSpecialEvent} className="space-y-4">
-            <div className="flex flex-wrap gap-1.5">
-              {SPECIAL_EVENT_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setSpecialTitle(preset)}
-                  className={cn(
-                    "cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                    specialTitle === preset
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border bg-muted/20 hover:border-primary/40"
-                  )}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="special-event-title" className="text-xs">
-                Event Name
-              </Label>
-              <Input
-                id="special-event-title"
-                value={specialTitle}
-                onChange={(e) => setSpecialTitle(e.target.value)}
-                placeholder="e.g. Youth Camp"
-                required
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="special-event-date" className="text-xs">
-                Event Date
-              </Label>
-              <Input
-                id="special-event-date"
-                type="date"
-                value={specialDate}
-                onChange={(e) => setSpecialDate(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsCreateSpecialOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isCreatingSpecial}>
-                {isCreatingSpecial && (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                )}
-                Create Event
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <CreateSpecialEventModal
+        key={isCreateSpecialOpen ? "open" : "closed"}
+        open={isCreateSpecialOpen}
+        onOpenChange={setIsCreateSpecialOpen}
+        initialDate={initialDate}
+        churches={churches}
+        crossZones={crossZones}
+        isSubmitting={isCreatingSpecial}
+        onSubmit={(values) => handleCreateSpecialEvent(values, false)}
+      />
 
       {/* Finish Attendance Confirmation Summary Modal */}
       <Dialog open={isFinishModalOpen} onOpenChange={setIsFinishModalOpen}>
@@ -2845,13 +2866,21 @@ export function AttendanceWorkspace({
                       setIsCreateSpecialOpen(false);
                       void createSpecialEventAction({
                         title: p.title,
+                        specialEventType: p.specialEventType,
+                        eventScope: p.eventScope,
+                        eventOwner: p.eventOwner || null,
                         eventDate: p.eventDate,
+                        status: p.status,
                         forceCreate: true,
                       }).then(async (res) => {
                         if (res.success && res.data) {
-                          setEvents((prev) => [res.data!, ...prev]);
-                          setSpecialTitle("");
-                          await handleSelectSpecialEvent(res.data);
+                          if (!res.data.is_archived) {
+                            setEvents((prev) => [res.data!, ...prev]);
+                          }
+                          setSpecialEventsList((prev) => [res.data!, ...prev]);
+                          if (!res.data.is_archived) {
+                            await handleSelectSpecialEvent(res.data);
+                          }
                         } else {
                           toast.error(res.error ?? "Failed to create event.");
                         }
@@ -3001,6 +3030,76 @@ export function AttendanceWorkspace({
                     </Select>
                   </div>
                 )}
+              </div>
+            )}
+
+            {editEventType === "special_event" && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ev-scope" className="text-xs">
+                      Scope
+                    </Label>
+                    <Select
+                      value={editEventScope}
+                      onValueChange={(val) =>
+                        setEditEventScope(val as SpecialEventScope)
+                      }
+                    >
+                      <SelectTrigger id="edit-ev-scope">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SPECIAL_EVENT_SCOPES.map((scope) => (
+                          <SelectItem key={scope} value={scope}>
+                            {scope}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-ev-special-type" className="text-xs">
+                      Special Event Type
+                    </Label>
+                    <Select
+                      value={
+                        SPECIAL_EVENT_TYPES.includes(
+                          editSpecialEventType as (typeof SPECIAL_EVENT_TYPES)[number]
+                        )
+                          ? editSpecialEventType
+                          : "Other"
+                      }
+                      onValueChange={(val) =>
+                        setEditSpecialEventType(val === "Other" ? "" : val)
+                      }
+                    >
+                      <SelectTrigger id="edit-ev-special-type">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SPECIAL_EVENT_TYPES.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-ev-owner" className="text-xs">
+                    Owner
+                  </Label>
+                  <Input
+                    id="edit-ev-owner"
+                    value={editEventOwner}
+                    onChange={(e) => setEditEventOwner(e.target.value)}
+                    placeholder="e.g. All Churches, GGM Towerville, Bethel, Youth"
+                  />
+                </div>
               </div>
             )}
 

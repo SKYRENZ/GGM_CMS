@@ -24,6 +24,41 @@ export const GATHERING_TYPES_BY_LEVEL: Partial<
 
 export type AttendanceEventStatus = "Open" | "Closed";
 
+export const SPECIAL_EVENT_SCOPES = [
+  "Church-wide",
+  "Church",
+  "Cross Zone",
+  "Church Level",
+] as const;
+
+export type SpecialEventScope = (typeof SPECIAL_EVENT_SCOPES)[number];
+
+export const SPECIAL_EVENT_TYPES = [
+  "Christmas Party",
+  "Anniversary",
+  "Retreat",
+  "Seminar",
+  "Conference",
+  "Outreach",
+  "Camp",
+  "Leadership Meeting",
+  "Water Baptism",
+  "Evangelistic Campaign",
+  "Other",
+] as const;
+
+export type SpecialEventTypeOption = (typeof SPECIAL_EVENT_TYPES)[number];
+
+export const SPECIAL_EVENT_STATUSES = ["Open", "Closed", "Archived"] as const;
+
+export type SpecialEventStatus = (typeof SPECIAL_EVENT_STATUSES)[number];
+
+export function getEffectiveEventStatus(
+  ev: Pick<AttendanceEvent, "status" | "is_archived">
+): SpecialEventStatus {
+  return ev.is_archived ? "Archived" : ev.status;
+}
+
 /**
  * Maps a person's Personal Level (e.g. "Adult", "Young Adult", "Kids")
  * to its Attendance Visualizer bucket (e.g. "Adult & Young Adult", "Kids").
@@ -64,6 +99,9 @@ export interface AttendanceEvent {
   title: string;
   level: string | null;
   gathering_type: string | null;
+  event_scope: SpecialEventScope | null;
+  special_event_type: string | null;
+  event_owner: string | null;
   event_date: string;
   description: string | null;
   status: AttendanceEventStatus;

@@ -14,12 +14,14 @@ import {
   type AttendanceRecord,
   type AttendanceReportData,
   type CheckInMethod,
+  type SpecialEventScope,
+  type SpecialEventStatus,
   type UnifiedAttendanceSubject,
 } from "@/types/attendance";
 import type { ReportFilters } from "@/types/reports";
 
 const EVENT_COLUMNS =
-  "id, event_type, title, level, gathering_type, event_date, description, status, closed_at, closed_by, is_archived, archived_at, archived_by, is_active, created_by, created_at, updated_at";
+  "id, event_type, title, level, gathering_type, event_scope, special_event_type, event_owner, event_date, description, status, closed_at, closed_by, is_archived, archived_at, archived_by, is_active, created_by, created_at, updated_at";
 
 const RECORD_COLUMNS =
   "id, event_id, person_id, profile_id, person_name, level, cross_zone, engagement_stage, check_in_method, qr_token, checked_in_by, checked_in_at";
@@ -52,6 +54,24 @@ export async function getAttendanceEvents(
     .order("event_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(100);
+
+  if (error || !data) {
+    return [];
+  }
+  return data as AttendanceEvent[];
+}
+
+export async function getSpecialEvents(
+  supabase: SupabaseClient
+): Promise<AttendanceEvent[]> {
+  const { data, error } = await supabase
+    .from("attendance_events")
+    .select(EVENT_COLUMNS)
+    .eq("is_active", true)
+    .eq("event_type", "special_event")
+    .order("event_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1000);
 
   if (error || !data) {
     return [];
@@ -130,6 +150,9 @@ export async function findDuplicateAttendanceEvent(
     eventDate: string;
     level?: string | null;
     gatheringType?: string | null;
+    title?: string | null;
+    eventScope?: SpecialEventScope | null;
+    eventOwner?: string | null;
   }
 ): Promise<AttendanceEvent | null> {
   let query = supabase
@@ -140,16 +163,28 @@ export async function findDuplicateAttendanceEvent(
     .eq("is_active", true)
     .eq("is_archived", false);
 
-  if (input.level) {
-    query = query.eq("level", input.level);
+  if (input.eventType === "special_event") {
+    if (input.title?.trim()) {
+      query = query.ilike("title", input.title.trim());
+    }
+    if (input.eventScope) {
+      query = query.eq("event_scope", input.eventScope);
+    }
+    if (input.eventOwner?.trim()) {
+      query = query.eq("event_owner", input.eventOwner.trim());
+    }
   } else {
-    query = query.is("level", null);
-  }
+    if (input.level) {
+      query = query.eq("level", input.level);
+    } else {
+      query = query.is("level", null);
+    }
 
-  if (input.gatheringType) {
-    query = query.eq("gathering_type", input.gatheringType);
-  } else {
-    query = query.is("gathering_type", null);
+    if (input.gatheringType) {
+      query = query.eq("gathering_type", input.gatheringType);
+    } else {
+      query = query.is("gathering_type", null);
+    }
   }
 
   const { data } = await query.limit(1).maybeSingle();
@@ -230,6 +265,9 @@ export async function updateAttendanceEvent(
     eventDate: string;
     level?: string | null;
     gatheringType?: string | null;
+    eventScope?: SpecialEventScope | null;
+    specialEventType?: string | null;
+    eventOwner?: string | null;
     reason?: string | null;
   },
   actor: { id: string; name: string }
@@ -259,6 +297,16 @@ export async function updateAttendanceEvent(
       event_date: input.eventDate,
       level: input.level ?? null,
       gathering_type: input.gatheringType ?? null,
+      event_scope:
+        input.eventType === "special_event" ? (input.eventScope ?? null) : null,
+      special_event_type:
+        input.eventType === "special_event"
+          ? (input.specialEventType?.trim() || null)
+          : null,
+      event_owner:
+        input.eventType === "special_event"
+          ? (input.eventOwner?.trim() || null)
+          : null,
     })
     .eq("id", eventId)
     .select(EVENT_COLUMNS)
@@ -510,35 +558,56 @@ export async function createSpecialAttendanceEvent(
   supabase: SupabaseClient,
   input: {
     title: string;
+    specialEventType: string;
+    eventScope: SpecialEventScope;
+    eventOwner?: string | null;
     eventDate: string;
+    status?: SpecialEventStatus;
     description?: string | null;
     createdBy: string;
     createdByName?: string;
     forceCreate?: boolean;
   }
 ): Promise<{ event: AttendanceEvent; isDuplicate: boolean }> {
+  const trimmedTitle = input.title.trim();
+  const trimmedType = input.specialEventType.trim();
+  const trimmedOwner = input.eventOwner?.trim() || null;
+  const targetStatus: SpecialEventStatus = input.status ?? "Open";
+
   if (!input.forceCreate) {
     const existing = await findDuplicateAttendanceEvent(supabase, {
       eventType: "special_event",
       eventDate: input.eventDate,
-      level: null,
-      gatheringType: null,
+      title: trimmedTitle,
+      eventScope: input.eventScope,
+      eventOwner: trimmedOwner,
     });
     if (existing) {
       return { event: existing, isDuplicate: true };
     }
   }
 
+  const nowIso = new Date().toISOString();
+  const isArchived = targetStatus === "Archived";
+  const dbStatus = targetStatus === "Open" ? "Open" : "Closed";
+
   const { data, error } = await supabase
     .from("attendance_events")
     .insert({
       event_type: "special_event",
-      title: input.title.trim(),
+      title: trimmedTitle,
       level: null,
+      event_scope: input.eventScope,
+      special_event_type: trimmedType || null,
+      event_owner: trimmedOwner,
       event_date: input.eventDate,
       description: input.description?.trim() || null,
-      status: "Open",
-      is_archived: false,
+      status: dbStatus,
+      closed_at: dbStatus === "Closed" ? nowIso : null,
+      closed_by: dbStatus === "Closed" ? input.createdBy : null,
+      is_archived: isArchived,
+      archived_at: isArchived ? nowIso : null,
+      archived_by: isArchived ? input.createdBy : null,
       is_active: true,
       created_by: input.createdBy,
     })
@@ -560,7 +629,11 @@ export async function createSpecialAttendanceEvent(
     performedByName: input.createdByName ?? "User",
     details: {
       event_type: event.event_type,
+      special_event_type: event.special_event_type,
+      event_scope: event.event_scope,
+      event_owner: event.event_owner,
       event_date: event.event_date,
+      status: targetStatus,
     },
   });
 
