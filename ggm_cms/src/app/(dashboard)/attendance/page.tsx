@@ -7,7 +7,7 @@ import { AttendanceWorkspace } from "@/components/attendance/attendance-workspac
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { canViewAttendance } from "@/lib/auth/permissions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { getAttendanceEvents } from "@/lib/supabase/attendance";
+import { getAttendanceEvents, getSpecialEvents } from "@/lib/supabase/attendance";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 
 async function AttendanceContent() {
@@ -33,10 +33,12 @@ async function AttendanceContent() {
   }
 
   const supabase = await createServerSupabaseClient();
-  const [initialEvents, churches] = await Promise.all([
+  const [initialEvents, initialSpecialEvents, churches] = await Promise.all([
     getAttendanceEvents(supabase),
+    getSpecialEvents(supabase),
     getSatelliteChurchesWithZones(supabase),
   ]);
+  const churchNames = churches.map((c) => c.name);
   const crossZones = churches.flatMap((c) => c.cross_zones.map((z) => z.name));
   const initialDate = new Date().toISOString().slice(0, 10);
 
@@ -44,7 +46,9 @@ async function AttendanceContent() {
     <AttendanceWorkspace
       userRole={profile.role}
       initialEvents={initialEvents}
+      initialSpecialEvents={initialSpecialEvents}
       initialDate={initialDate}
+      churches={churchNames}
       crossZones={crossZones}
     />
   );

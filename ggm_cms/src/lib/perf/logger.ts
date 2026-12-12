@@ -75,6 +75,18 @@ export interface ReportDiagnosticStat {
   updatedAt: number;
 }
 
+export interface AttendanceSearchPerfStat {
+  searchCount: number;
+  avgSearchMs: number;
+  worstSearchMs: number;
+  lastSearchMs: number;
+  lastResultsReturned: number;
+  totalResultsReturned: number;
+  localCacheHits: number;
+  supabaseFallbacks: number;
+  cacheUsageRate: number;
+}
+
 export interface PerfMetricSummary {
   queries: {
     count: number;
@@ -107,6 +119,7 @@ export interface PerfMetricSummary {
     recentEvents: RevalidationEvent[];
   };
   reportMetrics: ReportDiagnosticStat[];
+  attendanceSearch: AttendanceSearchPerfStat;
 }
 
 const DEBUG_OVERLAY_STORAGE_KEY = "ggm_admin_debug_overlay";
@@ -136,6 +149,14 @@ interface InternalPerfState {
   realtimeRefreshCount: number;
   recentRevalidations: RevalidationEvent[];
   reportMap: Map<string, ReportDiagnosticStat>;
+  attendanceSearchCount: number;
+  attendanceSearchTotalMs: number;
+  attendanceSearchWorstMs: number;
+  attendanceSearchLastMs: number;
+  attendanceSearchLastResults: number;
+  attendanceSearchTotalResults: number;
+  attendanceSearchLocalHits: number;
+  attendanceSearchSupabaseFallbacks: number;
   debugOverlayEnabled: boolean;
 }
 
@@ -173,6 +194,14 @@ const state: InternalPerfState = {
   realtimeRefreshCount: 0,
   recentRevalidations: [],
   reportMap: new Map(),
+  attendanceSearchCount: 0,
+  attendanceSearchTotalMs: 0,
+  attendanceSearchWorstMs: 0,
+  attendanceSearchLastMs: 0,
+  attendanceSearchLastResults: 0,
+  attendanceSearchTotalResults: 0,
+  attendanceSearchLocalHits: 0,
+  attendanceSearchSupabaseFallbacks: 0,
   debugOverlayEnabled: readInitialDebugOverlay(),
 };
 
@@ -501,6 +530,28 @@ export function recordReportDiagnostics(input: {
   emitChange();
 }
 
+export function recordAttendanceSearchPerf(input: {
+  durationMs: number;
+  resultsReturned: number;
+  cacheHit: boolean;
+}): void {
+  state.attendanceSearchCount += 1;
+  state.attendanceSearchTotalMs += input.durationMs;
+  state.attendanceSearchWorstMs = Math.max(
+    state.attendanceSearchWorstMs,
+    input.durationMs
+  );
+  state.attendanceSearchLastMs = input.durationMs;
+  state.attendanceSearchLastResults = input.resultsReturned;
+  state.attendanceSearchTotalResults += input.resultsReturned;
+  if (input.cacheHit) {
+    state.attendanceSearchLocalHits += 1;
+  } else {
+    state.attendanceSearchSupabaseFallbacks += 1;
+  }
+  emitChange();
+}
+
 export function registerRealtimeConnection(channelName: string): void {
   state.activeRealtimeChannels.add(channelName);
   emitChange();
@@ -554,6 +605,14 @@ export function resetPerfMetrics(): void {
   state.realtimeRefreshCount = 0;
   state.recentRevalidations = [];
   state.reportMap.clear();
+  state.attendanceSearchCount = 0;
+  state.attendanceSearchTotalMs = 0;
+  state.attendanceSearchWorstMs = 0;
+  state.attendanceSearchLastMs = 0;
+  state.attendanceSearchLastResults = 0;
+  state.attendanceSearchTotalResults = 0;
+  state.attendanceSearchLocalHits = 0;
+  state.attendanceSearchSupabaseFallbacks = 0;
   emitChange();
 }
 
@@ -604,6 +663,33 @@ export function getPerfSummary(): PerfMetricSummary {
       recentEvents: [...state.recentRevalidations],
     },
     reportMetrics: Array.from(state.reportMap.values()),
+    attendanceSearch: {
+      searchCount: state.attendanceSearchCount,
+      avgSearchMs:
+        state.attendanceSearchCount > 0
+          ? Number(
+              (
+                state.attendanceSearchTotalMs / state.attendanceSearchCount
+              ).toFixed(2)
+            )
+          : 0,
+      worstSearchMs: Number(state.attendanceSearchWorstMs.toFixed(2)),
+      lastSearchMs: Number(state.attendanceSearchLastMs.toFixed(2)),
+      lastResultsReturned: state.attendanceSearchLastResults,
+      totalResultsReturned: state.attendanceSearchTotalResults,
+      localCacheHits: state.attendanceSearchLocalHits,
+      supabaseFallbacks: state.attendanceSearchSupabaseFallbacks,
+      cacheUsageRate:
+        state.attendanceSearchCount > 0
+          ? Number(
+              (
+                (state.attendanceSearchLocalHits /
+                  state.attendanceSearchCount) *
+                100
+              ).toFixed(1)
+            )
+          : 0,
+    },
   };
   snapshotDirty = false;
   return cachedSnapshot;
@@ -666,6 +752,9 @@ export function formatDiagnosticsReport(
             `- ${r.name}: ${r.queryDurationMs}ms | queries=${r.queryCount} | rows=${r.totalRowsProcessed} | cache=${r.cacheHitStatus} | revalidations=${r.revalidationCount}`
         )
       : ["- No report diagnostics recorded yet in this session."]),
+    "",
+    "== ATTENDANCE SEARCH ==",
+    `Searches: ${summary.attendanceSearch.searchCount} | Avg: ${summary.attendanceSearch.avgSearchMs}ms | Worst: ${summary.attendanceSearch.worstSearchMs}ms | Last Results: ${summary.attendanceSearch.lastResultsReturned} | Cache Usage: ${summary.attendanceSearch.cacheUsageRate}% (${summary.attendanceSearch.localCacheHits} local / ${summary.attendanceSearch.supabaseFallbacks} supabase)`,
   ];
 
   return lines.join("\n");

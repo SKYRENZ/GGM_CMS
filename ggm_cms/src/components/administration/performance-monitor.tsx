@@ -322,6 +322,72 @@ export function PerformanceMonitor() {
         </Card>
       </div>
 
+      {/* 1c. Attendance Search Performance */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Search className="h-4 w-4 text-primary" />
+                Attendance Search
+              </CardTitle>
+              <CardDescription>
+                In-memory search latency, results returned, and local cache usage
+                (target &le; 100ms).
+              </CardDescription>
+            </div>
+            <Badge
+              variant="outline"
+              className={cn(
+                "text-xs",
+                summary.attendanceSearch.searchCount === 0
+                  ? "border-border text-muted-foreground"
+                  : summary.attendanceSearch.avgSearchMs <= 100
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+              )}
+            >
+              {summary.attendanceSearch.searchCount} searches
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Average Search Time</p>
+              <p className="mt-1 text-lg font-bold tabular-nums">
+                {summary.attendanceSearch.avgSearchMs}ms
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Worst Search Time</p>
+              <p className="mt-1 text-lg font-bold tabular-nums">
+                {summary.attendanceSearch.worstSearchMs}ms
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Results Returned</p>
+              <p className="mt-1 text-lg font-bold tabular-nums">
+                {summary.attendanceSearch.lastResultsReturned}
+              </p>
+              <p className="text-[11px] text-muted-foreground tabular-nums">
+                {summary.attendanceSearch.totalResultsReturned} total
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">Cache Usage</p>
+              <p className="mt-1 text-lg font-bold tabular-nums">
+                {summary.attendanceSearch.cacheUsageRate}%
+              </p>
+              <p className="text-[11px] text-muted-foreground tabular-nums">
+                {summary.attendanceSearch.localCacheHits} local /{" "}
+                {summary.attendanceSearch.supabaseFallbacks} fallback
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* 2. Cache Metrics */}
       <Card>
         <CardHeader>

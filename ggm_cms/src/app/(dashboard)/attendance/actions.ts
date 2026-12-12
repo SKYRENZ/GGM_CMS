@@ -28,6 +28,7 @@ import {
   getAttendanceEvents,
   getAttendanceReportsData,
   getEventAttendanceRecords,
+  getSpecialEvents,
   markAttendanceBatchCheckIn,
   markAttendanceCheckIn,
   quickAddVisitorAndCheckIn,
@@ -44,6 +45,8 @@ import type {
   AttendanceRecord,
   AttendanceReportData,
   CheckInMethod,
+  SpecialEventScope,
+  SpecialEventStatus,
   UnifiedAttendanceSubject,
 } from "@/types/attendance";
 import type { ReportFilters } from "@/types/reports";
@@ -110,9 +113,33 @@ export async function openAttendanceSessionAction(input: {
   }
 }
 
+export async function fetchSpecialEventsAction(): Promise<
+  AttendanceActionResult<AttendanceEvent[]>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewAttendance(profile.role)) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const events = await getSpecialEvents(supabase);
+    return { success: true, data: events };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load special events.",
+    };
+  }
+}
+
 export async function createSpecialEventAction(input: {
   title: string;
+  specialEventType: string;
+  eventScope: SpecialEventScope;
+  eventOwner?: string | null;
   eventDate: string;
+  status?: SpecialEventStatus;
   description?: string | null;
   forceCreate?: boolean;
 }): Promise<AttendanceActionResult<AttendanceEvent>> {
@@ -125,12 +152,25 @@ export async function createSpecialEventAction(input: {
       };
     }
     if (!input.title.trim()) {
-      return { success: false, error: "Event title is required." };
+      return { success: false, error: "Event name is required." };
+    }
+    if (!input.specialEventType.trim()) {
+      return { success: false, error: "Event type is required." };
+    }
+    if (!input.eventScope) {
+      return { success: false, error: "Event scope is required." };
+    }
+    if (input.eventScope !== "Church-wide" && !input.eventOwner?.trim()) {
+      return { success: false, error: "Event owner is required for this scope." };
     }
     const supabase = await createServerSupabaseClient();
     const { event, isDuplicate } = await createSpecialAttendanceEvent(supabase, {
       title: input.title,
+      specialEventType: input.specialEventType,
+      eventScope: input.eventScope,
+      eventOwner: input.eventOwner,
       eventDate: input.eventDate,
+      status: input.status,
       description: input.description,
       createdBy: profile.id,
       createdByName: profile.full_name || profile.username,
@@ -584,6 +624,9 @@ export async function updateAttendanceEventAction(
     eventDate: string;
     level?: string | null;
     gatheringType?: string | null;
+    eventScope?: SpecialEventScope | null;
+    specialEventType?: string | null;
+    eventOwner?: string | null;
     reason?: string | null;
   }
 ): Promise<AttendanceActionResult<AttendanceEvent>> {
