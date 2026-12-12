@@ -791,12 +791,12 @@ export async function getAllUnifiedAttendanceSubjects(
   const [peopleRes, profilesRes] = await Promise.all([
     supabase
       .from("people")
-      .select("id, full_name, level, cross_zone, engagement_stage")
+      .select("id, full_name, level, cross_zone, engagement_stage, status")
       .is("deleted_at", null)
       .order("full_name", { ascending: true }),
     supabase
       .from("profiles")
-      .select("id, full_name, username, personal_level, assigned_cross_zone")
+      .select("id, full_name, username, personal_level, assigned_cross_zone, role")
       .eq("approval_status", "approved")
       .eq("status", "Active")
       .order("full_name", { ascending: true, nullsFirst: false }),
@@ -813,6 +813,8 @@ export async function getAllUnifiedAttendanceSubjects(
       level: (p.level as string | null) ?? null,
       cross_zone: (p.cross_zone as string | null) ?? null,
       engagement_stage: (p.engagement_stage as string | null) ?? null,
+      person_status: (p.status as string | null) ?? null,
+      role: null,
       source: "person",
     });
   }
@@ -830,6 +832,8 @@ export async function getAllUnifiedAttendanceSubjects(
       level: (pr.personal_level as string | null) ?? null,
       cross_zone: (pr.assigned_cross_zone as string | null) ?? null,
       engagement_stage: "Minister",
+      person_status: null,
+      role: (pr.role as string | null) ?? null,
       source: "minister",
     });
   }

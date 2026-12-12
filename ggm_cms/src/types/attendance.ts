@@ -139,6 +139,8 @@ export interface UnifiedAttendanceSubject {
   level: string | null;
   cross_zone: string | null;
   engagement_stage: string | null;
+  person_status?: string | null;
+  role?: string | null;
   source: "person" | "minister";
 }
 

@@ -86,6 +86,10 @@ import {
   canMarkAttendance,
   canReopenAttendanceEvent,
 } from "@/lib/auth/permissions";
+import {
+  recordAttendanceSearchPerf,
+  recordCacheAccess,
+} from "@/lib/perf/logger";
 import { cn } from "@/lib/utils";
 import { LEVELS } from "@/types/people";
 import {
@@ -154,6 +158,70 @@ const PRESENT_FILTER_OPTIONS = [
 type PresentFilter = (typeof PRESENT_FILTER_OPTIONS)[number];
 
 const PRESENT_GROUPS_STORAGE_KEY = "attendance:present-groups:desktop";
+const RECENT_SEARCHES_STORAGE_KEY = "attendance:recent-searches";
+const MAX_RECENT_SEARCHES = 6;
+const MAX_RECENTLY_ADDED = 5;
+const SUPABASE_SEARCH_DEBOUNCE_MS = 320;
+
+function readInitialRecentSearches(): UnifiedAttendanceSubject[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_SEARCHES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as UnifiedAttendanceSubject[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function filterLocalAttendanceSubjects(
+  subjects: UnifiedAttendanceSubject[],
+  rawQuery: string,
+  options: {
+    includePeople: boolean;
+    includeMinisters: boolean;
+    includeMembers: boolean;
+  }
+): UnifiedAttendanceSubject[] {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return [];
+  const { includePeople, includeMinisters, includeMembers } = options;
+  if (!includePeople && !includeMinisters && !includeMembers) return [];
+
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const startsWithMatches: UnifiedAttendanceSubject[] = [];
+  const containsMatches: UnifiedAttendanceSubject[] = [];
+
+  for (const subj of subjects) {
+    if (subj.source === "person") {
+      if (!includePeople && !includeMembers) continue;
+      if (!includePeople && includeMembers && subj.person_status !== "Member") {
+        continue;
+      }
+    } else {
+      if (!includeMinisters && !includeMembers) continue;
+      if (includeMinisters && !includeMembers && subj.role === "member") {
+        continue;
+      }
+      if (!includeMinisters && includeMembers && subj.role !== "member") {
+        continue;
+      }
+    }
+
+    const nameLower = subj.name.toLowerCase();
+    const matchesAllTokens = tokens.every((t) => nameLower.includes(t));
+    if (!matchesAllTokens) continue;
+
+    if (nameLower.startsWith(q)) {
+      startsWithMatches.push(subj);
+    } else {
+      containsMatches.push(subj);
+    }
+  }
+
+  return [...startsWithMatches, ...containsMatches].slice(0, 50);
+}
 
 interface AttendanceWorkspaceProps {
   userRole: UserRole;
@@ -286,12 +354,15 @@ export function AttendanceWorkspace({
   const [includeMembers, setIncludeMembers] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState("");
   const searchInputRef = React.useRef<HTMLInputElement>(null);
-  const [searchResults, setSearchResults] = React.useState<
-    UnifiedAttendanceSubject[]
-  >([]);
   const [preloadedSubjects, setPreloadedSubjects] = React.useState<
     UnifiedAttendanceSubject[]
   >([]);
+  const [recentSearches, setRecentSearches] = React.useState<
+    UnifiedAttendanceSubject[]
+  >(readInitialRecentSearches);
+  const [broaderSearchResults, setBroaderSearchResults] = React.useState<
+    UnifiedAttendanceSubject[] | null
+  >(null);
   const [isSearching, setIsSearching] = React.useState(false);
   const [queue, setQueue] = React.useState<UnifiedAttendanceSubject[]>([]);
   const [isSubmittingQueue, setIsSubmittingQueue] = React.useState(false);
@@ -356,8 +427,11 @@ export function AttendanceWorkspace({
       const cached = await idbGetCache<UnifiedAttendanceSubject[]>(
         "attendance:subjects"
       );
-      if (!cancelled && cached?.data) {
+      if (!cancelled && cached?.data && cached.data.length > 0) {
         setPreloadedSubjects(cached.data);
+        recordCacheAccess(true, "attendance:subjects", 1);
+      } else {
+        recordCacheAccess(false, "attendance:subjects", 0);
       }
       const res = await fetchAttendanceSubjectDirectoryAction();
       if (!cancelled && res.success && res.data) {
@@ -471,32 +545,116 @@ export function AttendanceWorkspace({
     statusMessage: "Attendance Updated",
   });
 
-  // Search unified database only when a search query is entered
+  // Primary: Instant local in-memory filtering; Supabase fallback only when local dataset is insufficient or explicitly requested
   const trimmedSearch = searchQuery.trim();
+
+  const localSearchResults = React.useMemo(() => {
+    if (!activeEvent || !trimmedSearch || preloadedSubjects.length === 0) {
+      return [];
+    }
+    return filterLocalAttendanceSubjects(preloadedSubjects, trimmedSearch, {
+      includePeople,
+      includeMinisters,
+      includeMembers,
+    });
+  }, [
+    activeEvent,
+    trimmedSearch,
+    preloadedSubjects,
+    includePeople,
+    includeMinisters,
+    includeMembers,
+  ]);
+
+  const searchResults = broaderSearchResults ?? localSearchResults;
+
   React.useEffect(() => {
-    if (!activeEvent || !trimmedSearch) {
+    if (!activeEvent || !trimmedSearch || broaderSearchResults !== null) {
       return;
     }
+
+    if (preloadedSubjects.length > 0) {
+      const start = performance.now();
+      const matched = filterLocalAttendanceSubjects(
+        preloadedSubjects,
+        trimmedSearch,
+        {
+          includePeople,
+          includeMinisters,
+          includeMembers,
+        }
+      );
+      const durationMs = performance.now() - start;
+      recordAttendanceSearchPerf({
+        durationMs,
+        resultsReturned: matched.length,
+        cacheHit: true,
+      });
+      recordCacheAccess(true, "attendance:search", 1);
+      return;
+    }
+
+    // Fallback to Supabase only when local dataset is insufficient (debounced >= 300ms)
     let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearching(true);
+      const start = performance.now();
       const res = await searchAttendanceSubjectsAction(trimmedSearch, {
         includePeople,
         includeMinisters,
         includeMembers,
       });
+      const durationMs = performance.now() - start;
       if (cancelled) return;
       setIsSearching(false);
       if (res.success && res.data) {
-        setSearchResults(res.data);
+        setBroaderSearchResults(res.data);
+        recordAttendanceSearchPerf({
+          durationMs,
+          resultsReturned: res.data.length,
+          cacheHit: false,
+        });
+        recordCacheAccess(false, "attendance:search", 0);
       }
-    }, 220);
+    }, SUPABASE_SEARCH_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeEvent, trimmedSearch, includePeople, includeMinisters, includeMembers]);
+  }, [
+    activeEvent,
+    trimmedSearch,
+    preloadedSubjects,
+    broaderSearchResults,
+    includePeople,
+    includeMinisters,
+    includeMembers,
+  ]);
+
+  async function handleBroaderSupabaseSearch() {
+    if (!activeEvent || !trimmedSearch) return;
+    setIsSearching(true);
+    const start = performance.now();
+    const res = await searchAttendanceSubjectsAction(trimmedSearch, {
+      includePeople,
+      includeMinisters,
+      includeMembers,
+    });
+    const durationMs = performance.now() - start;
+    setIsSearching(false);
+    if (res.success && res.data) {
+      setBroaderSearchResults(res.data);
+      recordAttendanceSearchPerf({
+        durationMs,
+        resultsReturned: res.data.length,
+        cacheHit: false,
+      });
+      recordCacheAccess(false, "attendance:search", 0);
+    } else {
+      toast.error(res.error ?? "Failed to search database.");
+    }
+  }
 
   async function handleOpenSundayService(
     targetDate = sundayDate,
@@ -986,8 +1144,29 @@ export function AttendanceWorkspace({
       if (prev.some((r) => r.id === res.data!.record.id)) return prev;
       return [res.data!.record, ...prev];
     });
+    const newSubject: UnifiedAttendanceSubject = {
+      subject_key: `person:${res.data.personId}`,
+      person_id: res.data.personId,
+      profile_id: null,
+      name: res.data.record.person_name,
+      level: res.data.record.level,
+      cross_zone: res.data.record.cross_zone,
+      engagement_stage: res.data.record.engagement_stage,
+      person_status: "Community",
+      role: null,
+      source: "person",
+    };
+    setPreloadedSubjects((prev) => {
+      if (prev.some((s) => s.subject_key === newSubject.subject_key)) {
+        return prev;
+      }
+      const next = [newSubject, ...prev];
+      void idbSetCache("attendance:subjects", next);
+      return next;
+    });
     setIsQuickAddOpen(false);
     setSearchQuery("");
+    setBroaderSearchResults(null);
     toast.success(`${visitorName.trim()} added (Pending Profile) and marked present.`);
   }
 
@@ -1063,19 +1242,45 @@ export function AttendanceWorkspace({
     });
   }
 
+  function recordRecentSearch(subject: UnifiedAttendanceSubject) {
+    setRecentSearches((prev) => {
+      const next = [
+        subject,
+        ...prev.filter((item) => item.subject_key !== subject.subject_key),
+      ].slice(0, MAX_RECENT_SEARCHES);
+      try {
+        window.localStorage.setItem(
+          RECENT_SEARCHES_STORAGE_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }
+
   function handleQueueFromSearch(subject: UnifiedAttendanceSubject) {
     if (!canCheckIn) return;
+    recordRecentSearch(subject);
     if (recordBySubjectKey.has(subject.subject_key)) return;
     if (queueKeys.has(subject.subject_key)) {
       setIsSearchSheetOpen(false);
       setSearchQuery("");
+      setBroaderSearchResults(null);
       return;
     }
     setQueue((prev) => [...prev, subject]);
     setIsSearchSheetOpen(false);
     setSearchQuery("");
+    setBroaderSearchResults(null);
     toast.success(`${subject.name} added to queue.`);
   }
+
+  const recentlyAddedRecords = React.useMemo(
+    () => records.slice(0, MAX_RECENTLY_ADDED),
+    [records]
+  );
 
   async function handleMarkQueuePresent() {
     if (!activeEvent || queue.length === 0 || !canCheckIn) return;
@@ -1333,7 +1538,12 @@ export function AttendanceWorkspace({
             <Input
               ref={searchInputRef}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                if (broaderSearchResults !== null) {
+                  setBroaderSearchResults(null);
+                }
+              }}
               onKeyDown={(e) => {
                 if (!searchResults.length) return;
                 if (e.key === "ArrowDown") {
@@ -1376,7 +1586,7 @@ export function AttendanceWorkspace({
                 type="button"
                 onClick={() => {
                   setSearchQuery("");
-                  setSearchResults([]);
+                  setBroaderSearchResults(null);
                   searchInputRef.current?.focus();
                 }}
                 aria-label="Clear search"
@@ -1389,23 +1599,127 @@ export function AttendanceWorkspace({
           </div>
 
           {!trimmedSearch ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Type a name to search and select attendees.
-            </p>
+            <div className="space-y-4">
+              {recentlyAddedRecords.length === 0 &&
+              recentSearches.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted-foreground">
+                  Type a name to search and select attendees.
+                </p>
+              ) : (
+                <>
+                  {recentSearches.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Recent Searches
+                      </p>
+                      <div className="space-y-1">
+                        {recentSearches.map((subject) => {
+                          const isAlreadyPresent = recordBySubjectKey.has(
+                            subject.subject_key
+                          );
+                          const isQueued = queueKeys.has(subject.subject_key);
+                          return (
+                            <button
+                              key={`recent-search-${subject.subject_key}`}
+                              type="button"
+                              disabled={isAlreadyPresent || !canCheckIn}
+                              onClick={() => handleQueueFromSearch(subject)}
+                              className={cn(
+                                "flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors",
+                                isAlreadyPresent
+                                  ? "cursor-default border-emerald-500/30 bg-emerald-500/10"
+                                  : isQueued
+                                    ? "cursor-default border-primary bg-primary/10"
+                                    : "cursor-pointer border-border bg-background hover:border-primary/50 hover:bg-accent/40"
+                              )}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium">
+                                  {subject.name}
+                                </p>
+                                <p className="truncate text-[11px] text-muted-foreground">
+                                  {subject.level ?? "No Level"} &bull;{" "}
+                                  {subject.cross_zone ?? "No Cross Zone"}
+                                </p>
+                              </div>
+                              {isAlreadyPresent ? (
+                                <Badge className="shrink-0 bg-emerald-500 text-white hover:bg-emerald-500">
+                                  Present
+                                </Badge>
+                              ) : isQueued ? (
+                                <Badge className="shrink-0">Queued</Badge>
+                              ) : (
+                                <span className="shrink-0 text-xs font-medium text-primary">
+                                  Select
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {recentlyAddedRecords.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Recently Added
+                      </p>
+                      <div className="space-y-1">
+                        {recentlyAddedRecords.map((rec) => (
+                          <div
+                            key={`recent-added-${rec.id}`}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium">
+                                {rec.person_name}
+                              </p>
+                              <p className="truncate text-[11px] text-muted-foreground">
+                                {rec.level ?? "No Level"} &bull;{" "}
+                                {rec.cross_zone ?? "No Cross Zone"}
+                              </p>
+                            </div>
+                            <Badge className="shrink-0 bg-emerald-500 text-white hover:bg-emerald-500">
+                              <Check className="mr-1 h-3 w-3" />
+                              Present
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           ) : isSearching ? (
             <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Searching...
+              Searching database...
             </div>
           ) : searchResults.length === 0 ? (
             <div className="space-y-3 py-6 text-center">
               <p className="text-xs text-muted-foreground">
                 No matching people found for &ldquo;{trimmedSearch}&rdquo;.
               </p>
-              <Button type="button" size="sm" onClick={openQuickAddModal}>
-                <Plus className="h-4 w-4" />
-                Quick Add Visitor
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {broaderSearchResults === null &&
+                  preloadedSubjects.length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleBroaderSupabaseSearch()}
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                      Search Database
+                    </Button>
+                  )}
+                <Button type="button" size="sm" onClick={openQuickAddModal}>
+                  <Plus className="h-4 w-4" />
+                  Quick Add Visitor
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-2">
@@ -1467,16 +1781,35 @@ export function AttendanceWorkspace({
                   );
                 })}
               </div>
-              <div className="flex justify-end pt-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={openQuickAddModal}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Quick Add Visitor
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-muted-foreground">
+                  {broaderSearchResults !== null
+                    ? `${searchResults.length} from database`
+                    : `${searchResults.length} instant local matches`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {broaderSearchResults === null &&
+                    preloadedSubjects.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void handleBroaderSupabaseSearch()}
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                        Search Database
+                      </Button>
+                    )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={openQuickAddModal}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Quick Add Visitor
+                  </Button>
+                </div>
               </div>
             </div>
           )}
