@@ -9,6 +9,7 @@ import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getGatheringReportsData } from "@/lib/supabase/gatherings";
 import { getReportBuilderConfig } from "@/app/(dashboard)/reports/builder-actions";
+import { getReportPageLayoutData } from "@/app/(dashboard)/reports/custom-builder-actions";
 import type { ReportFilters } from "@/types/reports";
 
 async function ChurchLevelReportsContent() {
@@ -47,9 +48,10 @@ async function ChurchLevelReportsContent() {
     action_step: "all",
   };
 
-  const [initialData, builderConfig] = await Promise.all([
+  const [initialData, builderConfig, reportLayout] = await Promise.all([
     getGatheringReportsData(supabase, profile, initialFilters),
     getReportBuilderConfig(supabase),
+    getReportPageLayoutData(supabase, "church-levels"),
   ]);
 
   return (
@@ -59,6 +61,7 @@ async function ChurchLevelReportsContent() {
       scopeLabel={scope.scopeLabel}
       lockedLevel={scope.lockedLevel}
       widgetConfig={builderConfig.gatherings}
+      reportLayout={reportLayout}
       userRole={profile.role}
     />
   );

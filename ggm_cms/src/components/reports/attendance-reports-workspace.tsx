@@ -32,7 +32,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DynamicReportSections,
+  getWidgetThemeBorderClass,
+} from "@/components/reports/dynamic-report-sections";
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
+import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
+import {
+  getDefaultPageConfig,
+  type ReportPageConfig,
+  type UnifiedReportWidgetConfig,
+} from "@/lib/reports/report-registry";
+import type { UserRole } from "@/types/auth";
 import { fetchAttendanceReportsAction } from "@/app/(dashboard)/attendance/actions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { idbGetCache, idbSetCache } from "@/lib/offline/idb";
@@ -63,13 +74,24 @@ interface AttendanceReportsWorkspaceProps {
   initialData: AttendanceReportData;
   initialFilters: Pick<ReportFilters, "month" | "year">;
   scopeLabel: string;
+  userRole?: UserRole;
+  reportLayout?: {
+    pageConfig: ReportPageConfig;
+    customResults: Record<string, BuilderWidgetResult>;
+  };
 }
 
 export function AttendanceReportsWorkspace({
   initialData,
   initialFilters,
   scopeLabel,
+  userRole = "admin",
+  reportLayout,
 }: AttendanceReportsWorkspaceProps) {
+  const effectiveLayout = reportLayout ?? {
+    pageConfig: getDefaultPageConfig("attendance"),
+    customResults: {},
+  };
   const currentYear = new Date().getFullYear();
   const years = React.useMemo(
     () => [currentYear - 2, currentYear - 1, currentYear, currentYear + 1],
@@ -236,191 +258,214 @@ export function AttendanceReportsWorkspace({
         </Badge>
       </div>
 
-      {/* 1. Sunday Service Trends */}
-      <section aria-label="Sunday Service Trends" className="space-y-3">
-        <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <Church className="h-3.5 w-3.5 text-primary" />
-          Sunday Service Trends
-        </h2>
-        <Card>
-          <CardContent className="pt-4">
-            {data.sundayTrends.length === 0 ? (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                No Sunday Service check-ins recorded for this period.
-              </p>
-            ) : (
-              <div className="h-[220px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={data.sundayTrends}
-                    margin={{ top: 8, right: 12, left: -16, bottom: 8 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: "0.5rem",
-                        fontSize: "12px",
-                      }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="count"
-                      name="Sunday Attendance"
-                      stroke="#2563eb"
-                      strokeWidth={2.5}
-                      dot={{ r: 3 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* 2. Gathering Attendance & 3. Special Event Attendance */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Sparkles className="h-4 w-4 text-primary" />
-              Gathering Attendance
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 pt-0">
-            {data.gatheringTotals.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                No Gathering attendance recorded for this period.
-              </p>
-            ) : (
-              data.gatheringTotals.map((g) => (
-                <div
-                  key={g.title}
-                  className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
-                >
-                  <div>
-                    <p className="text-sm font-medium">
-                      {g.level ?? g.title}
+      <DynamicReportSections
+        pageConfig={effectiveLayout.pageConfig}
+        userRole={userRole}
+        customResults={effectiveLayout.customResults}
+        renderSystemWidget={(widget: UnifiedReportWidgetConfig) => {
+          const themeClass = getWidgetThemeBorderClass(widget.colorTheme);
+          if (widget.systemKey === "sunday_service_trends") {
+            return (
+              <Card className={themeClass}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                    <Church className="h-4 w-4 text-primary" />
+                    {widget.title}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-2">
+                  {data.sundayTrends.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-muted-foreground">
+                      No Sunday Service check-ins recorded for this period.
                     </p>
-                    {g.gathering_type && (
-                      <p className="text-[11px] text-muted-foreground">
-                        {g.gathering_type}
-                      </p>
-                    )}
-                  </div>
-                  <span className="text-base font-bold tabular-nums">
-                    {g.count.toLocaleString()}
-                  </span>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+                  ) : (
+                    <div className="h-[220px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart
+                          data={data.sundayTrends}
+                          margin={{ top: 8, right: 12, left: -16, bottom: 8 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                          <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                          <Tooltip
+                            contentStyle={{
+                              borderRadius: "0.5rem",
+                              fontSize: "12px",
+                            }}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="count"
+                            name="Sunday Attendance"
+                            stroke="#2563eb"
+                            strokeWidth={2.5}
+                            dot={{ r: 3 }}
+                          />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          }
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Star className="h-4 w-4 text-primary" />
-              Special Event Attendance
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 pt-0">
-            {data.specialEventTotals.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                No Special Event attendance recorded for this period.
-              </p>
-            ) : (
-              data.specialEventTotals.map((ev) => (
-                <div
-                  key={`${ev.title}-${ev.event_date}`}
-                  className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
-                >
-                  <div>
-                    <p className="text-sm font-medium">{ev.title}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {ev.event_date}
+          if (widget.systemKey === "gathering_attendance") {
+            return (
+              <Card className={themeClass}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    {widget.title}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 pt-0">
+                  {data.gatheringTotals.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-muted-foreground">
+                      No Gathering attendance recorded for this period.
                     </p>
+                  ) : (
+                    data.gatheringTotals.map((g) => (
+                      <div
+                        key={g.title}
+                        className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
+                      >
+                        <div>
+                          <p className="text-sm font-medium">
+                            {g.level ?? g.title}
+                          </p>
+                          {g.gathering_type && (
+                            <p className="text-[11px] text-muted-foreground">
+                              {g.gathering_type}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-base font-bold tabular-nums">
+                          {g.count.toLocaleString()}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            );
+          }
+
+          if (widget.systemKey === "special_event_attendance") {
+            return (
+              <Card className={themeClass}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                    <Star className="h-4 w-4 text-primary" />
+                    {widget.title}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 pt-0">
+                  {data.specialEventTotals.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-muted-foreground">
+                      No Special Event attendance recorded for this period.
+                    </p>
+                  ) : (
+                    data.specialEventTotals.map((ev) => (
+                      <div
+                        key={`${ev.title}-${ev.event_date}`}
+                        className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
+                      >
+                        <div>
+                          <p className="text-sm font-medium">{ev.title}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {ev.event_date}
+                          </p>
+                        </div>
+                        <span className="text-base font-bold tabular-nums">
+                          {ev.count.toLocaleString()}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            );
+          }
+
+          if (widget.systemKey === "attendance_by_level") {
+            return (
+              <Card className={themeClass}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold">
+                    {widget.title}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-2">
+                  <div className="h-[220px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={data.byLevel}
+                        margin={{ top: 8, right: 12, left: -16, bottom: 20 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                        <XAxis
+                          dataKey="level"
+                          tick={{ fontSize: 10 }}
+                          interval={0}
+                        />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          contentStyle={{
+                            borderRadius: "0.5rem",
+                            fontSize: "12px",
+                          }}
+                        />
+                        <Bar
+                          dataKey="count"
+                          name="Present"
+                          fill="#2563eb"
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
-                  <span className="text-base font-bold tabular-nums">
-                    {ev.count.toLocaleString()}
-                  </span>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                </CardContent>
+              </Card>
+            );
+          }
 
-      {/* 4. Attendance By Level & 5. Attendance By Church */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">
-              Attendance By Level
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <div className="h-[220px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={data.byLevel}
-                  margin={{ top: 8, right: 12, left: -16, bottom: 20 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
-                  <XAxis
-                    dataKey="level"
-                    tick={{ fontSize: 10 }}
-                    interval={0}
-                  />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: "0.5rem",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar
-                    dataKey="count"
-                    name="Present"
-                    fill="#2563eb"
-                    radius={[4, 4, 0, 0]}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
+          if (widget.systemKey === "attendance_by_church") {
+            return (
+              <Card className={themeClass}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                    <Building2 className="h-4 w-4 text-primary" />
+                    {widget.title}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 pt-2">
+                  {data.byChurch.length === 0 ? (
+                    <p className="py-10 text-center text-xs text-muted-foreground">
+                      No church-linked check-ins recorded for this period.
+                    </p>
+                  ) : (
+                    data.byChurch.map((c) => (
+                      <div
+                        key={c.church}
+                        className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
+                      >
+                        <span className="text-sm font-medium">{c.church}</span>
+                        <span className="text-base font-bold tabular-nums">
+                          {c.count.toLocaleString()}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+            );
+          }
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Building2 className="h-4 w-4 text-primary" />
-              Attendance By Church
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 pt-2">
-            {data.byChurch.length === 0 ? (
-              <p className="py-10 text-center text-xs text-muted-foreground">
-                No church-linked check-ins recorded for this period.
-              </p>
-            ) : (
-              data.byChurch.map((c) => (
-                <div
-                  key={c.church}
-                  className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
-                >
-                  <span className="text-sm font-medium">{c.church}</span>
-                  <span className="text-base font-bold tabular-nums">
-                    {c.count.toLocaleString()}
-                  </span>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+          return null;
+        }}
+      />
     </div>
   );
 }

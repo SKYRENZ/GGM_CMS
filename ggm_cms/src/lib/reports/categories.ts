@@ -1,8 +1,9 @@
 export interface ReportCategoryDef {
-  id: "cross-zones" | "gatherings" | "attendance";
+  id: "cross-zones" | "gatherings" | "attendance" | "builder";
   label: string;
   href: string;
   description: string;
+  adminOnly?: boolean;
 }
 
 export const REPORT_CATEGORIES: readonly ReportCategoryDef[] = [
@@ -26,5 +27,13 @@ export const REPORT_CATEGORIES: readonly ReportCategoryDef[] = [
     href: "/reports/attendance",
     description:
       "Sunday Service trends, Gathering attendance, Special Events, and attendance by Level & Church.",
+  },
+  {
+    id: "builder",
+    label: "Report Builder",
+    href: "/reports/builder",
+    description:
+      "Visual drag-and-drop dashboard builder for custom metrics, charts, and saved reports.",
+    adminOnly: true,
   },
 ];

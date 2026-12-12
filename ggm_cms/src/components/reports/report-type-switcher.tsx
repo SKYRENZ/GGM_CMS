@@ -16,19 +16,24 @@ import {
 
 interface ReportTypeSwitcherProps {
   currentCategory: ReportCategoryDef["id"];
+  isAdmin?: boolean;
 }
 
 export function ReportTypeSwitcher({
   currentCategory,
+  isAdmin = false,
 }: ReportTypeSwitcherProps) {
   const router = useRouter();
+  const visibleCategories = REPORT_CATEGORIES.filter(
+    (c) => !c.adminOnly || isAdmin || c.id === currentCategory
+  );
 
   return (
     <div className="lg:hidden">
       <Select
         value={currentCategory}
         onValueChange={(value) => {
-          const target = REPORT_CATEGORIES.find((c) => c.id === value);
+          const target = visibleCategories.find((c) => c.id === value);
           if (target) {
             router.push(target.href);
           }
@@ -41,7 +46,7 @@ export function ReportTypeSwitcher({
           <SelectValue placeholder="Select Report Type" />
         </SelectTrigger>
         <SelectContent>
-          {REPORT_CATEGORIES.map((category) => (
+          {visibleCategories.map((category) => (
             <SelectItem key={category.id} value={category.id}>
               {category.label}
             </SelectItem>

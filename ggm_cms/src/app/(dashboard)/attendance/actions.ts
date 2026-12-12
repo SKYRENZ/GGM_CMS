@@ -236,6 +236,8 @@ export async function searchAttendanceSubjectsAction(
     includePeople?: boolean;
     includeMinisters?: boolean;
     includeMembers?: boolean;
+    crossZone?: string;
+    levelBucket?: string;
   } = {}
 ): Promise<AttendanceActionResult<UnifiedAttendanceSubject[]>> {
   try {

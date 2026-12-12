@@ -257,7 +257,9 @@ function SidebarContent({
 
                 {reportsExpanded && (
                   <div className="ml-4 space-y-1 border-l border-border pl-3">
-                    {REPORT_CATEGORIES.map((sub) => {
+                    {REPORT_CATEGORIES.filter(
+                      (sub) => !sub.adminOnly || isAdmin
+                    ).map((sub) => {
                       const subActive = pathname.startsWith(sub.href);
                       return (
                         <Link
