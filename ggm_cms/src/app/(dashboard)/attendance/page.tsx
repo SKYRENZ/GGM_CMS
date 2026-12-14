@@ -45,6 +45,9 @@ async function AttendanceContent() {
   return (
     <AttendanceWorkspace
       userRole={profile.role}
+      assignedCrossZone={profile.assigned_cross_zone}
+      assignedMinistry={profile.assigned_ministry ?? null}
+      assignedLevel={profile.assigned_level ?? null}
       initialEvents={initialEvents}
       initialSpecialEvents={initialSpecialEvents}
       initialDate={initialDate}

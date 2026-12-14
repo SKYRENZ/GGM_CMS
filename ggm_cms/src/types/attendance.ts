@@ -102,6 +102,8 @@ export interface AttendanceEvent {
   event_scope: SpecialEventScope | null;
   special_event_type: string | null;
   event_owner: string | null;
+  owner_type?: "church_wide" | "church" | "cross_zone" | "church_level" | null;
+  owner_id?: string | null;
   event_date: string;
   description: string | null;
   status: AttendanceEventStatus;
@@ -165,15 +167,74 @@ export interface AttendanceEventHistory {
   created_at: string;
 }
 
+export interface FinishedAttendanceEventItem {
+  id: string;
+  title: string;
+  event_type: AttendanceEventType;
+  level: string | null;
+  gathering_type: string | null;
+  event_scope: SpecialEventScope | null;
+  special_event_type: string | null;
+  event_owner: string | null;
+  owner_type?: "church_wide" | "church" | "cross_zone" | "church_level" | null;
+  owner_id?: string | null;
+  event_date: string;
+  status: AttendanceEventStatus;
+  count: number;
+}
+
+export interface GatheringAttendanceDateItem {
+  eventId: string;
+  title: string;
+  event_date: string;
+  label: string;
+  count: number;
+}
+
+export interface GatheringAttendanceGroup {
+  level: string;
+  gathering_type: string | null;
+  totalCount: number;
+  dates: GatheringAttendanceDateItem[];
+}
+
+export interface SpecialEventReportItem {
+  id: string;
+  title: string;
+  event_date: string;
+  special_event_type: string | null;
+  event_scope: SpecialEventScope | null;
+  event_owner: string | null;
+  status: AttendanceEventStatus;
+  count: number;
+  churches: string[];
+  crossZones: string[];
+}
+
+export interface LevelAttendeeItem {
+  recordId: string;
+  eventId: string;
+  eventTitle: string;
+  eventDate: string;
+  eventType: AttendanceEventType;
+  personName: string;
+  level: string | null;
+  crossZone: string | null;
+  checkInMethod: CheckInMethod;
+  checkedInAt: string;
+}
+
 export interface AttendanceReportData {
   sundayTrends: Array<{ date: string; label: string; count: number }>;
+  finishedEvents: FinishedAttendanceEventItem[];
   gatheringTotals: Array<{
     title: string;
     level: string | null;
     gathering_type: string | null;
     count: number;
   }>;
-  specialEventTotals: Array<{ title: string; event_date: string; count: number }>;
+  gatheringGroups: GatheringAttendanceGroup[];
+  specialEventTotals: SpecialEventReportItem[];
   byLevel: Array<{ level: string; count: number }>;
   byChurch: Array<{ church: string; count: number }>;
   totalCheckIns: number;

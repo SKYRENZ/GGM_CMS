@@ -17,6 +17,11 @@ export interface SatelliteChurch {
   id: string;
   name: string;
   location: string;
+  map_x?: number | null;
+  map_y?: number | null;
+  map_lat?: number | null;
+  map_lng?: number | null;
+  theme_color?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -29,6 +34,10 @@ export interface CrossZoneRecord {
   leader_id?: string | null;
   leader_name?: string | null;
   leader_names?: string[];
+  map_x?: number | null;
+  map_y?: number | null;
+  map_lat?: number | null;
+  map_lng?: number | null;
   sort_order: number;
   is_active: boolean;
   created_at: string;

@@ -40,7 +40,7 @@ import {
   ACCOUNT_STATUSES,
   ASSIGNED_MINISTRIES,
   ROLE_LABELS,
-  USER_ROLES,
+  ACCOUNT_ROLES,
   type AccountStatus,
   type AssignedMinistry,
   type UserProfile,
@@ -444,7 +444,7 @@ export function MinistersWorkspace({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Roles</SelectItem>
-              {USER_ROLES.map((r) => (
+              {ACCOUNT_ROLES.map((r) => (
                 <SelectItem key={r} value={r}>
                   {ROLE_LABELS[r]}
                 </SelectItem>
@@ -610,7 +610,7 @@ export function MinistersWorkspace({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All Roles</SelectItem>
-                      {USER_ROLES.map((r) => (
+                      {ACCOUNT_ROLES.map((r) => (
                         <SelectItem key={r} value={r}>
                           {ROLE_LABELS[r]}
                         </SelectItem>

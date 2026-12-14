@@ -10,6 +10,7 @@ import type { SatelliteChurchWithZones } from "@/types/people";
 import {
   canCreateSpecialEvent,
   canManageClosedAttendanceEvent,
+  canManageSpecialEventScopeAndOwner,
   canMarkAttendance,
   canReopenAttendanceEvent,
   canViewAttendance,
@@ -24,11 +25,13 @@ import {
   ensureAttendanceEventSession,
   getAllUnifiedAttendanceSubjects,
   getArchivedAttendanceEvents,
+  getAttendanceAttendeesByLevel,
   getAttendanceEventHistory,
   getAttendanceEvents,
   getAttendanceReportsData,
   getEventAttendanceRecords,
   getSpecialEvents,
+  getSpecialEventsDirectory,
   markAttendanceBatchCheckIn,
   markAttendanceCheckIn,
   quickAddVisitorAndCheckIn,
@@ -42,9 +45,12 @@ import type {
   AttendanceEvent,
   AttendanceEventHistory,
   AttendanceEventType,
+  AttendanceLevelBucket,
   AttendanceRecord,
   AttendanceReportData,
   CheckInMethod,
+  LevelAttendeeItem,
+  SpecialEventReportItem,
   SpecialEventScope,
   SpecialEventStatus,
   UnifiedAttendanceSubject,
@@ -148,7 +154,7 @@ export async function createSpecialEventAction(input: {
     if (!canCreateSpecialEvent(profile.role)) {
       return {
         success: false,
-        error: "Only Admins and Pastors can create Special Events.",
+        error: "You do not have permission to create Special Events.",
       };
     }
     if (!input.title.trim()) {
@@ -162,6 +168,19 @@ export async function createSpecialEventAction(input: {
     }
     if (input.eventScope !== "Church-wide" && !input.eventOwner?.trim()) {
       return { success: false, error: "Event owner is required for this scope." };
+    }
+    if (
+      !canManageSpecialEventScopeAndOwner(
+        profile,
+        input.eventScope,
+        input.eventOwner
+      )
+    ) {
+      return {
+        success: false,
+        error:
+          "You can only create Special Events within your assigned ministry or Cross Zone scope.",
+      };
     }
     const supabase = await createServerSupabaseClient();
     const { event, isDuplicate } = await createSpecialAttendanceEvent(supabase, {
@@ -829,6 +848,55 @@ export async function fetchAttendanceReportsAction(
         err instanceof Error
           ? err.message
           : "Failed to load attendance reports.",
+    };
+  }
+}
+
+export async function fetchAttendanceAttendeesByLevelAction(
+  filters: Pick<ReportFilters, "month" | "year">,
+  level: AttendanceLevelBucket
+): Promise<AttendanceActionResult<LevelAttendeeItem[]>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const data = await getAttendanceAttendeesByLevel(supabase, filters, level);
+    return { success: true, data };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to load attendees for level.",
+    };
+  }
+}
+
+export async function fetchSpecialEventsDirectoryAction(): Promise<
+  AttendanceActionResult<{
+    events: SpecialEventReportItem[];
+    churches: string[];
+    crossZones: string[];
+  }>
+> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const data = await getSpecialEventsDirectory(supabase);
+    return { success: true, data };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to load special events directory.",
     };
   }
 }

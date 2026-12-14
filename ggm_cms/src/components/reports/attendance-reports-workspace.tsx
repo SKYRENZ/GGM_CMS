@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import {
   Building2,
+  CheckCircle2,
   Church,
   ExternalLink,
+  Eye,
   Loader2,
   Sparkles,
   Star,
@@ -52,7 +54,18 @@ import {
   recordReportDiagnostics,
   trackClientQuery,
 } from "@/lib/perf/logger";
-import type { AttendanceReportData } from "@/types/attendance";
+import {
+  AttendanceEventDetailsDialog,
+  formatReportDate,
+  LevelAttendeesDialog,
+  SpecialEventsDirectoryDialog,
+  type AttendanceDetailsEventTarget,
+} from "@/components/reports/attendance-report-modals";
+import {
+  ATTENDANCE_GATHERING_LEVELS,
+  type AttendanceLevelBucket,
+  type AttendanceReportData,
+} from "@/types/attendance";
 import type { ReportFilters } from "@/types/reports";
 
 const MONTHS = [
@@ -101,6 +114,13 @@ export function AttendanceReportsWorkspace({
   const [data, setData] = React.useState<AttendanceReportData>(initialData);
   const [filters, setFilters] = React.useState(initialFilters);
   const [isLoading, setIsLoading] = React.useState(false);
+  const [showAllFinished, setShowAllFinished] = React.useState(false);
+  const [selectedEvent, setSelectedEvent] =
+    React.useState<AttendanceDetailsEventTarget | null>(null);
+  const [selectedLevel, setSelectedLevel] =
+    React.useState<AttendanceLevelBucket | null>(null);
+  const [isSpecialDirectoryOpen, setIsSpecialDirectoryOpen] =
+    React.useState(false);
 
   React.useEffect(() => {
     const key = `reports:attendance:${initialFilters.year}:${initialFilters.month}`;
@@ -264,6 +284,76 @@ export function AttendanceReportsWorkspace({
         customResults={effectiveLayout.customResults}
         renderSystemWidget={(widget: UnifiedReportWidgetConfig) => {
           const themeClass = getWidgetThemeBorderClass(widget.colorTheme);
+          if (widget.systemKey === "finished_attendance") {
+            const finished = data.finishedEvents ?? [];
+            const visibleFinished = showAllFinished
+              ? finished
+              : finished.slice(0, 6);
+            return (
+              <Card className={themeClass}>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+                  <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                    <CheckCircle2 className="h-4 w-4 text-primary" />
+                    {widget.title}
+                  </CardTitle>
+                  {finished.length > 6 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => setShowAllFinished((prev) => !prev)}
+                    >
+                      {showAllFinished
+                        ? "Show Latest"
+                        : `Show All (${finished.length})`}
+                    </Button>
+                  )}
+                </CardHeader>
+                <CardContent className="pt-0">
+                  {finished.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-muted-foreground">
+                      No finished attendance events recorded for this period.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-border rounded-lg border border-border">
+                      {visibleFinished.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">
+                              {ev.title}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {formatReportDate(ev.event_date)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="text-sm font-bold tabular-nums">
+                              {ev.count.toLocaleString()}
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2.5 text-xs"
+                              onClick={() => setSelectedEvent(ev)}
+                            >
+                              <Eye className="mr-1 h-3.5 w-3.5" />
+                              View
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          }
+
           if (widget.systemKey === "sunday_service_trends") {
             return (
               <Card className={themeClass}>
@@ -312,6 +402,7 @@ export function AttendanceReportsWorkspace({
           }
 
           if (widget.systemKey === "gathering_attendance") {
+            const groups = data.gatheringGroups ?? [];
             return (
               <Card className={themeClass}>
                 <CardHeader className="pb-3">
@@ -320,11 +411,59 @@ export function AttendanceReportsWorkspace({
                     {widget.title}
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 pt-0">
-                  {data.gatheringTotals.length === 0 ? (
+                <CardContent className="space-y-3 pt-0">
+                  {groups.length === 0 && data.gatheringTotals.length === 0 ? (
                     <p className="py-6 text-center text-xs text-muted-foreground">
                       No Gathering attendance recorded for this period.
                     </p>
+                  ) : groups.length > 0 ? (
+                    groups.map((g) => (
+                      <div
+                        key={`${g.level}::${g.gathering_type ?? ""}`}
+                        className="rounded-lg border border-border bg-muted/20 p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-semibold">{g.level}</p>
+                            {g.gathering_type && (
+                              <p className="text-xs text-muted-foreground">
+                                {g.gathering_type}
+                              </p>
+                            )}
+                          </div>
+                          <Badge variant="secondary" className="tabular-nums">
+                            {g.totalCount.toLocaleString()}
+                          </Badge>
+                        </div>
+                        <div className="mt-2.5 divide-y divide-border/60 rounded-md border border-border/60 bg-background">
+                          {g.dates.map((d) => (
+                            <button
+                              key={d.eventId}
+                              type="button"
+                              onClick={() =>
+                                setSelectedEvent({
+                                  id: d.eventId,
+                                  title: d.title,
+                                  event_type: "gathering",
+                                  event_date: d.event_date,
+                                  level: g.level,
+                                  gathering_type: g.gathering_type,
+                                  count: d.count,
+                                })
+                              }
+                              className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/50"
+                            >
+                              <span className="text-muted-foreground">
+                                {d.label}
+                              </span>
+                              <span className="font-semibold tabular-nums">
+                                {d.count.toLocaleString()}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))
                   ) : (
                     data.gatheringTotals.map((g) => (
                       <div
@@ -353,34 +492,75 @@ export function AttendanceReportsWorkspace({
           }
 
           if (widget.systemKey === "special_event_attendance") {
+            const latestSpecialEvents = data.specialEventTotals.slice(0, 4);
+            const displayTitle =
+              widget.title === "Special Event Attendance"
+                ? "Recent Special Events"
+                : widget.title;
             return (
               <Card className={themeClass}>
-                <CardHeader className="pb-3">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
                   <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                     <Star className="h-4 w-4 text-primary" />
-                    {widget.title}
+                    {displayTitle}
                   </CardTitle>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setIsSpecialDirectoryOpen(true)}
+                  >
+                    View All
+                  </Button>
                 </CardHeader>
                 <CardContent className="space-y-2 pt-0">
-                  {data.specialEventTotals.length === 0 ? (
+                  {latestSpecialEvents.length === 0 ? (
                     <p className="py-6 text-center text-xs text-muted-foreground">
                       No Special Event attendance recorded for this period.
                     </p>
                   ) : (
-                    data.specialEventTotals.map((ev) => (
+                    latestSpecialEvents.map((ev) => (
                       <div
-                        key={`${ev.title}-${ev.event_date}`}
-                        className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5"
+                        key={ev.id || `${ev.title}-${ev.event_date}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2.5"
                       >
-                        <div>
-                          <p className="text-sm font-medium">{ev.title}</p>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">
+                            {ev.title}
+                          </p>
                           <p className="text-[11px] text-muted-foreground">
-                            {ev.event_date}
+                            {formatReportDate(ev.event_date)}
                           </p>
                         </div>
-                        <span className="text-base font-bold tabular-nums">
-                          {ev.count.toLocaleString()}
-                        </span>
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-base font-bold tabular-nums">
+                            {ev.count.toLocaleString()}
+                          </span>
+                          {ev.id && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-xs"
+                              onClick={() =>
+                                setSelectedEvent({
+                                  id: ev.id,
+                                  title: ev.title,
+                                  event_type: "special_event",
+                                  event_date: ev.event_date,
+                                  special_event_type: ev.special_event_type,
+                                  event_scope: ev.event_scope,
+                                  event_owner: ev.event_owner,
+                                  status: ev.status,
+                                  count: ev.count,
+                                })
+                              }
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     ))
                   )}
@@ -392,10 +572,13 @@ export function AttendanceReportsWorkspace({
           if (widget.systemKey === "attendance_by_level") {
             return (
               <Card className={themeClass}>
-                <CardHeader className="pb-2">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="text-sm font-semibold">
                     {widget.title}
                   </CardTitle>
+                  <span className="text-[11px] text-muted-foreground">
+                    Click a bar to view attendees
+                  </span>
                 </CardHeader>
                 <CardContent className="pt-2">
                   <div className="h-[220px] w-full">
@@ -422,6 +605,28 @@ export function AttendanceReportsWorkspace({
                           name="Present"
                           fill="#2563eb"
                           radius={[4, 4, 0, 0]}
+                          className="cursor-pointer"
+                          onClick={(barData) => {
+                            const lvl = (
+                              barData as unknown as {
+                                level?: string;
+                                payload?: { level?: string };
+                              }
+                            )?.level ??
+                              (
+                                barData as unknown as {
+                                  payload?: { level?: string };
+                                }
+                              )?.payload?.level;
+                            if (
+                              lvl &&
+                              (
+                                ATTENDANCE_GATHERING_LEVELS as readonly string[]
+                              ).includes(lvl)
+                            ) {
+                              setSelectedLevel(lvl as AttendanceLevelBucket);
+                            }
+                          }}
                         />
                       </BarChart>
                     </ResponsiveContainer>
@@ -464,6 +669,39 @@ export function AttendanceReportsWorkspace({
           }
 
           return null;
+        }}
+      />
+
+      <AttendanceEventDetailsDialog
+        key={`event-${selectedEvent?.id ?? "closed"}`}
+        event={selectedEvent}
+        open={Boolean(selectedEvent)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedEvent(null);
+        }}
+      />
+
+      <LevelAttendeesDialog
+        key={`level-${selectedLevel ?? "closed"}`}
+        level={selectedLevel}
+        filters={filters}
+        open={Boolean(selectedLevel)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedLevel(null);
+        }}
+        onSelectEvent={(ev) => {
+          setSelectedLevel(null);
+          setSelectedEvent(ev);
+        }}
+      />
+
+      <SpecialEventsDirectoryDialog
+        key={`dir-${isSpecialDirectoryOpen ? "open" : "closed"}`}
+        open={isSpecialDirectoryOpen}
+        onOpenChange={setIsSpecialDirectoryOpen}
+        onViewEvent={(ev) => {
+          setIsSpecialDirectoryOpen(false);
+          setSelectedEvent(ev);
         }}
       />
     </div>

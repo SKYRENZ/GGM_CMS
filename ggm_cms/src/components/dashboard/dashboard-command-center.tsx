@@ -28,6 +28,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CROSS_ZONES } from "@/types/people";
+import { DashboardMapWorkspace } from "@/components/dashboard/dashboard-map-workspace";
+import type { DashboardMinistryMapData } from "@/lib/supabase/dashboard-map";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 import { canModifyRecords, getCreatableRoles } from "@/lib/auth/permissions";
 
@@ -70,10 +72,12 @@ const MinisterFormModal = dynamic(
 
 interface DashboardCommandCenterProps {
   profile: UserProfile;
+  mapData?: DashboardMinistryMapData;
 }
 
 export function DashboardCommandCenter({
   profile,
+  mapData,
 }: DashboardCommandCenterProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -174,7 +178,7 @@ export function DashboardCommandCenter({
   const canAddMinister = getCreatableRoles(profile.role).length > 0;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 sm:space-y-6">
+    <div className="mx-auto max-w-6xl space-y-5 sm:space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-1">
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -275,6 +279,11 @@ export function DashboardCommandCenter({
           </div>
         )}
       </div>
+
+      {/* Ministry Operations Map */}
+      {mapData && (
+        <DashboardMapWorkspace data={mapData} userRole={profile.role} />
+      )}
 
       {/* Lazy-loaded Recent Activity */}
       <DashboardRecentActivity />

@@ -251,6 +251,9 @@ function filterLocalAttendanceSubjects(
 
 interface AttendanceWorkspaceProps {
   userRole: UserRole;
+  assignedCrossZone?: string | null;
+  assignedMinistry?: string | null;
+  assignedLevel?: string | null;
   initialEvents: AttendanceEvent[];
   initialSpecialEvents?: AttendanceEvent[];
   initialDate: string;
@@ -260,6 +263,9 @@ interface AttendanceWorkspaceProps {
 
 export function AttendanceWorkspace({
   userRole,
+  assignedCrossZone = null,
+  assignedMinistry = null,
+  assignedLevel = null,
   initialEvents,
   initialSpecialEvents,
   initialDate,
@@ -3178,7 +3184,7 @@ export function AttendanceWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* Create Special Event Dialog (Admin / Pastor only) */}
+      {/* Create Special Event Dialog */}
       <CreateSpecialEventModal
         key={isCreateSpecialOpen ? "open" : "closed"}
         open={isCreateSpecialOpen}
@@ -3186,6 +3192,10 @@ export function AttendanceWorkspace({
         initialDate={initialDate}
         churches={churches}
         crossZones={crossZones}
+        userRole={userRole}
+        assignedCrossZone={assignedCrossZone}
+        assignedMinistry={assignedMinistry}
+        assignedLevel={assignedLevel}
         isSubmitting={isCreatingSpecial}
         onSubmit={(values) => handleCreateSpecialEvent(values, false)}
       />

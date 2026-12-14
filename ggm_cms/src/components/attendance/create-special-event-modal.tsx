@@ -19,13 +19,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { getAllowedSpecialEventScopes } from "@/lib/auth/permissions";
 import {
-  SPECIAL_EVENT_SCOPES,
   SPECIAL_EVENT_STATUSES,
   SPECIAL_EVENT_TYPES,
   type SpecialEventScope,
   type SpecialEventStatus,
 } from "@/types/attendance";
+import type { UserRole } from "@/types/auth";
 import { LEVELS } from "@/types/people";
 
 export interface CreateSpecialEventFormValues {
@@ -43,6 +44,10 @@ interface CreateSpecialEventModalProps {
   initialDate: string;
   churches: string[];
   crossZones: string[];
+  userRole?: UserRole;
+  assignedCrossZone?: string | null;
+  assignedMinistry?: string | null;
+  assignedLevel?: string | null;
   isSubmitting: boolean;
   onSubmit: (values: CreateSpecialEventFormValues) => Promise<void> | void;
 }
@@ -58,16 +63,36 @@ export function CreateSpecialEventModal({
   initialDate,
   churches,
   crossZones,
+  userRole = "admin",
+  assignedCrossZone = null,
+  assignedMinistry = null,
+  assignedLevel = null,
   isSubmitting,
   onSubmit,
 }: CreateSpecialEventModalProps) {
+  const allowedScopes = React.useMemo(
+    () => getAllowedSpecialEventScopes(userRole),
+    [userRole]
+  );
+  const defaultScope: SpecialEventScope = allowedScopes[0] ?? "Church-wide";
+  const isLevelLocked =
+    userRole === "level_pastor" || userRole === "level_head";
+  const isZoneLocked = userRole === "cross_zone_leader";
+  const lockedLevelOwner = assignedMinistry || assignedLevel || "Youth";
+  const lockedZoneOwner = assignedCrossZone || crossZones[0] || "";
+
   const [title, setTitle] = React.useState("");
   const [eventTypeOption, setEventTypeOption] =
     React.useState<string>("Christmas Party");
   const [customEventType, setCustomEventType] = React.useState("");
   const [eventScope, setEventScope] =
-    React.useState<SpecialEventScope>("Church-wide");
-  const [eventOwner, setEventOwner] = React.useState("All Churches");
+    React.useState<SpecialEventScope>(defaultScope);
+  const [eventOwner, setEventOwner] = React.useState(() => {
+    if (defaultScope === "Church-wide") return "All Churches";
+    if (defaultScope === "Church") return churches[0] ?? "";
+    if (defaultScope === "Cross Zone") return lockedZoneOwner;
+    return lockedLevelOwner;
+  });
   const [eventDate, setEventDate] = React.useState(initialDate);
   const [status, setStatus] = React.useState<SpecialEventStatus>("Open");
 
@@ -163,6 +188,7 @@ export function CreateSpecialEventModal({
               </Label>
               <Select
                 value={eventScope}
+                disabled={allowedScopes.length <= 1}
                 onValueChange={(val) =>
                   handleScopeChange(val as SpecialEventScope)
                 }
@@ -171,7 +197,7 @@ export function CreateSpecialEventModal({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SPECIAL_EVENT_SCOPES.map((scope) => (
+                  {allowedScopes.map((scope) => (
                     <SelectItem key={scope} value={scope}>
                       {scope}
                     </SelectItem>
@@ -232,7 +258,14 @@ export function CreateSpecialEventModal({
                 />
               )
             ) : eventScope === "Cross Zone" ? (
-              crossZones.length > 0 ? (
+              isZoneLocked ? (
+                <Input
+                  id="special-event-owner"
+                  value={eventOwner}
+                  disabled
+                  readOnly
+                />
+              ) : crossZones.length > 0 ? (
                 <Select value={eventOwner} onValueChange={setEventOwner}>
                   <SelectTrigger id="special-event-owner">
                     <SelectValue placeholder="Select Cross Zone" />
@@ -254,6 +287,13 @@ export function CreateSpecialEventModal({
                   required
                 />
               )
+            ) : isLevelLocked ? (
+              <Input
+                id="special-event-owner"
+                value={eventOwner}
+                disabled
+                readOnly
+              />
             ) : (
               <Select value={eventOwner} onValueChange={setEventOwner}>
                 <SelectTrigger id="special-event-owner">

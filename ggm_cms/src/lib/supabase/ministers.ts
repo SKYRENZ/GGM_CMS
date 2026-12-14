@@ -35,6 +35,7 @@ async function queryMinisterAccounts(
     .from("profiles")
     .select(PROFILE_SELECT_COLUMNS)
     .eq("approval_status", "approved")
+    .neq("role", "member")
     .order("created_at", { ascending: false });
 
   if (filters.cross_zone && filters.cross_zone !== "all") {
@@ -122,7 +123,8 @@ async function queryMinisterSummaryStats(
   const { data, error } = await supabase
     .from("profiles")
     .select("status")
-    .eq("approval_status", "approved");
+    .eq("approval_status", "approved")
+    .neq("role", "member");
 
   if (error) {
     throw new Error(`Failed to load minister summary: ${error.message}`);

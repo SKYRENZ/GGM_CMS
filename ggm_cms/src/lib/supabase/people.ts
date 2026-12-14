@@ -334,6 +334,33 @@ export async function softDeletePerson(
   }
 }
 
+export async function hardDeletePersonWithRelatedRecords(
+  supabase: SupabaseClient,
+  id: string
+): Promise<void> {
+  const relatedTables = [
+    "person_action_steps",
+    "gathering_attendance",
+    "gathering_members",
+    "attendance_records",
+    "ministry_notes",
+  ] as const;
+
+  for (const table of relatedTables) {
+    const { error } = await supabase.from(table).delete().eq("person_id", id);
+    if (error && error.code !== "42P01") {
+      throw new Error(
+        `Failed to remove related ${table} records: ${error.message}`
+      );
+    }
+  }
+
+  const { error } = await supabase.from("people").delete().eq("id", id);
+  if (error) {
+    throw new Error(`Failed to permanently delete person: ${error.message}`);
+  }
+}
+
 export async function getPersonActionSteps(
   supabase: SupabaseClient,
   personId: string

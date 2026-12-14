@@ -1,3 +1,4 @@
+import type { SpecialEventScope } from "@/types/attendance";
 import type { UserProfile, UserRole } from "@/types/auth";
 import {
   isActionStepWithinEditWindow,
@@ -17,7 +18,6 @@ const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
     "cross_zone_leader",
     "leader",
     "usher",
-    "member",
   ],
   pastor: [
     "level_pastor",
@@ -25,15 +25,18 @@ const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
     "cross_zone_leader",
     "leader",
     "usher",
-    "member",
   ],
-  level_pastor: ["leader", "member"],
-  level_head: ["leader", "member"],
-  cross_zone_leader: ["leader", "member"],
-  leader: ["member"],
+  level_pastor: ["leader"],
+  level_head: ["leader"],
+  cross_zone_leader: ["leader"],
+  leader: [],
   usher: [],
   member: [],
 };
+
+export function canPromotePersonToAccount(role: UserRole): boolean {
+  return role === "admin" || role === "pastor";
+}
 
 /**
  * Returns the roles the given actor role is allowed to create or assign.
@@ -129,7 +132,63 @@ export function canMarkAttendance(role: UserRole): boolean {
 }
 
 export function canCreateSpecialEvent(role: UserRole): boolean {
-  return role === "admin" || role === "pastor";
+  return (
+    role === "admin" ||
+    role === "pastor" ||
+    role === "level_pastor" ||
+    role === "level_head" ||
+    role === "cross_zone_leader"
+  );
+}
+
+export function getAllowedSpecialEventScopes(
+  role: UserRole
+): SpecialEventScope[] {
+  if (role === "admin" || role === "pastor") {
+    return ["Church-wide", "Church", "Cross Zone", "Church Level"];
+  }
+  if (role === "level_pastor" || role === "level_head") {
+    return ["Church Level"];
+  }
+  if (role === "cross_zone_leader") {
+    return ["Cross Zone"];
+  }
+  return [];
+}
+
+export function canManageSpecialEventScopeAndOwner(
+  profile: Pick<
+    UserProfile,
+    "role" | "assigned_cross_zone" | "assigned_level"
+  > & { assigned_ministry?: UserProfile["assigned_ministry"] },
+  eventScope: SpecialEventScope | null | undefined,
+  eventOwner: string | null | undefined
+): boolean {
+  if (profile.role === "admin" || profile.role === "pastor") return true;
+  if (!eventScope) return false;
+
+  if (profile.role === "level_pastor" || profile.role === "level_head") {
+    if (eventScope !== "Church Level") return false;
+    const assigned = profile.assigned_ministry ?? profile.assigned_level;
+    if (!assigned || !eventOwner) return false;
+    if (assigned === "Adult & Young Adult") {
+      return (
+        eventOwner === "Adult & Young Adult" ||
+        eventOwner === "Adult" ||
+        eventOwner === "Young Adult"
+      );
+    }
+    return eventOwner === assigned;
+  }
+
+  if (profile.role === "cross_zone_leader") {
+    if (eventScope !== "Cross Zone") return false;
+    return Boolean(
+      profile.assigned_cross_zone && eventOwner === profile.assigned_cross_zone
+    );
+  }
+
+  return false;
 }
 
 export function canReopenAttendanceEvent(role: UserRole): boolean {

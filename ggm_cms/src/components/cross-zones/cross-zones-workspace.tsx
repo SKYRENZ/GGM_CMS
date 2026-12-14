@@ -39,6 +39,7 @@ import { MonthlySummaryTab } from "@/components/cross-zones/monthly-summary-tab"
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
 import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
 import { DeletePersonDialog } from "@/components/cross-zones/delete-person-dialog";
+import { PromotePersonModal } from "@/components/cross-zones/promote-person-modal";
 import {
   ListFooterControls,
   ListScrollViewport,
@@ -66,6 +67,7 @@ import {
   canEditPeopleRecord,
   canManageChurches,
   canModifyRecords,
+  canPromotePersonToAccount,
 } from "@/lib/auth/permissions";
 import {
   fetchChurchesWithZonesAction,
@@ -163,6 +165,14 @@ export function CrossZonesWorkspace({
   const [viewingPerson, setViewingPerson] = React.useState<Person | null>(null);
   const [deletingPerson, setDeletingPerson] = React.useState<Person | null>(
     null
+  );
+  const [promotingPerson, setPromotingPerson] = React.useState<Person | null>(
+    null
+  );
+  const canPromote = canPromotePersonToAccount(userRole);
+  const promoteZoneOptions = React.useMemo(
+    () => churches.flatMap((c) => c.cross_zones.map((z) => z.name)),
+    [churches]
   );
 
   React.useEffect(() => {
@@ -873,6 +883,9 @@ export function CrossZonesWorkspace({
               onView={(person) => setViewingPerson(person)}
               onEdit={handleOpenEdit}
               onDelete={(person) => setDeletingPerson(person)}
+              onPromote={
+                canPromote ? (person) => setPromotingPerson(person) : undefined
+              }
             />
           </ListScrollViewport>
 
@@ -1058,6 +1071,20 @@ export function CrossZonesWorkspace({
         open={Boolean(deletingPerson)}
         onOpenChange={(open) => {
           if (!open) setDeletingPerson(null);
+        }}
+        onSuccess={loadPeople}
+        isAdmin={userRole === "admin"}
+      />
+
+      {/* Promote Person to System Account Modal */}
+      <PromotePersonModal
+        key={promotingPerson?.id ?? "closed"}
+        person={promotingPerson}
+        actorRole={userRole}
+        crossZones={promoteZoneOptions}
+        open={Boolean(promotingPerson)}
+        onOpenChange={(open) => {
+          if (!open) setPromotingPerson(null);
         }}
         onSuccess={loadPeople}
       />

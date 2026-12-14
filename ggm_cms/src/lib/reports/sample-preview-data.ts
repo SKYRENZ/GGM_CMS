@@ -92,6 +92,14 @@ const SAMPLE_BY_SYSTEM_KEY: Record<string, BuilderWidgetResult> = {
       { label: "Week 4", value: 183 },
     ],
   },
+  finished_attendance: {
+    total: 342,
+    rows: [
+      { label: "Sunday Service (Dec 14)", value: 195 },
+      { label: "JGEN Proof Service (Dec 13)", value: 68 },
+      { label: "Christmas Party (Dec 10)", value: 79 },
+    ],
+  },
   sunday_service_trends: {
     total: 840,
     rows: [
