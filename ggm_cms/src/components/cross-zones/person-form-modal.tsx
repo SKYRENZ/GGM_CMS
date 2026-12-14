@@ -40,6 +40,7 @@ import {
   updatePersonAction,
 } from "@/app/(dashboard)/cross-zones/actions";
 import { useSyncStatus } from "@/components/providers/query-provider";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
 import { cn } from "@/lib/utils";
 
 interface PersonFormModalProps {
@@ -130,6 +131,7 @@ export function PersonFormModal({
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const { runWithBackgroundSync } = useSyncStatus();
+  const { isSandboxMode, addSandboxPerson, updateSandboxPerson } = useTutorial();
 
   function updateField<K extends keyof PersonFormValues>(
     key: K,
@@ -179,6 +181,26 @@ export function PersonFormModal({
 
     setIsSubmitting(true);
     const data = parsed.data;
+
+    if (isSandboxMode) {
+      if (isEditing && person) {
+        updateSandboxPerson(person.id, data);
+      } else {
+        const created = addSandboxPerson(data, defaultCrossZone ?? "Bethel");
+        if (onCreatedPerson) {
+          await onCreatedPerson(created);
+        }
+      }
+      onSuccess();
+      setIsSubmitting(false);
+      toast.success(
+        isEditing
+          ? `${data.full_name} updated in Tutorial Sandbox.`
+          : `${data.full_name} added in Tutorial Sandbox (not saved to production).`
+      );
+      onOpenChange(false);
+      return;
+    }
 
     const res = await runWithBackgroundSync({
       action: () =>

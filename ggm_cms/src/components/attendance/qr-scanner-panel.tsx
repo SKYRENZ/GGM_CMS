@@ -21,6 +21,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { checkInByQrAction } from "@/app/(dashboard)/attendance/actions";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { SANDBOX_QR_DEMO_CODES } from "@/lib/tutorials/tutorial-sandbox";
 import { parseAttendanceQrPayload } from "@/lib/attendance/qr";
 import { cn } from "@/lib/utils";
 import type {
@@ -112,6 +114,7 @@ export function QrScannerPanel({
   onOptimisticQrCheckIn,
   onRecordSynced,
 }: QrScannerPanelProps) {
+  const { isSandboxMode, sandboxSubjects } = useTutorial();
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
   const streamRef = React.useRef<MediaStream | null>(null);
@@ -314,6 +317,40 @@ export function QrScannerPanel({
         return;
       }
 
+      if (isSandboxMode) {
+        const demoCode = SANDBOX_QR_DEMO_CODES.find(
+          (c) => c.token.toLowerCase() === trimmed.toLowerCase()
+        );
+        const demoSubject = demoCode
+          ? sandboxSubjects.find((s) => s.subject_key === demoCode.subjectKey)
+          : sandboxSubjects.find((s) => s.subject_key === trimmed);
+
+        if (demoSubject) {
+          const already = records.some(
+            (r) =>
+              (demoSubject.person_id && r.person_id === demoSubject.person_id) ||
+              r.person_name === demoSubject.name
+          );
+          const nowIso = new Date().toISOString();
+          pushOutcome({
+            id: `${Date.now()}-${demoSubject.subject_key}`,
+            status: already ? "already_present" : "checked_in",
+            name: demoSubject.name,
+            level: demoSubject.level,
+            crossZone: demoSubject.cross_zone,
+            checkedInAt: nowIso,
+          });
+          if (!already) {
+            onOptimisticQrCheckIn(demoSubject, trimmed);
+          }
+          return;
+        }
+        const msg = "Demo QR not recognized. Tap a Demo QR Code below.";
+        setScanError(msg);
+        toast.error(msg);
+        return;
+      }
+
       // 4. Fallback to server lookup only if not yet in local directory cache
       setIsFallbackFetching(true);
       try {
@@ -345,10 +382,12 @@ export function QrScannerPanel({
     [
       disabled,
       eventId,
+      isSandboxMode,
       onOptimisticQrCheckIn,
       onRecordSynced,
       pushOutcome,
       records,
+      sandboxSubjects,
       subjectByKey,
     ]
   );
@@ -483,31 +522,59 @@ export function QrScannerPanel({
   );
 
   const hardwareInput = (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!manualInput.trim()) return;
-        void handleQrDetected(manualInput);
-        setManualInput("");
-      }}
-      className="flex items-center gap-2"
-    >
-      <Input
-        value={manualInput}
-        onChange={(e) => setManualInput(e.target.value)}
-        placeholder="USB/Bluetooth scanner or paste QR ID..."
-        disabled={disabled}
-        className="h-9 text-xs"
-      />
-      <Button
-        type="submit"
-        size="sm"
-        variant="outline"
-        disabled={disabled || !manualInput.trim()}
+    <div className="space-y-2">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!manualInput.trim()) return;
+          void handleQrDetected(manualInput);
+          setManualInput("");
+        }}
+        className="flex items-center gap-2"
       >
-        Scan
-      </Button>
-    </form>
+        <Input
+          value={manualInput}
+          onChange={(e) => setManualInput(e.target.value)}
+          placeholder="USB/Bluetooth scanner or paste QR ID..."
+          disabled={disabled}
+          className="h-9 text-xs"
+        />
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={disabled || !manualInput.trim()}
+        >
+          Scan
+        </Button>
+      </form>
+      {isSandboxMode && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5">
+          <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+            Demo QR Codes (Tutorial Sandbox)
+          </p>
+          <p className="mt-0.5 text-[10px] text-amber-700/90 dark:text-amber-300/80">
+            Click a demo QR badge to simulate a scan without saving to production:
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {SANDBOX_QR_DEMO_CODES.map((demo) => (
+              <Button
+                key={demo.token}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                className="h-7 gap-1 border-amber-500/40 bg-background/80 text-[11px]"
+                onClick={() => void handleQrDetected(demo.token)}
+              >
+                <QrCode className="h-3 w-3 text-primary" />
+                {demo.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 
   const recentScansList = (

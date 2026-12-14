@@ -28,6 +28,7 @@ import { REPORT_CATEGORIES } from "@/lib/reports/categories";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { TutorialProvider } from "@/components/tutorials/tutorial-provider";
 import { AdminDebugOverlay } from "@/components/administration/admin-debug-overlay";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
@@ -233,6 +234,7 @@ function SidebarContent({
               <div key={item.href} className="space-y-1">
                 <button
                   type="button"
+                  data-tour="nav-reports"
                   onClick={() =>
                     setReportsToggled((prev) => !(prev ?? isReportsRoute))
                   }
@@ -287,6 +289,17 @@ function SidebarContent({
             <Link
               key={item.href}
               href={isReportsItem ? "/reports/cross-zones" : item.href}
+              data-tour={
+                item.href === "/cross-zones"
+                  ? "nav-cross-zones"
+                  : item.href === "/church-levels"
+                    ? "nav-church-levels"
+                    : item.href === "/attendance"
+                      ? "nav-attendance"
+                      : item.href === "/reports"
+                        ? "nav-reports"
+                        : undefined
+              }
               onClick={onNavigate}
               title={collapsed ? item.label : undefined}
               aria-label={item.label}
@@ -451,7 +464,8 @@ export function DashboardShell({
   const [collapsed, setCollapsed] = React.useState(false);
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <TutorialProvider userId={profile?.id ?? "guest"}>
+      <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop Sidebar (Expanded or Compact Icon Rail) */}
       <aside
         className={cn(
@@ -531,6 +545,7 @@ export function DashboardShell({
         </main>
       </div>
       <AdminDebugOverlay isAdmin={profile?.role === "admin"} />
-    </div>
+      </div>
+    </TutorialProvider>
   );
 }

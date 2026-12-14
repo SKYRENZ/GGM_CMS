@@ -253,7 +253,10 @@ export function DashboardMapWorkspace({
       </nav>
 
       {/* Map + Right Sidebar */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div
+        data-tour="dash-map"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-12"
+      >
         <div className="lg:col-span-8">
           <PhilippinesMinistryMap
             churches={churchesState}

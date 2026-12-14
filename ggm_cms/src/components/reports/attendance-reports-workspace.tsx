@@ -39,6 +39,8 @@ import {
   getWidgetThemeBorderClass,
 } from "@/components/reports/dynamic-report-sections";
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
+import { StartTourButton } from "@/components/tutorials/start-tour-button";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
 import {
   getDefaultPageConfig,
@@ -136,6 +138,7 @@ export function AttendanceReportsWorkspace({
 
   const applyFilters = React.useCallback(
     async (next: Pick<ReportFilters, "month" | "year">) => {
+      emitTutorialAction("rep:apply_filters");
       setFilters(next);
       const start = performance.now();
       const cacheKey = `reports:attendance:${next.year}:${next.month}`;
@@ -212,19 +215,25 @@ export function AttendanceReportsWorkspace({
           <p className="mt-1 text-sm text-muted-foreground">{scopeLabel}</p>
         </div>
 
-        <Button size="sm" variant="outline" asChild>
-          <Link href="/attendance">
-            Open Attendance
-            <ExternalLink className="h-3.5 w-3.5" />
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          <StartTourButton tourId="reports" />
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/attendance">
+              Open Attendance
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/* Mobile Report Type Dropdown */}
       <ReportTypeSwitcher currentCategory="attendance" />
 
       {/* Period Filters */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div
+        data-tour="rep-filters"
+        className="flex flex-wrap items-center gap-2.5"
+      >
         <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
           <Select
             value={String(filters.month)}
@@ -317,7 +326,7 @@ export function AttendanceReportsWorkspace({
                     </p>
                   ) : (
                     <div className="divide-y divide-border rounded-lg border border-border">
-                      {visibleFinished.map((ev) => (
+                      {visibleFinished.map((ev, idx) => (
                         <div
                           key={ev.id}
                           className="flex items-center justify-between gap-3 px-3.5 py-2.5"
@@ -338,8 +347,12 @@ export function AttendanceReportsWorkspace({
                               type="button"
                               size="sm"
                               variant="outline"
+                              data-tour={idx === 0 ? "rep-view-event" : undefined}
                               className="h-7 px-2.5 text-xs"
-                              onClick={() => setSelectedEvent(ev)}
+                              onClick={() => {
+                                emitTutorialAction("rep:view_names");
+                                setSelectedEvent(ev);
+                              }}
                             >
                               <Eye className="mr-1 h-3.5 w-3.5" />
                               View
@@ -509,7 +522,10 @@ export function AttendanceReportsWorkspace({
                     size="sm"
                     variant="outline"
                     className="h-7 px-2.5 text-xs"
-                    onClick={() => setIsSpecialDirectoryOpen(true)}
+                    onClick={() => {
+                      emitTutorialAction("rep:drill_down");
+                      setIsSpecialDirectoryOpen(true);
+                    }}
                   >
                     View All
                   </Button>
@@ -571,7 +587,7 @@ export function AttendanceReportsWorkspace({
 
           if (widget.systemKey === "attendance_by_level") {
             return (
-              <Card className={themeClass}>
+              <Card data-tour="rep-level-chart" className={themeClass}>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="text-sm font-semibold">
                     {widget.title}
@@ -625,6 +641,7 @@ export function AttendanceReportsWorkspace({
                               ).includes(lvl)
                             ) {
                               setSelectedLevel(lvl as AttendanceLevelBucket);
+                              emitTutorialAction("rep:drill_down");
                             }
                           }}
                         />

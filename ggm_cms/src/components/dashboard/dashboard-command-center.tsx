@@ -29,6 +29,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CROSS_ZONES } from "@/types/people";
 import { DashboardMapWorkspace } from "@/components/dashboard/dashboard-map-workspace";
+import { StartTourButton } from "@/components/tutorials/start-tour-button";
 import type { DashboardMinistryMapData } from "@/lib/supabase/dashboard-map";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 import { canModifyRecords, getCreatableRoles } from "@/lib/auth/permissions";
@@ -193,12 +194,15 @@ export function DashboardCommandCenter({
               {roleLabel} &bull; {scopeLabel}
             </p>
           </div>
-          {!canAddPerson && (
-            <Badge variant="outline" className="gap-1.5 py-1 text-xs">
-              <Lock className="h-3.5 w-3.5" />
-              View Only
-            </Badge>
-          )}
+          <div className="flex items-center gap-2">
+            {!canAddPerson && (
+              <Badge variant="outline" className="gap-1.5 py-1 text-xs">
+                <Lock className="h-3.5 w-3.5" />
+                View Only
+              </Badge>
+            )}
+            <StartTourButton tourId="onboarding" />
+          </div>
         </div>
       </div>
 

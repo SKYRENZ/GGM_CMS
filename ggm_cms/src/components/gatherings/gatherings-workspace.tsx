@@ -21,6 +21,9 @@ import {
   UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
+import { StartTourButton } from "@/components/tutorials/start-tour-button";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -116,6 +119,12 @@ export function GatheringsWorkspace({
 
   const [people, setPeople] =
     React.useState<GatheringPersonRow[]>(initialPeople);
+  const {
+    isSandboxMode,
+    sandboxPeople,
+    sandboxGatheringPeople,
+    addSandboxGatheringPerson,
+  } = useTutorial();
   const [isLoading, setIsLoading] = React.useState(false);
 
   // Transfer & Remove from Gathering modals
@@ -172,6 +181,11 @@ export function GatheringsWorkspace({
 
   const loadWorkspace = React.useCallback(
     async (gId: string) => {
+      if (isSandboxMode) {
+        setPeople(sandboxGatheringPeople);
+        setIsLoading(false);
+        return;
+      }
       const requestId = ++workspaceRequestIdRef.current;
       const totalStart = performance.now();
       const cacheKey = IDB_CACHE_KEYS.gatherings(gId, initialDate);
@@ -252,8 +266,24 @@ export function GatheringsWorkspace({
         stepDetails,
       });
     },
-    [initialDate]
+    [initialDate, isSandboxMode, sandboxGatheringPeople]
   );
+
+  React.useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      if (isSandboxMode) {
+        setPeople(sandboxGatheringPeople);
+        setIsLoading(false);
+      } else {
+        setPeople(initialPeople);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [isSandboxMode, sandboxGatheringPeople, initialPeople]);
 
   const loadNotes = React.useCallback(async (gId: string) => {
     setIsLoadingNotes(true);
@@ -299,6 +329,30 @@ export function GatheringsWorkspace({
   React.useEffect(() => {
     if (!isAddOpen) return;
     const trimmed = existingSearch.trim();
+    if (isSandboxMode) {
+      let active = true;
+      void Promise.resolve().then(() => {
+        if (!active) return;
+        const existingMemberIds = new Set(
+          sandboxGatheringPeople.map((p) => p.id)
+        );
+        const q = trimmed.toLowerCase();
+        setExistingResults(
+          sandboxPeople.filter((candidate) => {
+            if (existingMemberIds.has(candidate.id)) return false;
+            if (!q) return true;
+            return (
+              candidate.full_name.toLowerCase().includes(q) ||
+              (candidate.cross_zone ?? "").toLowerCase().includes(q)
+            );
+          })
+        );
+        setIsSearchingExisting(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
     let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearchingExisting(true);
@@ -319,10 +373,26 @@ export function GatheringsWorkspace({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isAddOpen, existingSearch, selectedGathering, people]);
+  }, [
+    isAddOpen,
+    existingSearch,
+    selectedGathering,
+    people,
+    isSandboxMode,
+    sandboxPeople,
+    sandboxGatheringPeople,
+  ]);
 
   async function handleSelectExistingPerson(person: Person) {
     if (!selectedGathering) return;
+    if (isSandboxMode) {
+      addSandboxGatheringPerson(person);
+      toast.success(
+        `Tutorial Sandbox: Added ${person.full_name} to ${selectedGathering.name} (not saved to production).`
+      );
+      setIsAddOpen(false);
+      return;
+    }
     setIsAdding(true);
     const res = await addExistingAttendeeToGatheringAction(
       selectedGathering.id,
@@ -528,12 +598,15 @@ export function GatheringsWorkspace({
           </p>
         </div>
 
-        {!canManage && (
-          <Badge variant="outline" className="w-fit gap-1.5">
-            <Lock className="h-3 w-3" />
-            View Only
-          </Badge>
-        )}
+        <div className="flex items-center gap-2">
+          {!canManage && (
+            <Badge variant="outline" className="w-fit gap-1.5">
+              <Lock className="h-3 w-3" />
+              View Only
+            </Badge>
+          )}
+          <StartTourButton tourId="church_levels" />
+        </div>
       </div>
 
       {/* Gathering Selector */}
@@ -631,7 +704,9 @@ export function GatheringsWorkspace({
             type="button"
             size="sm"
             variant="outline"
+            data-tour="cl-add-person"
             onClick={() => {
+              emitTutorialAction("cl:add_person");
               setExistingSearch("");
               setIsAddOpen(true);
             }}
@@ -1245,7 +1320,13 @@ export function GatheringsWorkspace({
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={existingSearch}
-                  onChange={(e) => setExistingSearch(e.target.value)}
+                  data-tour="cl-existing-search"
+                  onChange={(e) => {
+                    setExistingSearch(e.target.value);
+                    if (e.target.value.trim().length > 0) {
+                      emitTutorialAction("cl:add_from_cross_zone");
+                    }
+                  }}
                   placeholder="Search by Name, Cross Zone, or Mobile..."
                   className="pl-9"
                 />
@@ -1335,6 +1416,10 @@ export function GatheringsWorkspace({
         defaultLevel={selectedGathering?.levels[0] ?? "Youth"}
         onCreatedPerson={async (person) => {
           if (!selectedGathering) return;
+          if (isSandboxMode) {
+            addSandboxGatheringPerson(person);
+            return;
+          }
           await addExistingAttendeeToGatheringAction(
             selectedGathering.id,
             person.id
