@@ -12,6 +12,21 @@ export const USER_ROLES = [
 ] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+/**
+ * System account roles eligible for login access.
+ * Members belong to the People database and should not receive accounts by default.
+ */
+export const ACCOUNT_ROLES = [
+  "admin",
+  "pastor",
+  "level_pastor",
+  "level_head",
+  "cross_zone_leader",
+  "leader",
+  "usher",
+] as const;
+export type AccountRole = (typeof ACCOUNT_ROLES)[number];
+
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: "Admin",
   pastor: "Pastor",
@@ -117,6 +132,7 @@ export function getUserRoles(
 export const AUDIT_ACTIONS = [
   "Account Created",
   "Account Updated",
+  "Account Deleted",
   "Role Changed",
   "Password Reset",
   "Cross Zone Reassigned",
@@ -126,6 +142,7 @@ export const AUDIT_ACTIONS = [
   "Person Created",
   "Person Updated",
   "Person Deleted",
+  "Person Promoted",
   "Bulk Import",
   "Church Created",
   "Church Updated",

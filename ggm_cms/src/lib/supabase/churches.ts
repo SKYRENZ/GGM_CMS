@@ -6,11 +6,16 @@ import type {
   SatelliteChurchWithZones,
 } from "@/types/people";
 
-const CHURCH_COLUMNS = "id, name, location, is_active, created_at, updated_at";
+const CHURCH_COLUMNS_LEGACY =
+  "id, name, location, is_active, created_at, updated_at";
+const CHURCH_COLUMNS =
+  "id, name, location, map_x, map_y, theme_color, is_active, created_at, updated_at";
 const ZONE_COLUMNS_LEGACY =
   "id, name, satellite_church_id, sort_order, is_active, created_at, updated_at";
-const ZONE_COLUMNS =
+const ZONE_COLUMNS_NO_MAP =
   "id, name, satellite_church_id, leader_id, sort_order, is_active, created_at, updated_at";
+const ZONE_COLUMNS =
+  "id, name, satellite_church_id, leader_id, map_x, map_y, map_lat, map_lng, sort_order, is_active, created_at, updated_at";
 
 const FALLBACK_CHURCH_STRUCTURE: SatelliteChurchWithZones[] = [
   {
@@ -128,25 +133,49 @@ export async function getSatelliteChurchesWithZones(
     zonesQuery = zonesQuery.eq("is_active", true);
   }
 
-  const [{ data: churches, error: cErr }, primaryZonesRes] = await Promise.all([
+  const [primaryChurchesRes, primaryZonesRes] = await Promise.all([
     churchesQuery,
     zonesQuery,
   ]);
 
+  let churches = primaryChurchesRes.data as SatelliteChurch[] | null;
+  let cErr = primaryChurchesRes.error;
+  if (cErr && (cErr.message.includes("map_x") || cErr.message.includes("theme_color"))) {
+    let legacyChurchesQuery = supabase
+      .from("satellite_churches")
+      .select(CHURCH_COLUMNS_LEGACY)
+      .order("name", { ascending: true });
+    if (!options.includeArchived) {
+      legacyChurchesQuery = legacyChurchesQuery.eq("is_active", true);
+    }
+    const legacyChRes = await legacyChurchesQuery;
+    churches = legacyChRes.data as SatelliteChurch[] | null;
+    cErr = legacyChRes.error;
+  }
+
   let zones = primaryZonesRes.data as CrossZoneRecord[] | null;
   let zErr = primaryZonesRes.error;
 
-  // Graceful fallback if migration 026 (leader_id) has not yet been applied
-  if (zErr && zErr.message.includes("leader_id")) {
-    let legacyZonesQuery = supabase
+  // Graceful fallback if migration 038 (map_x/map_y) or 026 (leader_id) has not yet been applied
+  if (
+    zErr &&
+    (zErr.message.includes("map_lat") ||
+      zErr.message.includes("map_x") ||
+      zErr.message.includes("leader_id"))
+  ) {
+    let fallbackZonesQuery = supabase
       .from("cross_zones")
-      .select(ZONE_COLUMNS_LEGACY)
+      .select(
+        zErr.message.includes("leader_id")
+          ? ZONE_COLUMNS_LEGACY
+          : ZONE_COLUMNS_NO_MAP
+      )
       .order("sort_order", { ascending: true })
       .order("name", { ascending: true });
     if (!options.includeArchived) {
-      legacyZonesQuery = legacyZonesQuery.eq("is_active", true);
+      fallbackZonesQuery = fallbackZonesQuery.eq("is_active", true);
     }
-    const legacyRes = await legacyZonesQuery;
+    const legacyRes = await fallbackZonesQuery;
     zones = legacyRes.data as CrossZoneRecord[] | null;
     zErr = legacyRes.error;
   }

@@ -21,6 +21,7 @@ interface DeletePersonDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  isAdmin?: boolean;
 }
 
 export function DeletePersonDialog({
@@ -28,6 +29,7 @@ export function DeletePersonDialog({
   open,
   onOpenChange,
   onSuccess,
+  isAdmin = false,
 }: DeletePersonDialogProps) {
   const [isDeleting, setIsDeleting] = React.useState(false);
 
@@ -66,7 +68,9 @@ export function DeletePersonDialog({
             <span className="font-semibold text-foreground">
               {person?.cross_zone}
             </span>
-            ? This record will be archived and hidden from active lists.
+            {isAdmin
+              ? "? This will permanently delete this person and all related records (action steps, attendance records, and gathering memberships)."
+              : "? This record will be archived and hidden from active lists."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

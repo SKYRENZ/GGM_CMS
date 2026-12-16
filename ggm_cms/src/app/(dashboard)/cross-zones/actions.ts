@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import { withServerPerf } from "@/lib/perf/server";
 import {
@@ -47,6 +48,7 @@ import {
   getPersonActionStepById,
   getPersonActionSteps,
   getPersonById,
+  hardDeletePersonWithRelatedRecords,
   restorePersonActionStep,
   saveCrossZoneMonthlySummary,
   softDeletePerson,
@@ -296,7 +298,12 @@ export async function deletePersonAction(id: string): Promise<ActionResult> {
       };
     }
 
-    await softDeletePerson(supabase, id);
+    if (profile.role === "admin") {
+      const adminClient = createAdminSupabaseClient();
+      await hardDeletePersonWithRelatedRecords(adminClient ?? supabase, id);
+    } else {
+      await softDeletePerson(supabase, id);
+    }
     await recordAuditLog(supabase, {
       action: "Person Deleted",
       performedBy: profile.id,
@@ -1310,6 +1317,238 @@ export async function assignCrossZoneLeaderAction(
         err instanceof Error
           ? err.message
           : "Failed to assign Cross Zone Leader.",
+    };
+  }
+}
+
+export async function updateCrossZoneMapPositionAction(input: {
+  zoneId: string;
+  mapX: number | null;
+  mapY: number | null;
+}): Promise<ActionResult<{ id: string; map_x: number | null; map_y: number | null }>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (profile.role !== "admin") {
+      return {
+        success: false,
+        error: "Only Admins can edit Cross Zone map pin positions.",
+      };
+    }
+
+    if (
+      (input.mapX !== null && (input.mapX < -180 || input.mapX > 180)) ||
+      (input.mapY !== null && (input.mapY < -90 || input.mapY > 90))
+    ) {
+      return {
+        success: false,
+        error: "Map coordinates must be valid longitude/latitude values.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const admin = createAdminSupabaseClient();
+    const db = admin ?? supabase;
+
+    const { data, error } = await db
+      .from("cross_zones")
+      .update({
+        map_x: input.mapX,
+        map_y: input.mapY,
+        map_lat: input.mapY,
+        map_lng: input.mapX,
+      })
+      .eq("id", input.zoneId)
+      .select("id, map_x, map_y, map_lat, map_lng")
+      .single();
+
+    if (error && (error.message.includes("map_x") || error.message.includes("map_lat"))) {
+      // Fallback: persist pin coordinates in app_settings if migration 038 has not been applied yet
+      const { data: settingRow } = await db
+        .from("app_settings")
+        .select("value")
+        .eq("key", "cross_zone_map_pins")
+        .maybeSingle();
+
+      const existingPins =
+        settingRow?.value && typeof settingRow.value === "object"
+          ? { ...(settingRow.value as Record<string, { map_lat: number | null; map_lng: number | null }>) }
+          : {};
+
+      if (input.mapX === null || input.mapY === null) {
+        delete existingPins[input.zoneId];
+      } else {
+        existingPins[input.zoneId] = {
+          map_lat: input.mapY,
+          map_lng: input.mapX,
+        };
+      }
+
+      const { error: upsertErr } = await db.from("app_settings").upsert(
+        {
+          key: "cross_zone_map_pins",
+          value: existingPins,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" }
+      );
+
+      if (upsertErr) {
+        return { success: false, error: upsertErr.message };
+      }
+
+      revalidatePath("/");
+      revalidatePath("/cross-zones");
+      return {
+        success: true,
+        data: { id: input.zoneId, map_x: input.mapX, map_y: input.mapY },
+      };
+    }
+
+    if (error || !data) {
+      return {
+        success: false,
+        error: error?.message ?? "Failed to save pin position.",
+      };
+    }
+
+    revalidatePath("/");
+    revalidatePath("/cross-zones");
+    return {
+      success: true,
+      data: data as { id: string; map_x: number | null; map_y: number | null },
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to save pin position.",
+    };
+  }
+}
+
+export async function managePersonProgressAction(input: {
+  personId: string;
+  status: "Community" | "Person of Peace" | "Member";
+  level:
+    | "Adult"
+    | "Young Adult"
+    | "Singles"
+    | "Youth"
+    | "Bridging"
+    | "Kids";
+  cross_zone: string;
+}): Promise<ActionResult<Person>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to manage person progress.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("people")
+      .update({
+        status: input.status,
+        engagement_stage: input.status,
+        level: input.level,
+        cross_zone: input.cross_zone,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.personId)
+      .is("deleted_at", null)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      return {
+        success: false,
+        error: error?.message ?? "Failed to update person progress.",
+      };
+    }
+
+    invalidatePeopleCaches({
+      crossZone: (data as Person).cross_zone,
+      level: (data as Person).level,
+    });
+    revalidatePath("/cross-zones");
+    revalidatePath("/church-levels");
+    revalidatePath("/");
+    return { success: true, data: data as Person };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update person progress.",
+    };
+  }
+}
+
+export async function promoteChurchLevelPersonAction(input: {
+  personId: string;
+  mode: "level" | "role" | "special_role";
+  level?:
+    | "Adult"
+    | "Young Adult"
+    | "Singles"
+    | "Youth"
+    | "Bridging"
+    | "Kids";
+  leadershipRole?: string | null;
+  specialRoles?: string[];
+}): Promise<ActionResult<Person>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to promote this person.",
+      };
+    }
+
+    const patch: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (input.mode === "level" && input.level) {
+      patch.level = input.level;
+    } else if (input.mode === "role") {
+      patch.leadership_role = input.leadershipRole ?? null;
+    } else if (input.mode === "special_role") {
+      patch.special_roles = input.specialRoles ?? [];
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("people")
+      .update(patch)
+      .eq("id", input.personId)
+      .is("deleted_at", null)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      return {
+        success: false,
+        error: error?.message ?? "Failed to apply promotion.",
+      };
+    }
+
+    invalidatePeopleCaches({
+      crossZone: (data as Person).cross_zone,
+      level: (data as Person).level,
+    });
+    revalidatePath("/church-levels");
+    revalidatePath("/cross-zones");
+    revalidatePath("/");
+    return { success: true, data: data as Person };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to apply promotion.",
     };
   }
 }

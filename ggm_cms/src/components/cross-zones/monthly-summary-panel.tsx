@@ -23,6 +23,8 @@ import {
 } from "@/components/ui/select";
 import { saveMonthlySummaryAction } from "@/app/(dashboard)/cross-zones/actions";
 import { useSyncStatus } from "@/components/providers/query-provider";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import type { CrossZone, CrossZoneMonthlySummary } from "@/types/people";
 
 export const MONTH_NAMES = [
@@ -174,6 +176,7 @@ export function MonthlySummaryPanel({
   );
   const [saveStatus, setSaveStatus] = React.useState<SaveStatus>("idle");
   const { runWithBackgroundSync } = useSyncStatus();
+  const { isSandboxMode, saveSandboxMonthlySummary } = useTutorial();
   const [isClosingSave, setIsClosingSave] = React.useState(false);
 
   const autosaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
@@ -258,11 +261,22 @@ export function MonthlySummaryPanel({
         prayer_requests: target.fields.prayer_requests,
       };
 
+      if (isSandboxMode) {
+        const saved = saveSandboxMonthlySummary(payload);
+        onSummarySaved(saved);
+        emitTutorialAction("cz:summary_saved");
+        isDirtyRef.current = false;
+        setSaveStatus("saved");
+        toast.success("Tutorial Sandbox: Monthly Summary saved (not in production).");
+        return true;
+      }
+
       const res = await runWithBackgroundSync({
         action: () => saveMonthlySummaryAction(payload),
         offlineKind: "monthly_summary_submit",
         offlinePayload: payload as unknown as Record<string, unknown>,
         onSynced: (saved) => {
+          emitTutorialAction("cz:summary_saved");
           onSummarySaved(saved);
         },
         onQueuedOffline: () => {

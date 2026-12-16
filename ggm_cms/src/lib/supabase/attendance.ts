@@ -11,9 +11,14 @@ import {
   type AttendanceEventHistory,
   type AttendanceEventHistoryAction,
   type AttendanceEventType,
+  type AttendanceLevelBucket,
   type AttendanceRecord,
   type AttendanceReportData,
   type CheckInMethod,
+  type FinishedAttendanceEventItem,
+  type GatheringAttendanceGroup,
+  type LevelAttendeeItem,
+  type SpecialEventReportItem,
   type SpecialEventScope,
   type SpecialEventStatus,
   type UnifiedAttendanceSubject,
@@ -554,6 +559,28 @@ export async function deleteAttendanceEvent(
   }
 }
 
+function resolveSpecialEventOwnership(
+  eventScope: SpecialEventScope,
+  eventOwner: string | null
+): {
+  ownerType: "church_wide" | "church" | "cross_zone" | "church_level";
+  ownerId: string | null;
+} {
+  switch (eventScope) {
+    case "Church-wide":
+      return {
+        ownerType: "church_wide",
+        ownerId: eventOwner || "All Churches",
+      };
+    case "Church":
+      return { ownerType: "church", ownerId: eventOwner };
+    case "Cross Zone":
+      return { ownerType: "cross_zone", ownerId: eventOwner };
+    case "Church Level":
+      return { ownerType: "church_level", ownerId: eventOwner };
+  }
+}
+
 export async function createSpecialAttendanceEvent(
   supabase: SupabaseClient,
   input: {
@@ -573,6 +600,10 @@ export async function createSpecialAttendanceEvent(
   const trimmedType = input.specialEventType.trim();
   const trimmedOwner = input.eventOwner?.trim() || null;
   const targetStatus: SpecialEventStatus = input.status ?? "Open";
+  const { ownerType, ownerId } = resolveSpecialEventOwnership(
+    input.eventScope,
+    trimmedOwner
+  );
 
   if (!input.forceCreate) {
     const existing = await findDuplicateAttendanceEvent(supabase, {
@@ -591,28 +622,47 @@ export async function createSpecialAttendanceEvent(
   const isArchived = targetStatus === "Archived";
   const dbStatus = targetStatus === "Open" ? "Open" : "Closed";
 
-  const { data, error } = await supabase
+  const basePayload = {
+    event_type: "special_event" as const,
+    title: trimmedTitle,
+    level: null,
+    event_scope: input.eventScope,
+    special_event_type: trimmedType || null,
+    event_owner: trimmedOwner,
+    event_date: input.eventDate,
+    description: input.description?.trim() || null,
+    status: dbStatus,
+    closed_at: dbStatus === "Closed" ? nowIso : null,
+    closed_by: dbStatus === "Closed" ? input.createdBy : null,
+    is_archived: isArchived,
+    archived_at: isArchived ? nowIso : null,
+    archived_by: isArchived ? input.createdBy : null,
+    is_active: true,
+    created_by: input.createdBy,
+  };
+
+  let { data, error } = await supabase
     .from("attendance_events")
     .insert({
-      event_type: "special_event",
-      title: trimmedTitle,
-      level: null,
-      event_scope: input.eventScope,
-      special_event_type: trimmedType || null,
-      event_owner: trimmedOwner,
-      event_date: input.eventDate,
-      description: input.description?.trim() || null,
-      status: dbStatus,
-      closed_at: dbStatus === "Closed" ? nowIso : null,
-      closed_by: dbStatus === "Closed" ? input.createdBy : null,
-      is_archived: isArchived,
-      archived_at: isArchived ? nowIso : null,
-      archived_by: isArchived ? input.createdBy : null,
-      is_active: true,
-      created_by: input.createdBy,
+      ...basePayload,
+      owner_type: ownerType,
+      owner_id: ownerId,
     })
     .select(EVENT_COLUMNS)
     .single();
+
+  if (
+    error &&
+    (error.message.includes("owner_type") || error.message.includes("owner_id"))
+  ) {
+    const retry = await supabase
+      .from("attendance_events")
+      .insert(basePayload)
+      .select(EVENT_COLUMNS)
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     throw new Error(
@@ -632,6 +682,8 @@ export async function createSpecialAttendanceEvent(
       special_event_type: event.special_event_type,
       event_scope: event.event_scope,
       event_owner: event.event_owner,
+      owner_type: ownerType,
+      owner_id: ownerId,
       event_date: event.event_date,
       status: targetStatus,
     },
@@ -1403,28 +1455,45 @@ export async function removeAttendanceCheckIn(
   }
 }
 
+function formatShortDateLabel(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function applyReportPeriodFilter<T extends { gte: (col: string, val: string) => T; lte: (col: string, val: string) => T }>(
+  query: T,
+  filters: Pick<ReportFilters, "month" | "year">
+): T {
+  if (filters.year !== "all" && filters.month !== "all") {
+    const padded = String(filters.month).padStart(2, "0");
+    const lastDay = new Date(filters.year, filters.month, 0).getDate();
+    return query
+      .gte("event_date", `${filters.year}-${padded}-01`)
+      .lte("event_date", `${filters.year}-${padded}-${String(lastDay).padStart(2, "0")}`);
+  }
+  if (filters.year !== "all") {
+    return query
+      .gte("event_date", `${filters.year}-01-01`)
+      .lte("event_date", `${filters.year}-12-31`);
+  }
+  return query;
+}
+
 async function computeAttendanceReportsData(
   supabase: SupabaseClient,
   filters: Pick<ReportFilters, "month" | "year">
 ): Promise<AttendanceReportData> {
-  let eventsQuery = supabase
+  const baseEventsQuery = supabase
     .from("attendance_events")
-    .select("id, event_type, title, level, gathering_type, event_date")
+    .select(
+      "id, event_type, title, level, gathering_type, event_scope, special_event_type, event_owner, event_date, status"
+    )
     .eq("is_active", true)
     .eq("is_archived", false)
     .order("event_date", { ascending: true });
 
-  if (filters.year !== "all" && filters.month !== "all") {
-    const padded = String(filters.month).padStart(2, "0");
-    const lastDay = new Date(filters.year, filters.month, 0).getDate();
-    eventsQuery = eventsQuery
-      .gte("event_date", `${filters.year}-${padded}-01`)
-      .lte("event_date", `${filters.year}-${padded}-${String(lastDay).padStart(2, "0")}`);
-  } else if (filters.year !== "all") {
-    eventsQuery = eventsQuery
-      .gte("event_date", `${filters.year}-01-01`)
-      .lte("event_date", `${filters.year}-12-31`);
-  }
+  const eventsQuery = applyReportPeriodFilter(baseEventsQuery, filters);
 
   const [eventsRes, churches] = await Promise.all([
     eventsQuery,
@@ -1435,7 +1504,9 @@ async function computeAttendanceReportsData(
   if (events.length === 0) {
     return {
       sundayTrends: [],
+      finishedEvents: [],
       gatheringTotals: [],
+      gatheringGroups: [],
       specialEventTotals: [],
       byLevel: ATTENDANCE_GATHERING_LEVELS.map((l) => ({ level: l, count: 0 })),
       byChurch: [],
@@ -1474,6 +1545,8 @@ async function computeAttendanceReportsData(
   }
 
   const countByEvent = new Map<string, number>();
+  const churchesByEvent = new Map<string, Set<string>>();
+  const crossZonesByEvent = new Map<string, Set<string>>();
   const levelMap = new Map<string, number>();
   for (const lvl of ATTENDANCE_GATHERING_LEVELS) {
     levelMap.set(lvl, 0);
@@ -1498,24 +1571,48 @@ async function computeAttendanceReportsData(
       levelMap.set(bucket, (levelMap.get(bucket) ?? 0) + 1);
     }
     if (r.cross_zone) {
+      const czSet = crossZonesByEvent.get(r.event_id) ?? new Set<string>();
+      czSet.add(r.cross_zone);
+      crossZonesByEvent.set(r.event_id, czSet);
+
       const churchName = churchByZone.get(r.cross_zone) ?? "Unassigned Church";
       churchMap.set(churchName, (churchMap.get(churchName) ?? 0) + 1);
+
+      const chSet = churchesByEvent.get(r.event_id) ?? new Set<string>();
+      chSet.add(churchName);
+      churchesByEvent.set(r.event_id, chSet);
     }
   }
 
+  const todayStr = new Date().toISOString().slice(0, 10);
   const sundayMap = new Map<string, number>();
   const gatheringMap = new Map<
     string,
     { title: string; level: string | null; gathering_type: string | null; count: number }
   >();
-  const specialEventTotals: Array<{
-    title: string;
-    event_date: string;
-    count: number;
-  }> = [];
+  const gatheringGroupMap = new Map<string, GatheringAttendanceGroup>();
+  const specialEventTotals: SpecialEventReportItem[] = [];
+  const finishedEvents: FinishedAttendanceEventItem[] = [];
 
   for (const ev of events) {
     const cnt = countByEvent.get(ev.id) ?? 0;
+
+    if (ev.status === "Closed" || ev.event_date < todayStr) {
+      finishedEvents.push({
+        id: ev.id,
+        title: ev.title,
+        event_type: ev.event_type,
+        level: ev.level ?? null,
+        gathering_type: ev.gathering_type ?? null,
+        event_scope: ev.event_scope ?? null,
+        special_event_type: ev.special_event_type ?? null,
+        event_owner: ev.event_owner ?? null,
+        event_date: ev.event_date,
+        status: ev.status ?? "Open",
+        count: cnt,
+      });
+    }
+
     if (ev.event_type === "sunday_service") {
       sundayMap.set(ev.event_date, (sundayMap.get(ev.event_date) ?? 0) + cnt);
     } else if (ev.event_type === "gathering") {
@@ -1534,24 +1631,67 @@ async function computeAttendanceReportsData(
           count: cnt,
         });
       }
-    } else if (ev.event_type === "special_event") {
-      specialEventTotals.push({
+
+      const existingGroup = gatheringGroupMap.get(key);
+      const dateItem = {
+        eventId: ev.id,
         title: ev.title,
         event_date: ev.event_date,
+        label: formatShortDateLabel(ev.event_date),
         count: cnt,
+      };
+      if (existingGroup) {
+        existingGroup.totalCount += cnt;
+        existingGroup.dates.push(dateItem);
+      } else {
+        gatheringGroupMap.set(key, {
+          level: levelLabel,
+          gathering_type: ev.gathering_type ?? null,
+          totalCount: cnt,
+          dates: [dateItem],
+        });
+      }
+    } else if (ev.event_type === "special_event") {
+      const chSet = churchesByEvent.get(ev.id) ?? new Set<string>();
+      const czSet = crossZonesByEvent.get(ev.id) ?? new Set<string>();
+      if (ev.event_scope === "Church" && ev.event_owner) {
+        chSet.add(ev.event_owner);
+      }
+      if (ev.event_scope === "Cross Zone" && ev.event_owner) {
+        czSet.add(ev.event_owner);
+        const ownerChurch = churchByZone.get(ev.event_owner);
+        if (ownerChurch) chSet.add(ownerChurch);
+      }
+      specialEventTotals.push({
+        id: ev.id,
+        title: ev.title,
+        event_date: ev.event_date,
+        special_event_type: ev.special_event_type ?? null,
+        event_scope: ev.event_scope ?? null,
+        event_owner: ev.event_owner ?? null,
+        status: ev.status ?? "Open",
+        count: cnt,
+        churches: Array.from(chSet),
+        crossZones: Array.from(czSet),
       });
     }
   }
 
+  finishedEvents.sort((a, b) => b.event_date.localeCompare(a.event_date));
+  specialEventTotals.sort((a, b) => b.event_date.localeCompare(a.event_date));
+
+  const gatheringGroups = Array.from(gatheringGroupMap.values()).map((g) => ({
+    ...g,
+    dates: [...g.dates].sort((a, b) => a.event_date.localeCompare(b.event_date)),
+  }));
+
   const sundayTrends = Array.from(sundayMap.entries())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, count]) => {
-      const d = new Date(`${date}T00:00:00`);
-      const label = Number.isNaN(d.getTime())
-        ? date
-        : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      return { date, label, count };
-    });
+    .map(([date, count]) => ({
+      date,
+      label: formatShortDateLabel(date),
+      count,
+    }));
 
   const gatheringTotals = Array.from(gatheringMap.values());
 
@@ -1566,11 +1706,230 @@ async function computeAttendanceReportsData(
 
   return {
     sundayTrends,
+    finishedEvents,
     gatheringTotals,
+    gatheringGroups,
     specialEventTotals,
     byLevel,
     byChurch,
     totalCheckIns: records.length,
+  };
+}
+
+export async function getAttendanceAttendeesByLevel(
+  supabase: SupabaseClient,
+  filters: Pick<ReportFilters, "month" | "year">,
+  targetLevel: AttendanceLevelBucket
+): Promise<LevelAttendeeItem[]> {
+  const baseQuery = supabase
+    .from("attendance_events")
+    .select("id, title, event_date, event_type")
+    .eq("is_active", true)
+    .eq("is_archived", false)
+    .order("event_date", { ascending: false });
+
+  const { data: eventRows } = await applyReportPeriodFilter(baseQuery, filters);
+  const events = (eventRows ?? []) as Array<
+    Pick<AttendanceEvent, "id" | "title" | "event_date" | "event_type">
+  >;
+  if (events.length === 0) return [];
+
+  const eventById = new Map(events.map((e) => [e.id, e]));
+  const { data: recordRows } = await supabase
+    .from("attendance_records")
+    .select(
+      "id, event_id, profile_id, person_name, level, cross_zone, check_in_method, checked_in_at"
+    )
+    .in(
+      "event_id",
+      events.map((e) => e.id)
+    )
+    .order("checked_in_at", { ascending: false });
+
+  const records = (recordRows ?? []) as Array<
+    Pick<
+      AttendanceRecord,
+      | "id"
+      | "event_id"
+      | "profile_id"
+      | "person_name"
+      | "level"
+      | "cross_zone"
+      | "check_in_method"
+      | "checked_in_at"
+    >
+  >;
+  if (records.length === 0) return [];
+
+  const profileIds = Array.from(
+    new Set(
+      records.map((r) => r.profile_id).filter((id): id is string => Boolean(id))
+    )
+  );
+  const personalLevelByProfileId = new Map<string, string | null>();
+  if (profileIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, personal_level")
+      .in("id", profileIds);
+    if (profiles) {
+      for (const p of profiles as Array<{
+        id: string;
+        personal_level: string | null;
+      }>) {
+        personalLevelByProfileId.set(p.id, p.personal_level);
+      }
+    }
+  }
+
+  const items: LevelAttendeeItem[] = [];
+  for (const r of records) {
+    const effectiveLevel =
+      r.profile_id && personalLevelByProfileId.has(r.profile_id)
+        ? (personalLevelByProfileId.get(r.profile_id) ?? null)
+        : r.level;
+    const bucket = personalLevelToAttendanceBucket(effectiveLevel);
+    if (bucket !== targetLevel) continue;
+
+    const ev = eventById.get(r.event_id);
+    if (!ev) continue;
+
+    items.push({
+      recordId: r.id,
+      eventId: ev.id,
+      eventTitle: ev.title,
+      eventDate: ev.event_date,
+      eventType: ev.event_type,
+      personName: r.person_name,
+      level: effectiveLevel,
+      crossZone: r.cross_zone,
+      checkInMethod: r.check_in_method,
+      checkedInAt: r.checked_in_at,
+    });
+  }
+
+  items.sort((a, b) => {
+    const dateCmp = b.eventDate.localeCompare(a.eventDate);
+    if (dateCmp !== 0) return dateCmp;
+    return a.personName.localeCompare(b.personName);
+  });
+
+  return items;
+}
+
+export async function getSpecialEventsDirectory(
+  supabase: SupabaseClient
+): Promise<{
+  events: SpecialEventReportItem[];
+  churches: string[];
+  crossZones: string[];
+}> {
+  const [eventsRes, churchList] = await Promise.all([
+    supabase
+      .from("attendance_events")
+      .select(
+        "id, title, event_date, special_event_type, event_scope, event_owner, status"
+      )
+      .eq("is_active", true)
+      .eq("is_archived", false)
+      .eq("event_type", "special_event")
+      .order("event_date", { ascending: false })
+      .limit(1000),
+    getSatelliteChurchesWithZones(supabase),
+  ]);
+
+  const churchByZone = new Map<string, string>();
+  const allChurches: string[] = [];
+  const allCrossZones: string[] = [];
+  for (const ch of churchList) {
+    allChurches.push(ch.name);
+    for (const z of ch.cross_zones) {
+      churchByZone.set(z.name, ch.name);
+      allCrossZones.push(z.name);
+    }
+  }
+
+  const events = (eventsRes.data ?? []) as Array<
+    Pick<
+      AttendanceEvent,
+      | "id"
+      | "title"
+      | "event_date"
+      | "special_event_type"
+      | "event_scope"
+      | "event_owner"
+      | "status"
+    >
+  >;
+
+  if (events.length === 0) {
+    return {
+      events: [],
+      churches: allChurches,
+      crossZones: allCrossZones,
+    };
+  }
+
+  const { data: recordRows } = await supabase
+    .from("attendance_records")
+    .select("event_id, cross_zone")
+    .in(
+      "event_id",
+      events.map((e) => e.id)
+    );
+
+  const countByEvent = new Map<string, number>();
+  const churchesByEvent = new Map<string, Set<string>>();
+  const crossZonesByEvent = new Map<string, Set<string>>();
+
+  for (const r of (recordRows ?? []) as Array<{
+    event_id: string;
+    cross_zone: string | null;
+  }>) {
+    countByEvent.set(r.event_id, (countByEvent.get(r.event_id) ?? 0) + 1);
+    if (r.cross_zone) {
+      const czSet = crossZonesByEvent.get(r.event_id) ?? new Set<string>();
+      czSet.add(r.cross_zone);
+      crossZonesByEvent.set(r.event_id, czSet);
+
+      const chName = churchByZone.get(r.cross_zone);
+      if (chName) {
+        const chSet = churchesByEvent.get(r.event_id) ?? new Set<string>();
+        chSet.add(chName);
+        churchesByEvent.set(r.event_id, chSet);
+      }
+    }
+  }
+
+  const items: SpecialEventReportItem[] = events.map((ev) => {
+    const chSet = churchesByEvent.get(ev.id) ?? new Set<string>();
+    const czSet = crossZonesByEvent.get(ev.id) ?? new Set<string>();
+    if (ev.event_scope === "Church" && ev.event_owner) {
+      chSet.add(ev.event_owner);
+    }
+    if (ev.event_scope === "Cross Zone" && ev.event_owner) {
+      czSet.add(ev.event_owner);
+      const ownerCh = churchByZone.get(ev.event_owner);
+      if (ownerCh) chSet.add(ownerCh);
+    }
+    return {
+      id: ev.id,
+      title: ev.title,
+      event_date: ev.event_date,
+      special_event_type: ev.special_event_type ?? null,
+      event_scope: ev.event_scope ?? null,
+      event_owner: ev.event_owner ?? null,
+      status: ev.status ?? "Open",
+      count: countByEvent.get(ev.id) ?? 0,
+      churches: Array.from(chSet),
+      crossZones: Array.from(czSet),
+    };
+  });
+
+  return {
+    events: items,
+    churches: allChurches,
+    crossZones: allCrossZones,
   };
 }
 

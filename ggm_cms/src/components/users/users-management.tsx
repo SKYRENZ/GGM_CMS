@@ -2,12 +2,16 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   Check,
   History,
   Loader2,
+  Power,
   QrCode,
   Search,
   Shield,
+  Trash2,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -56,9 +60,10 @@ import {
 } from "@/components/ui/list-container";
 import { CROSS_ZONES, type CrossZone, type Level } from "@/types/people";
 import {
+  ACCOUNT_ROLES,
   ASSIGNED_MINISTRIES,
   ROLE_LABELS,
-  USER_ROLES,
+  type AccountStatus,
   type ApprovalStatus,
   type AssignedMinistry,
   type AuditLog,
@@ -66,6 +71,8 @@ import {
   type UserRole,
 } from "@/types/auth";
 import {
+  bulkDeactivateMemberAccountsAction,
+  deleteUserAccountAction,
   fetchAuditLogsAction,
   fetchUsersAction,
   updateUserAccessAction,
@@ -91,9 +98,14 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [declineTarget, setDeclineTarget] =
     React.useState<UserProfile | null>(null);
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<UserProfile | null>(null);
   const [qrTarget, setQrTarget] = React.useState<UserProfile | null>(null);
-  const [tab, setTab] = React.useState<"pending" | "all" | "audit">("pending");
+  const [tab, setTab] = React.useState<
+    "pending" | "all" | "member-audit" | "audit"
+  >("pending");
   const [search, setSearch] = React.useState("");
+  const [isBulkDeactivating, setIsBulkDeactivating] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -125,6 +137,7 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
     userId: string,
     patch: {
       approval_status?: ApprovalStatus;
+      status?: AccountStatus;
       role?: UserRole;
       assigned_cross_zone?: CrossZone;
       assigned_ministry?: AssignedMinistry | null;
@@ -152,8 +165,64 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
     }
   }
 
+  async function handleDeleteAccount(target: UserProfile) {
+    setBusyId(target.id);
+    try {
+      const res = await deleteUserAccountAction(target.id);
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to delete account.");
+        return;
+      }
+      setUsers((prev) => prev.filter((u) => u.id !== target.id));
+      toast.success(`Account @${target.username} deleted.`);
+      setDeleteTarget(null);
+      const logsRes = await fetchAuditLogsAction();
+      if (logsRes.success && logsRes.data) {
+        setAuditLogs(logsRes.data);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleBulkDeactivateMembers() {
+    setIsBulkDeactivating(true);
+    try {
+      const res = await bulkDeactivateMemberAccountsAction();
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to deactivate member accounts.");
+        return;
+      }
+      const count = res.data?.count ?? 0;
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.role === "member" && u.status === "Active"
+            ? { ...u, status: "Inactive" }
+            : u
+        )
+      );
+      toast.success(
+        count === 0
+          ? "No active Member accounts to deactivate."
+          : `Deactivated ${count} unused Member account${count === 1 ? "" : "s"}.`
+      );
+    } finally {
+      setIsBulkDeactivating(false);
+    }
+  }
+
   const pendingUsers = users.filter((u) => u.approval_status === "pending");
-  const visibleUsers = (tab === "pending" ? pendingUsers : users).filter(
+  const memberAccounts = users.filter((u) => u.role === "member");
+  const activeMemberAccountsCount = memberAccounts.filter(
+    (u) => u.status === "Active"
+  ).length;
+  const visibleUsers = (
+    tab === "pending"
+      ? pendingUsers
+      : tab === "member-audit"
+        ? memberAccounts
+        : users
+  ).filter(
     (u) =>
       u.username.toLowerCase().includes(search.trim().toLowerCase()) ||
       (u.full_name ?? "").toLowerCase().includes(search.trim().toLowerCase())
@@ -166,11 +235,10 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-          User Management
+          Accounts &amp; Roles
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Review worker registrations, assign roles &amp; ministry scopes, and
-          inspect account audit logs.
+          Manage login access and permissions, not membership records.
         </p>
       </div>
 
@@ -192,9 +260,20 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
             size="sm"
             onClick={() => setTab("all")}
           >
-            All Users
+            All Accounts
             <span className="ml-1.5 rounded-full bg-background/20 px-1.5 py-0.5 text-xs tabular-nums">
               {users.length}
+            </span>
+          </Button>
+          <Button
+            variant={tab === "member-audit" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setTab("member-audit")}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            Member Accounts Audit
+            <span className="ml-1.5 rounded-full bg-background/20 px-1.5 py-0.5 text-xs tabular-nums">
+              {memberAccounts.length}
             </span>
           </Button>
           <Button
@@ -322,21 +401,71 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
           />
         </>
       ) : visibleUsers.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <Users className="h-6 w-6" />
+        <div className="space-y-4">
+          {tab === "member-audit" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+              <div>
+                <p className="font-semibold">
+                  Members With Accounts Audit Report
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  No accounts with Role = Member were found. Members exist
+                  exclusively in the People database.
+                </p>
+              </div>
+            </div>
+          )}
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <Users className="h-6 w-6" />
+            </div>
+            <h3 className="mt-4 text-base font-semibold">
+              {tab === "pending"
+                ? "No pending requests"
+                : tab === "member-audit"
+                  ? "No Member accounts found"
+                  : "No accounts found"}
+            </h3>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+              {tab === "pending"
+                ? "All account requests have been reviewed."
+                : tab === "member-audit"
+                  ? "No accounts currently have the legacy Member role."
+                  : "Try adjusting your search query."}
+            </p>
           </div>
-          <h3 className="mt-4 text-base font-semibold">
-            {tab === "pending" ? "No pending requests" : "No users found"}
-          </h3>
-          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            {tab === "pending"
-              ? "All worker registrations have been reviewed."
-              : "Try adjusting your search query."}
-          </p>
         </div>
       ) : (
         <>
+          {tab === "member-audit" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+              <div className="space-y-0.5">
+                <p className="text-sm font-semibold">
+                  Members With Accounts Audit Report
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Recommended: Deactivate unused Member accounts. Members belong
+                  to the People database and should not hold login access unless
+                  promoted to a ministry role.
+                </p>
+              </div>
+              {activeMemberAccountsCount > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isBulkDeactivating}
+                  onClick={handleBulkDeactivateMembers}
+                >
+                  {isBulkDeactivating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Power className="h-3.5 w-3.5" />
+                  )}
+                  Deactivate All Active ({activeMemberAccountsCount})
+                </Button>
+              )}
+            </div>
+          )}
           <ListScrollViewport
             mode={usersSlice.mode}
             hasMore={usersSlice.hasMore}
@@ -384,7 +513,12 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {USER_ROLES.map((r) => (
+                          {user.role === "member" && (
+                            <SelectItem value="member" disabled>
+                              Member (Legacy)
+                            </SelectItem>
+                          )}
+                          {ACCOUNT_ROLES.map((r) => (
                             <SelectItem key={r} value={r}>
                               {ROLE_LABELS[r]}
                             </SelectItem>
@@ -445,38 +579,114 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                       </Select>
                     </div>
 
-                    <div className="flex justify-end gap-2 border-t border-border pt-3">
-                      {user.approval_status !== "approved" && (
-                        <Button
-                          size="sm"
-                          disabled={isBusy}
-                          onClick={() =>
-                            handleUpdate(
-                              user.id,
-                              { approval_status: "approved" },
-                              `${user.username} has been approved.`
-                            )
-                          }
-                        >
-                          {isBusy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Check className="h-3.5 w-3.5" />
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+                      {tab === "member-audit" ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleUpdate(
+                                user.id,
+                                { status: "Active", approval_status: "approved" },
+                                `Kept @${user.username}'s account active.`
+                              )
+                            }
+                          >
+                            <UserCheck className="h-3.5 w-3.5" />
+                            Keep Account
+                          </Button>
+                          {user.status === "Active" && (
+                            <Button
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleUpdate(
+                                  user.id,
+                                  { status: "Inactive" },
+                                  `Deactivated @${user.username}.`
+                                )
+                              }
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                              Deactivate
+                            </Button>
                           )}
-                          Accept
-                        </Button>
-                      )}
-                      {user.approval_status !== "rejected" && !isSelf && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          disabled={isBusy}
-                          onClick={() => setDeclineTarget(user)}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Decline
-                        </Button>
+                          {!isSelf && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              disabled={isBusy}
+                              onClick={() => setDeleteTarget(user)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Delete
+                            </Button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {user.approval_status !== "approved" && (
+                            <Button
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleUpdate(
+                                  user.id,
+                                  { approval_status: "approved" },
+                                  `${user.username} has been approved.`
+                                )
+                              }
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                              Accept
+                            </Button>
+                          )}
+                          {!isSelf && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={() =>
+                                handleUpdate(
+                                  user.id,
+                                  {
+                                    status:
+                                      user.status === "Active"
+                                        ? "Inactive"
+                                        : "Active",
+                                  },
+                                  user.status === "Active"
+                                    ? `Deactivated @${user.username}.`
+                                    : `Activated @${user.username}.`
+                                )
+                              }
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                              {user.status === "Active"
+                                ? "Deactivate"
+                                : "Activate"}
+                            </Button>
+                          )}
+                          {!isSelf && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              disabled={isBusy}
+                              onClick={() => setDeleteTarget(user)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Delete
+                            </Button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -539,7 +749,12 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {USER_ROLES.map((r) => (
+                              {user.role === "member" && (
+                                <SelectItem value="member" disabled>
+                                  Member (Legacy)
+                                </SelectItem>
+                              )}
+                              {ACCOUNT_ROLES.map((r) => (
                                 <SelectItem key={r} value={r}>
                                   <span className="inline-flex items-center gap-1.5">
                                     {r === "admin" && (
@@ -610,51 +825,149 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
                         </TableCell>
 
                         <TableCell>
-                          <Badge variant={badge.variant}>{badge.label}</Badge>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={badge.variant}>{badge.label}</Badge>
+                            {user.status === "Inactive" && (
+                              <Badge variant="secondary">Inactive</Badge>
+                            )}
+                          </div>
                         </TableCell>
 
                         <TableCell className="text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setQrTarget(user)}
-                              title="Generate QR Card"
-                            >
-                              <QrCode className="h-3.5 w-3.5" />
-                              QR
-                            </Button>
-                            {user.approval_status !== "approved" && (
-                              <Button
-                                size="sm"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  handleUpdate(
-                                    user.id,
-                                    { approval_status: "approved" },
-                                    `${user.username} has been approved.`
-                                  )
-                                }
-                              >
-                                {isBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Check className="h-3.5 w-3.5" />
+                            {tab === "member-audit" ? (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleUpdate(
+                                      user.id,
+                                      {
+                                        status: "Active",
+                                        approval_status: "approved",
+                                      },
+                                      `Kept @${user.username}'s account active.`
+                                    )
+                                  }
+                                >
+                                  <UserCheck className="h-3.5 w-3.5" />
+                                  Keep Account
+                                </Button>
+                                {user.status === "Active" && (
+                                  <Button
+                                    size="sm"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleUpdate(
+                                        user.id,
+                                        { status: "Inactive" },
+                                        `Deactivated @${user.username}.`
+                                      )
+                                    }
+                                  >
+                                    <Power className="h-3.5 w-3.5" />
+                                    Deactivate
+                                  </Button>
                                 )}
-                                Accept
-                              </Button>
-                            )}
-                            {user.approval_status !== "rejected" && !isSelf && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                disabled={isBusy}
-                                onClick={() => setDeclineTarget(user)}
-                              >
-                                <X className="h-3.5 w-3.5" />
-                                Decline
-                              </Button>
+                                {!isSelf && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    disabled={isBusy}
+                                    onClick={() => setDeleteTarget(user)}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Delete
+                                  </Button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setQrTarget(user)}
+                                  title="Generate QR Card"
+                                >
+                                  <QrCode className="h-3.5 w-3.5" />
+                                  QR
+                                </Button>
+                                {user.approval_status !== "approved" && (
+                                  <Button
+                                    size="sm"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      handleUpdate(
+                                        user.id,
+                                        { approval_status: "approved" },
+                                        `${user.username} has been approved.`
+                                      )
+                                    }
+                                  >
+                                    {isBusy ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Check className="h-3.5 w-3.5" />
+                                    )}
+                                    Accept
+                                  </Button>
+                                )}
+                                {!isSelf && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isBusy}
+                                    title={
+                                      user.status === "Active"
+                                        ? "Deactivate Account"
+                                        : "Activate Account"
+                                    }
+                                    onClick={() =>
+                                      handleUpdate(
+                                        user.id,
+                                        {
+                                          status:
+                                            user.status === "Active"
+                                              ? "Inactive"
+                                              : "Active",
+                                        },
+                                        user.status === "Active"
+                                          ? `Deactivated @${user.username}.`
+                                          : `Activated @${user.username}.`
+                                      )
+                                    }
+                                  >
+                                    <Power className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
+                                {user.approval_status === "pending" && !isSelf && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    disabled={isBusy}
+                                    onClick={() => setDeclineTarget(user)}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                    Decline
+                                  </Button>
+                                )}
+                                {!isSelf && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    disabled={isBusy}
+                                    title="Delete Account"
+                                    onClick={() => setDeleteTarget(user)}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
+                              </>
                             )}
                           </div>
                         </TableCell>
@@ -680,6 +993,46 @@ export function UsersManagement({ currentAdminId }: UsersManagementProps) {
           />
         </>
       )}
+
+      {/* Confirm Delete Account Dialog */}
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete System Account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to permanently delete the login account for{" "}
+              <span className="font-semibold text-foreground">
+                {deleteTarget?.full_name || deleteTarget?.username}
+              </span>{" "}
+              (@{deleteTarget?.username})? Their People record (if any) will
+              remain in the People database, but they will no longer be able to
+              log in.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={Boolean(busyId)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={Boolean(busyId)}
+              onClick={(e) => {
+                e.preventDefault();
+                if (deleteTarget) {
+                  void handleDeleteAccount(deleteTarget);
+                }
+              }}
+            >
+              {busyId && <Loader2 className="h-4 w-4 animate-spin" />}
+              Delete Account
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Confirm Decline Dialog */}
       <AlertDialog

@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchMonthlySummariesAction } from "@/app/(dashboard)/cross-zones/actions";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import {
   countSummaryItems,
   formatPeriodLabel,
@@ -36,11 +38,13 @@ export function MonthlySummaryTab({
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
 
+  const { isSandboxMode, sandboxMonthlySummaries } = useTutorial();
+
   const [summaries, setSummaries] = React.useState<CrossZoneMonthlySummary[]>(
     []
   );
   const [loadedZone, setLoadedZone] = React.useState<CrossZone | null>(null);
-  const isLoading = loadedZone !== selectedZone;
+  const isLoading = isSandboxMode ? false : loadedZone !== selectedZone;
 
   // Floating panel state
   const [panelOpen, setPanelOpen] = React.useState(false);
@@ -52,6 +56,7 @@ export function MonthlySummaryTab({
   const [panelMonth, setPanelMonth] = React.useState<number>(currentMonth);
 
   React.useEffect(() => {
+    if (isSandboxMode) return;
     let cancelled = false;
 
     async function run() {
@@ -70,10 +75,49 @@ export function MonthlySummaryTab({
     return () => {
       cancelled = true;
     };
-  }, [selectedZone]);
+  }, [isSandboxMode, selectedZone]);
+
+  const effectiveSummaries = React.useMemo(() => {
+    if (!isSandboxMode) return summaries;
+    if (sandboxMonthlySummaries.length > 0) return sandboxMonthlySummaries;
+    const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
+    const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
+    const iso = now.toISOString();
+    return [
+      {
+        id: "sandbox-sample-summary",
+        cross_zone: selectedZone,
+        year: prevYear,
+        month: prevMonth,
+        previous_update:
+          "Reached 14 Community contacts; 4 became Persons of Peace (Juan Dela Cruz, Maria Santos).",
+        challenges:
+          "Need more discipleship leaders for Youth & Singles small groups.",
+        next_plan:
+          "Launch 2 new Seed Groups and train 3 Cross Zone apprentices.",
+        action_steps:
+          "Weekly Visitation (CARE) every Thursday\nNuggets of Truth study for new Persons of Peace",
+        prayer_requests:
+          "Pray for openness among Youth families in Barangay 176.",
+        created_by: "tutorial-sandbox",
+        updated_by: "tutorial-sandbox",
+        created_at: iso,
+        updated_at: iso,
+      },
+    ];
+  }, [
+    isSandboxMode,
+    summaries,
+    sandboxMonthlySummaries,
+    currentMonth,
+    currentYear,
+    now,
+    selectedZone,
+  ]);
 
   function openNewPanel() {
-    const existingCurrent = summaries.find(
+    emitTutorialAction("cz:summary_opened");
+    const existingCurrent = effectiveSummaries.find(
       (s) => s.year === currentYear && s.month === currentMonth
     );
     if (existingCurrent) {
@@ -100,6 +144,7 @@ export function MonthlySummaryTab({
   }
 
   function openEditPanel(summary: CrossZoneMonthlySummary) {
+    emitTutorialAction("cz:summary_opened");
     setPanelYear(summary.year);
     setPanelMonth(summary.month);
     setPanelMode("edit");
@@ -148,7 +193,7 @@ export function MonthlySummaryTab({
         </div>
 
         {canModify && (
-          <Button type="button" onClick={openNewPanel}>
+          <Button type="button" data-tour="cz-new-summary-btn" onClick={openNewPanel}>
             <Plus className="h-4 w-4" />
             New Monthly Summary
           </Button>
@@ -156,7 +201,7 @@ export function MonthlySummaryTab({
       </div>
 
       {/* Timeline-First Primary View */}
-      {summaries.length === 0 ? (
+      {effectiveSummaries.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
@@ -185,7 +230,7 @@ export function MonthlySummaryTab({
             className="absolute bottom-4 left-2 top-4 hidden w-px bg-border sm:block"
           />
 
-          {summaries.map((item) => {
+          {effectiveSummaries.map((item) => {
             const challengesCount = countSummaryItems(item.challenges);
             const plansCount = countSummaryItems(item.next_plan);
             const prayersCount = countSummaryItems(item.prayer_requests);
@@ -293,7 +338,7 @@ export function MonthlySummaryTab({
         mode={panelMode}
         selectedZone={selectedZone}
         canModify={canModify}
-        summaries={summaries}
+        summaries={effectiveSummaries}
         initialYear={panelYear}
         initialMonth={panelMonth}
         onOpenChange={setPanelOpen}

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Eye, Pencil, Phone, Trash2, Users } from "lucide-react";
+import { Eye, Pencil, Phone, Trash2, TrendingUp, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,6 +25,7 @@ interface PeopleTableProps {
   onView: (person: Person) => void;
   onEdit: (person: Person) => void;
   onDelete: (person: Person) => void;
+  onPromote?: (person: Person) => void;
 }
 
 export const PeopleTable = React.memo(function PeopleTable({
@@ -34,6 +35,7 @@ export const PeopleTable = React.memo(function PeopleTable({
   onView,
   onEdit,
   onDelete,
+  onPromote,
 }: PeopleTableProps) {
   const levelGroups = React.useMemo(() => {
     const groups: Array<{ level: Person["level"]; items: Person[] }> = [];
@@ -152,14 +154,25 @@ export const PeopleTable = React.memo(function PeopleTable({
                     )}
                   </div>
 
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => onView(person)}
-                  >
-                    View
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onPromote && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onPromote(person)}
+                        title="Manage Progress"
+                      >
+                        <TrendingUp className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onView(person)}
+                    >
+                      View
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -242,6 +255,17 @@ export const PeopleTable = React.memo(function PeopleTable({
                         >
                           <Eye className="h-4 w-4" />
                         </Button>
+                        {onPromote && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => onPromote(person)}
+                            title="Manage Progress"
+                            aria-label={`Manage progress for ${person.full_name}`}
+                          >
+                            <TrendingUp className="h-4 w-4 text-primary" />
+                          </Button>
+                        )}
                         {canEditPerson(person) && (
                           <>
                             <Button

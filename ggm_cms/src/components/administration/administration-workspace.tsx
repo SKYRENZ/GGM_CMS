@@ -62,7 +62,7 @@ export function AdministrationWorkspace({
           ? [
               {
                 id: "users" as const,
-                label: "Users",
+                label: "Accounts & Roles",
                 icon: Users,
                 badge: pendingUsersCount,
               },

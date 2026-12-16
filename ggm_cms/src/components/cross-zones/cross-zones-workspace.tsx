@@ -39,6 +39,10 @@ import { MonthlySummaryTab } from "@/components/cross-zones/monthly-summary-tab"
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
 import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
 import { DeletePersonDialog } from "@/components/cross-zones/delete-person-dialog";
+import { ManageProgressModal } from "@/components/cross-zones/manage-progress-modal";
+import { StartTourButton } from "@/components/tutorials/start-tour-button";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import {
   ListFooterControls,
   ListScrollViewport,
@@ -119,6 +123,11 @@ export function CrossZonesWorkspace({
     tab: "database" | "action-steps" | "monthly-summary"
   ) {
     setActiveTab(tab);
+    if (tab === "action-steps") {
+      emitTutorialAction("cz:record_action_step");
+    } else if (tab === "monthly-summary") {
+      emitTutorialAction("cz:submit_monthly_summary");
+    }
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", tab);
     router.replace(`/cross-zones?${params.toString()}`, { scroll: false });
@@ -146,6 +155,7 @@ export function CrossZonesWorkspace({
   // Mobile More Actions menu
   const [isMoreMenuOpen, setIsMoreMenuOpen] = React.useState(false);
 
+  const { isSandboxMode, sandboxPeople } = useTutorial();
   const { preferences, updatePreferences } = useListPreferences();
   const [currentPage, setCurrentPage] = React.useState(1);
   const [people, setPeople] = React.useState<Person[]>(initialPeople);
@@ -164,6 +174,13 @@ export function CrossZonesWorkspace({
   const [deletingPerson, setDeletingPerson] = React.useState<Person | null>(
     null
   );
+  const [managingProgressPerson, setManagingProgressPerson] =
+    React.useState<Person | null>(null);
+  const canManageProgress = canModifyRecords(userRole);
+  const progressZoneOptions = React.useMemo(
+    () => churches.flatMap((c) => c.cross_zones.map((z) => z.name)),
+    [churches]
+  );
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -179,6 +196,10 @@ export function CrossZonesWorkspace({
     preferences.mode === "infinite" ? 0 : (currentPage - 1) * preferences.pageSize;
 
   const loadPeople = React.useCallback(async () => {
+    if (isSandboxMode) {
+      setIsLoading(false);
+      return;
+    }
     const cacheKey = IDB_CACHE_KEYS.people(
       `${selectedZone}:${debouncedSearch}:${levelFilter}:${statusFilter}:${actionStepFilter}:${effectiveLimit}:${effectiveOffset}`
     );
@@ -232,6 +253,7 @@ export function CrossZonesWorkspace({
       counts: result.data.counts,
     });
   }, [
+    isSandboxMode,
     selectedZone,
     debouncedSearch,
     levelFilter,
@@ -242,6 +264,7 @@ export function CrossZonesWorkspace({
   ]);
 
   React.useEffect(() => {
+    if (isSandboxMode) return;
     if (!hasSkippedInitialFetch.current) {
       hasSkippedInitialFetch.current = true;
       return;
@@ -339,6 +362,7 @@ export function CrossZonesWorkspace({
 
   function handleSelectZone(zone: CrossZone) {
     setSelectedZone(zone);
+    emitTutorialAction("cz:open_zone");
     setCurrentPage(1);
     const params = new URLSearchParams(searchParams.toString());
     params.set("zone", zone);
@@ -390,6 +414,7 @@ export function CrossZonesWorkspace({
   }
 
   function handleOpenAdd() {
+    emitTutorialAction("cz:add_person");
     setEditingPerson(null);
     setIsFormOpen(true);
   }
@@ -475,7 +500,44 @@ export function CrossZonesWorkspace({
   const hasActiveFilters =
     searchInput.trim().length > 0 || activeSheetFilterCount > 0;
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / preferences.pageSize));
+  const filteredSandboxPeople = React.useMemo(() => {
+    if (!isSandboxMode) return [];
+    const q = debouncedSearch.trim().toLowerCase();
+    return sandboxPeople.filter((p) => {
+      if (levelFilter !== "all" && p.level !== levelFilter) return false;
+      if (statusFilter !== "all" && p.status !== statusFilter) return false;
+      if (
+        actionStepFilter !== "all" &&
+        p.current_action_step !== actionStepFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const matchesName = p.full_name.toLowerCase().includes(q);
+        const matchesMobile = (p.mobile_number ?? "").toLowerCase().includes(q);
+        if (!matchesName && !matchesMobile) return false;
+      }
+      return true;
+    });
+  }, [
+    isSandboxMode,
+    sandboxPeople,
+    debouncedSearch,
+    levelFilter,
+    statusFilter,
+    actionStepFilter,
+  ]);
+
+  const displayedPeople = isSandboxMode ? filteredSandboxPeople : people;
+  const displayedTotalCount = isSandboxMode
+    ? filteredSandboxPeople.length
+    : totalCount;
+  const effectiveLoading = isSandboxMode ? false : isLoading;
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(displayedTotalCount / preferences.pageSize)
+  );
   const safePage = Math.min(currentPage, totalPages);
 
   return (
@@ -485,7 +547,7 @@ export function CrossZonesWorkspace({
         <div className="flex min-w-0 items-baseline gap-2">
           <h1 className="text-lg font-bold tracking-tight">{selectedZone}</h1>
           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
-            {totalCount} {totalCount === 1 ? "person" : "people"}
+            {displayedTotalCount} {displayedTotalCount === 1 ? "person" : "people"}
           </span>
         </div>
 
@@ -539,14 +601,16 @@ export function CrossZonesWorkspace({
       {/* Two-column Cross Zones layout */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:gap-4">
         {/* Left Panel: Cross Zones Navigation Menu */}
-        <CrossZoneNav
-          churches={churches}
-          selectedZone={selectedZone}
-          onSelectZone={handleSelectZone}
-          counts={counts}
-          canManageChurches={hasChurchManagementAccess}
-          onOpenChurchManagement={() => setIsChurchManagementOpen(true)}
-        />
+        <div data-tour="cz-zone-selector">
+          <CrossZoneNav
+            churches={churches}
+            selectedZone={selectedZone}
+            onSelectZone={handleSelectZone}
+            counts={counts}
+            canManageChurches={hasChurchManagementAccess}
+            onOpenChurchManagement={() => setIsChurchManagementOpen(true)}
+          />
+        </div>
 
         {/* Main Content */}
         <section className="min-w-0 flex-1 space-y-2.5">
@@ -568,7 +632,7 @@ export function CrossZonesWorkspace({
                 </span>
               </span>
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
-                {totalCount} {totalCount === 1 ? "Person" : "People"}
+                {displayedTotalCount} {displayedTotalCount === 1 ? "Person" : "People"}
               </span>
               {recentUpdateLabel && (
                 <Badge
@@ -581,6 +645,7 @@ export function CrossZonesWorkspace({
             </div>
 
             <div className="flex items-center gap-2">
+              <StartTourButton tourId="cross_zones" />
               {activeTab === "database" && canBulkImport(userRole) && (
                 <Button variant="outline" size="sm" asChild>
                   <Link href="/bulk-import">
@@ -591,7 +656,11 @@ export function CrossZonesWorkspace({
               )}
               {activeTab === "database" &&
                 (canAddRecords ? (
-                  <Button size="sm" onClick={handleOpenAdd}>
+                  <Button
+                    size="sm"
+                    data-tour="cz-add-person"
+                    onClick={handleOpenAdd}
+                  >
                     <Plus className="h-3.5 w-3.5" />
                     Add Person
                   </Button>
@@ -636,6 +705,7 @@ export function CrossZonesWorkspace({
                   key={tab.id}
                   type="button"
                   role="tab"
+                  data-tour={`cz-tab-${tab.id}`}
                   aria-selected={isSelected}
                   onClick={() => handleSelectTab(tab.id)}
                   className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-1 py-2 text-xs font-medium transition-colors sm:text-sm ${
@@ -867,23 +937,28 @@ export function CrossZonesWorkspace({
             onLoadMore={handleLoadMore}
           >
             <PeopleTable
-              people={people}
-              isLoading={isLoading}
+              people={displayedPeople}
+              isLoading={effectiveLoading}
               canEditPerson={canEditPerson}
               onView={(person) => setViewingPerson(person)}
               onEdit={handleOpenEdit}
               onDelete={(person) => setDeletingPerson(person)}
+              onPromote={
+                canManageProgress
+                  ? (person) => setManagingProgressPerson(person)
+                  : undefined
+              }
             />
           </ListScrollViewport>
 
-          {!isLoading && (
+          {!effectiveLoading && (
             <ListFooterControls
               mode={preferences.mode}
               pageSize={preferences.pageSize}
               currentPage={safePage}
               totalPages={totalPages}
-              totalItems={totalCount}
-              visibleCount={people.length}
+              totalItems={displayedTotalCount}
+              visibleCount={displayedPeople.length}
               hasMore={hasMoreInfinite}
               onPageChange={(next) =>
                 setCurrentPage(Math.max(1, Math.min(next, totalPages)))
@@ -1012,7 +1087,10 @@ export function CrossZonesWorkspace({
         availableCrossZones={availableCrossZones}
         lockLevel={false}
         person={editingPerson}
-        onSuccess={loadPeople}
+        onSuccess={() => {
+          emitTutorialAction("cz:person_saved");
+          void loadPeople();
+        }}
       />
 
       {hasChurchManagementAccess && (
@@ -1058,6 +1136,19 @@ export function CrossZonesWorkspace({
         open={Boolean(deletingPerson)}
         onOpenChange={(open) => {
           if (!open) setDeletingPerson(null);
+        }}
+        onSuccess={loadPeople}
+        isAdmin={userRole === "admin"}
+      />
+
+      {/* Manage Progress Modal (Journey, Personal Level, Cross Zone Transfer — No Account Creation) */}
+      <ManageProgressModal
+        key={managingProgressPerson?.id ?? "closed"}
+        person={managingProgressPerson}
+        crossZones={progressZoneOptions}
+        open={Boolean(managingProgressPerson)}
+        onOpenChange={(open) => {
+          if (!open) setManagingProgressPerson(null);
         }}
         onSuccess={loadPeople}
       />

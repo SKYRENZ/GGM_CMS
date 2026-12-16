@@ -46,6 +46,8 @@ import {
   fetchActionStepsPeopleAction,
 } from "@/app/(dashboard)/cross-zones/actions";
 import { useSyncStatus } from "@/components/providers/query-provider";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 
 interface ActionStepsTabProps {
   selectedZone: CrossZone;
@@ -62,6 +64,7 @@ export function ActionStepsTab({
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const { runWithBackgroundSync } = useSyncStatus();
+  const { isSandboxMode, sandboxPeople, addSandboxActionStep } = useTutorial();
 
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
@@ -94,6 +97,10 @@ export function ActionStepsTab({
   }, [searchInput]);
 
   const loadPeople = React.useCallback(async () => {
+    if (isSandboxMode) {
+      setIsLoading(false);
+      return;
+    }
     const res = await fetchActionStepsPeopleAction({
       cross_zone: selectedZone,
       search: debouncedSearch,
@@ -109,6 +116,7 @@ export function ActionStepsTab({
     setPeople(res.data);
     setIsLoading(false);
   }, [
+    isSandboxMode,
     selectedZone,
     debouncedSearch,
     levelFilter,
@@ -117,6 +125,9 @@ export function ActionStepsTab({
   ]);
 
   React.useEffect(() => {
+    if (isSandboxMode) {
+      return;
+    }
     let cancelled = false;
     async function run() {
       const res = await fetchActionStepsPeopleAction({
@@ -140,6 +151,7 @@ export function ActionStepsTab({
       cancelled = true;
     };
   }, [
+    isSandboxMode,
     selectedZone,
     debouncedSearch,
     levelFilter,
@@ -147,11 +159,46 @@ export function ActionStepsTab({
     actionStepFilter,
   ]);
 
-  const visibleIds = React.useMemo(() => people.map((p) => p.id), [people]);
+  const displayedPeople = React.useMemo(() => {
+    if (!isSandboxMode) return people;
+    const q = debouncedSearch.trim().toLowerCase();
+    return sandboxPeople.filter((p) => {
+      if (levelFilter !== "all" && p.level !== levelFilter) return false;
+      if (statusFilter !== "all" && p.status !== statusFilter) return false;
+      if (
+        actionStepFilter !== "all" &&
+        p.current_action_step !== actionStepFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const matchesName = p.full_name.toLowerCase().includes(q);
+        const matchesMobile = (p.mobile_number ?? "").toLowerCase().includes(q);
+        if (!matchesName && !matchesMobile) return false;
+      }
+      return true;
+    });
+  }, [
+    isSandboxMode,
+    people,
+    sandboxPeople,
+    debouncedSearch,
+    levelFilter,
+    statusFilter,
+    actionStepFilter,
+  ]);
+
+  const effectiveLoading = isSandboxMode ? false : isLoading;
+
+  const visibleIds = React.useMemo(
+    () => displayedPeople.map((p) => p.id),
+    [displayedPeople]
+  );
   const allVisibleSelected =
     visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
 
   function togglePerson(id: string) {
+    const willSelect = !selectedIds.has(id);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -161,6 +208,9 @@ export function ActionStepsTab({
       }
       return next;
     });
+    if (willSelect) {
+      emitTutorialAction("cz:action_step_select_person");
+    }
   }
 
   function toggleSelectAll() {
@@ -195,6 +245,25 @@ export function ActionStepsTab({
     const chosenStep = targetActionStep ?? ACTION_STEPS[0];
     if (!actionDate) {
       toast.error("Action date is required.");
+      return;
+    }
+
+    if (isSandboxMode) {
+      for (const id of ids) {
+        addSandboxActionStep(id, chosenStep, actionDate, remarks);
+      }
+      emitTutorialAction("cz:action_step_saved");
+      setSelectedIds(new Set());
+      setRemarks("");
+      setIsMobileSheetOpen(false);
+      setShowMobileDatePicker(false);
+      setShowMobileAdvanced(false);
+      toast.success(
+        `Tutorial Sandbox: Updated "${chosenStep}" for ${ids.length} ${
+          ids.length === 1 ? "person" : "people"
+        }.`
+      );
+      onUpdated?.();
       return;
     }
 
@@ -233,6 +302,7 @@ export function ActionStepsTab({
         remarks,
       },
       onSynced: () => {
+        emitTutorialAction("cz:action_step_saved");
         void loadPeople();
         onUpdated?.();
       },
@@ -342,7 +412,7 @@ export function ActionStepsTab({
             variant="outline"
             size="sm"
             onClick={toggleSelectAll}
-            disabled={people.length === 0 || !canModify}
+            disabled={displayedPeople.length === 0 || !canModify}
             className="ml-auto"
           >
             {allVisibleSelected ? (
@@ -353,7 +423,7 @@ export function ActionStepsTab({
             ) : (
               <>
                 <Square className="h-3.5 w-3.5" />
-                Select All ({people.length})
+                Select All ({displayedPeople.length})
               </>
             )}
           </Button>
@@ -361,13 +431,13 @@ export function ActionStepsTab({
       </div>
 
       {/* Primary Content: People Selection List */}
-      {isLoading ? (
+      {effectiveLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 6 }).map((_, idx) => (
             <Skeleton key={idx} className="h-12 w-full rounded-lg" />
           ))}
         </div>
-      ) : people.length === 0 ? (
+      ) : displayedPeople.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center">
           <Users className="h-8 w-8 text-muted-foreground" />
           <h3 className="mt-3 text-sm font-semibold">No matching people</h3>
@@ -376,8 +446,11 @@ export function ActionStepsTab({
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-          {people.map((person) => {
+        <div
+          data-tour="cz-action-steps-list"
+          className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-xs"
+        >
+          {displayedPeople.map((person) => {
             const isChecked = selectedIds.has(person.id);
             return (
               <label
@@ -588,7 +661,10 @@ export function ActionStepsTab({
 
       {/* Desktop Sticky Bottom Bulk Action Toolbar (visible when >= 1 person is selected) */}
       {canModify && selectedIds.size > 0 && (
-        <div className="sticky bottom-3 z-30 hidden rounded-xl border border-primary/30 bg-card/95 p-3 shadow-xl backdrop-blur-md sm:block">
+        <div
+          data-tour="cz-action-steps-save"
+          className="sticky bottom-3 z-30 hidden rounded-xl border border-primary/30 bg-card/95 p-3 shadow-xl backdrop-blur-md sm:block"
+        >
           <form onSubmit={handleApplyUpdate} className="space-y-2.5">
             {/* Top row: Selected count + Quick Action Pills */}
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -68,6 +68,9 @@ import {
 } from "@/app/(dashboard)/attendance/actions";
 import { QrScannerPanel } from "@/components/attendance/qr-scanner-panel";
 import { SpecialEventsSelector } from "@/components/attendance/special-events-selector";
+import { StartTourButton } from "@/components/tutorials/start-tour-button";
+import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import {
   CreateSpecialEventModal,
   type CreateSpecialEventFormValues,
@@ -251,6 +254,9 @@ function filterLocalAttendanceSubjects(
 
 interface AttendanceWorkspaceProps {
   userRole: UserRole;
+  assignedCrossZone?: string | null;
+  assignedMinistry?: string | null;
+  assignedLevel?: string | null;
   initialEvents: AttendanceEvent[];
   initialSpecialEvents?: AttendanceEvent[];
   initialDate: string;
@@ -260,6 +266,9 @@ interface AttendanceWorkspaceProps {
 
 export function AttendanceWorkspace({
   userRole,
+  assignedCrossZone = null,
+  assignedMinistry = null,
+  assignedLevel = null,
   initialEvents,
   initialSpecialEvents,
   initialDate,
@@ -270,6 +279,16 @@ export function AttendanceWorkspace({
   const canReopen = canReopenAttendanceEvent(userRole);
   const canManageClosed = canManageClosedAttendanceEvent(userRole);
   const { runWithBackgroundSync, isOnline } = useSyncStatus();
+  const {
+    isSandboxMode,
+    sandboxEvents,
+    sandboxSubjects,
+    sandboxRecords,
+    markSandboxPresent,
+    removeSandboxCheckIn,
+    finishSandboxEvent,
+    addSandboxSpecialEvent,
+  } = useTutorial();
   const currentSundayIso = React.useMemo(
     () => getCurrentSundayIso(initialDate),
     [initialDate]
@@ -302,6 +321,12 @@ export function AttendanceWorkspace({
   const [activeEvent, setActiveEvent] = React.useState<AttendanceEvent | null>(
     null
   );
+  React.useEffect(() => {
+    if (activeEvent?.id) {
+      emitTutorialAction("att:create_event");
+    }
+  }, [activeEvent?.id]);
+
   const isEventClosed =
     activeEvent?.status === "Closed" || Boolean(activeEvent?.is_archived);
   const canCheckIn = canMarkAttendance(userRole) && !isEventClosed;
@@ -460,6 +485,10 @@ export function AttendanceWorkspace({
   const [isAddingVisitor, setIsAddingVisitor] = React.useState(false);
 
   const loadRecords = React.useCallback(async (eventId: string) => {
+    if (isSandboxMode) {
+      setRecords(sandboxRecords[eventId] ?? []);
+      return;
+    }
     const cacheKey = `attendance:records:${eventId}`;
     const [cached, draft] = await Promise.all([
       idbGetCache<AttendanceRecord[]>(cacheKey),
@@ -477,14 +506,49 @@ export function AttendanceWorkspace({
       setRecords(res.data);
       void idbSetCache(cacheKey, res.data);
     }
-  }, []);
+  }, [isSandboxMode, sandboxRecords]);
 
   React.useEffect(() => {
+    if (isSandboxMode) return;
     void idbSetCache("attendance:events", events);
-  }, [events]);
+  }, [events, isSandboxMode]);
+
+  // Keep Attendance workspace isolated on sandbox mock data while Tutorial Mode is active
+  React.useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      if (isSandboxMode) {
+        setEvents(sandboxEvents);
+        setSpecialEventsList(
+          sandboxEvents.filter((e) => e.event_type === "special_event")
+        );
+        setPreloadedSubjects(sandboxSubjects);
+        setActiveEvent((prev) =>
+          prev && sandboxEvents.some((e) => e.id === prev.id) ? prev : null
+        );
+      } else {
+        setEvents(initialEvents);
+        setSpecialEventsList(
+          initialSpecialEvents ??
+            initialEvents.filter((e) => e.event_type === "special_event")
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    isSandboxMode,
+    sandboxEvents,
+    sandboxSubjects,
+    initialEvents,
+    initialSpecialEvents,
+  ]);
 
   // Preload local attendance directory (IDs, names, level, cross zone) into IndexedDB & memory
   React.useEffect(() => {
+    if (isSandboxMode) return;
     let cancelled = false;
     async function preloadSubjects() {
       const cached = await idbGetCache<UnifiedAttendanceSubject[]>(
@@ -524,7 +588,14 @@ export function AttendanceWorkspace({
   const handleOptimisticQrCheckIn = React.useCallback(
     (subject: UnifiedAttendanceSubject, qrPayload: string) => {
       if (!activeEvent || !canCheckIn) return;
+      emitTutorialAction("att:qr_scan");
       const eventId = activeEvent.id;
+      if (isSandboxMode) {
+        const rec = markSandboxPresent(eventId, subject, "qr", qrPayload);
+        setRecords((prev) => [rec, ...prev]);
+        return;
+      }
+
       const nowIso = new Date().toISOString();
       const optimisticId = `optimistic-qr-${Date.now()}-${Math.random()
         .toString(36)
@@ -583,7 +654,7 @@ export function AttendanceWorkspace({
         },
       });
     },
-    [activeEvent, canCheckIn, runWithBackgroundSync]
+    [activeEvent, canCheckIn, isSandboxMode, markSandboxPresent, runWithBackgroundSync]
   );
 
   React.useEffect(() => {
@@ -592,6 +663,7 @@ export function AttendanceWorkspace({
   }, [activeEvent, queue]);
 
   const refreshAllQuietly = React.useCallback(async () => {
+    if (isSandboxMode) return;
     const eventsRes = await fetchAttendanceEventsAction();
     if (eventsRes.success && eventsRes.data) {
       setEvents(eventsRes.data);
@@ -599,7 +671,7 @@ export function AttendanceWorkspace({
     if (activeEvent) {
       await loadRecords(activeEvent.id);
     }
-  }, [activeEvent, loadRecords]);
+  }, [activeEvent, isSandboxMode, loadRecords]);
 
   const { recentUpdateLabel } = useRealtimeTableSync({
     channelName: "attendance-workspace-realtime",
@@ -663,6 +735,10 @@ export function AttendanceWorkspace({
       return;
     }
 
+    if (isSandboxMode) {
+      return;
+    }
+
     // Fallback to Supabase only when local dataset is insufficient (debounced >= 300ms)
     let cancelled = false;
     const timer = setTimeout(async () => {
@@ -706,7 +782,7 @@ export function AttendanceWorkspace({
   ]);
 
   async function handleBroaderSupabaseSearch() {
-    if (!activeEvent || !trimmedSearch) return;
+    if (!activeEvent || !trimmedSearch || isSandboxMode) return;
     setIsSearching(true);
     const start = performance.now();
     const res = await searchAttendanceSubjectsAction(trimmedSearch, {
@@ -740,6 +816,22 @@ export function AttendanceWorkspace({
     setIncludePeople(true);
     setIncludeMinisters(true);
     setIncludeMembers(true);
+
+    if (isSandboxMode) {
+      const demoSunday =
+        sandboxEvents.find((e) => e.event_type === "sunday_service") ??
+        sandboxEvents[0];
+      if (demoSunday) {
+        applyEventAwareSearchFilters(demoSunday);
+        setActiveEvent(demoSunday);
+        setQueue([]);
+        setSearchQuery("");
+        setMobileSummaryOpen(false);
+        setRecords(sandboxRecords[demoSunday.id] ?? []);
+      }
+      return;
+    }
+
     setIsLoadingSession(true);
     const res = await openAttendanceSessionAction({
       eventType: "sunday_service",
@@ -791,10 +883,47 @@ export function AttendanceWorkspace({
     setGatheringDate(targetDate);
     setIncludePeople(true);
     setIncludeMinisters(false);
-    setIsLoadingSession(true);
     const title = gatheringType
       ? `${level} — ${gatheringType}`
       : `${level} Gathering`;
+
+    if (isSandboxMode) {
+      const nowIso = new Date().toISOString();
+      const demoGathering: AttendanceEvent = {
+        id: `sandbox-ev-gathering-${level.toLowerCase().replace(/\s+/g, "-")}`,
+        event_type: "gathering",
+        title,
+        level,
+        gathering_type: gatheringType,
+        event_scope: null,
+        special_event_type: null,
+        event_owner: null,
+        owner_type: "church_level",
+        owner_id: level,
+        event_date: targetDate,
+        description: "Tutorial sandbox Gathering session",
+        status: "Open",
+        closed_at: null,
+        closed_by: null,
+        is_archived: false,
+        archived_at: null,
+        archived_by: null,
+        is_active: true,
+        created_by: "tutorial-sandbox",
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      addSandboxSpecialEvent(demoGathering);
+      applyEventAwareSearchFilters(demoGathering);
+      setActiveEvent(demoGathering);
+      setQueue([]);
+      setSearchQuery("");
+      setMobileSummaryOpen(false);
+      setRecords(sandboxRecords[demoGathering.id] ?? []);
+      return;
+    }
+
+    setIsLoadingSession(true);
     const res = await openAttendanceSessionAction({
       eventType: "gathering",
       title,
@@ -835,6 +964,25 @@ export function AttendanceWorkspace({
 
   async function handleFinishAttendance() {
     if (!activeEvent) return;
+    emitTutorialAction("att:finish_attendance");
+    if (isSandboxMode) {
+      const nowIso = new Date().toISOString();
+      finishSandboxEvent(activeEvent.id);
+      const closedEv: AttendanceEvent = {
+        ...activeEvent,
+        status: "Closed",
+        closed_at: nowIso,
+        updated_at: nowIso,
+      };
+      setActiveEvent(closedEv);
+      setEvents((prev) =>
+        prev.map((ev) => (ev.id === closedEv.id ? closedEv : ev))
+      );
+      setQueue([]);
+      setIsFinishModalOpen(false);
+      toast.success("Tutorial Sandbox: Attendance session finished (not saved to production).");
+      return;
+    }
     setIsFinishingEvent(true);
     const res = await finishAttendanceEventAction(activeEvent.id);
     setIsFinishingEvent(false);
@@ -1363,6 +1511,21 @@ export function AttendanceWorkspace({
 
   async function handleMarkQueuePresent() {
     if (!activeEvent || queue.length === 0 || !canCheckIn) return;
+    emitTutorialAction("att:mark_present");
+    if (isSandboxMode) {
+      const eventId = activeEvent.id;
+      const created = queue.map((subj) =>
+        markSandboxPresent(eventId, subj, "manual")
+      );
+      setRecords((prev) => [...created, ...prev]);
+      setQueue([]);
+      toast.success(
+        `Tutorial Sandbox: Marked ${created.length} ${
+          created.length === 1 ? "person" : "people"
+        } present.`
+      );
+      return;
+    }
     setIsSubmittingQueue(true);
     const subjectsToSync = [...queue];
     const eventId = activeEvent.id;
@@ -1441,6 +1604,11 @@ export function AttendanceWorkspace({
   function handleRemoveRecordOptimistic(rec: AttendanceRecord) {
     if (!activeEvent || !canCheckIn) return;
     const eventId = activeEvent.id;
+    if (isSandboxMode) {
+      removeSandboxCheckIn(eventId, rec.id);
+      setRecords((prev) => prev.filter((item) => item.id !== rec.id));
+      return;
+    }
     setRecords((prev) => {
       const next = prev.filter((item) => item.id !== rec.id);
       void idbSetCache(`attendance:records:${eventId}`, next);
@@ -1552,6 +1720,7 @@ export function AttendanceWorkspace({
       <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
         <button
           type="button"
+          data-tour="att-manual-search"
           onClick={() => setCheckInMode("manual")}
           className={cn(
             "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
@@ -1658,9 +1827,13 @@ export function AttendanceWorkspace({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               ref={searchInputRef}
+              data-tour="att-search-input"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
+                if (e.target.value.trim().length > 0) {
+                  emitTutorialAction("att:search_person");
+                }
                 if (broaderSearchResults !== null) {
                   setBroaderSearchResults(null);
                 }
@@ -1973,6 +2146,7 @@ export function AttendanceWorkspace({
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
               Attendance
             </h1>
+            <StartTourButton tourId="attendance" />
             {activeEvent && (
               <Badge
                 variant={isEventClosed ? "secondary" : "success"}
@@ -2090,6 +2264,7 @@ export function AttendanceWorkspace({
             <Button
               type="button"
               size="sm"
+              data-tour="att-finish-btn"
               onClick={() => setIsFinishModalOpen(true)}
               className="hidden sm:inline-flex"
               title="Finish Attendance (Ctrl + Enter)"
@@ -2234,10 +2409,18 @@ export function AttendanceWorkspace({
       {/* STEP 1: Select Event (Only 3 large cards; event options open in floating panel) */}
       {!activeEvent && !isLoadingSession && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div
+            className="grid grid-cols-1 gap-4 md:grid-cols-3"
+          >
           {/* 1. Sunday Service (Primary) */}
           <button
             type="button"
+            data-tour={
+              isSandboxMode &&
+              openEvents.some((e) => e.title.includes("Sunday Service Demo"))
+                ? undefined
+                : "att-event-cards"
+            }
             onClick={() => setSelectionModalType("sunday_service")}
             className="flex cursor-pointer flex-col justify-between rounded-2xl border border-primary/30 bg-card p-6 text-left shadow-xs transition-all hover:border-primary hover:bg-primary/5 hover:shadow-md"
           >
@@ -2317,6 +2500,11 @@ export function AttendanceWorkspace({
                   <button
                     key={ev.id}
                     type="button"
+                    data-tour={
+                      isSandboxMode && ev.title.includes("Sunday Service Demo")
+                        ? "att-event-cards"
+                        : undefined
+                    }
                     onClick={() => void handleResumeOpenEvent(ev)}
                     className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left shadow-xs transition-all hover:border-primary/50 hover:bg-primary/5"
                   >
@@ -2383,6 +2571,7 @@ export function AttendanceWorkspace({
               <Button
                 type="button"
                 size="lg"
+                data-tour="att-qr-mode"
                 onClick={() => setIsFullScreenQrOpen(true)}
                 className="h-12 w-full gap-2 text-sm font-semibold shadow-sm sm:w-auto sm:min-w-[240px]"
               >
@@ -2417,8 +2606,10 @@ export function AttendanceWorkspace({
                           type="button"
                           variant="outline"
                           size="sm"
+                          data-tour="att-search-btn"
                           className="hidden h-8 sm:inline-flex"
                           onClick={() => {
+                            emitTutorialAction("att:open_search");
                             setCheckInMode("manual");
                             setIsSearchSheetOpen(true);
                           }}
@@ -2479,6 +2670,7 @@ export function AttendanceWorkspace({
 
                       <Button
                         type="button"
+                        data-tour="att-mark-present"
                         className="hidden w-full sm:inline-flex"
                         disabled={isSubmittingQueue || !canCheckIn}
                         onClick={() => void handleMarkQueuePresent()}
@@ -2858,6 +3050,15 @@ export function AttendanceWorkspace({
             onClick={() => setSelectionModalType(null)}
           />
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              selectionModalType === "sunday_service"
+                ? "Sunday Service Date"
+                : selectionModalType === "gathering"
+                  ? "Choose Gathering"
+                  : "Special Events"
+            }
             className={cn(
               "fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border",
               selectionModalType === "special_event"
@@ -3178,7 +3379,7 @@ export function AttendanceWorkspace({
         </DialogContent>
       </Dialog>
 
-      {/* Create Special Event Dialog (Admin / Pastor only) */}
+      {/* Create Special Event Dialog */}
       <CreateSpecialEventModal
         key={isCreateSpecialOpen ? "open" : "closed"}
         open={isCreateSpecialOpen}
@@ -3186,6 +3387,10 @@ export function AttendanceWorkspace({
         initialDate={initialDate}
         churches={churches}
         crossZones={crossZones}
+        userRole={userRole}
+        assignedCrossZone={assignedCrossZone}
+        assignedMinistry={assignedMinistry}
+        assignedLevel={assignedLevel}
         isSubmitting={isCreatingSpecial}
         onSubmit={(values) => handleCreateSpecialEvent(values, false)}
       />

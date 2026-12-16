@@ -28,6 +28,10 @@ import { REPORT_CATEGORIES } from "@/lib/reports/categories";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import {
+  TutorialProvider,
+  useTutorial,
+} from "@/components/tutorials/tutorial-provider";
 import { AdminDebugOverlay } from "@/components/administration/admin-debug-overlay";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
@@ -56,6 +60,8 @@ function SidebarContent({
   onNavigate,
   onToggleCollapse,
 }: SidebarContentProps) {
+  const { activeTourId } = useTutorial();
+  const isTrainingLocked = Boolean(activeTourId);
   const isAdmin = profile?.role === "admin";
   const isUsher = profile?.role === "usher";
   const showCrossZones = !isUsher;
@@ -233,12 +239,17 @@ function SidebarContent({
               <div key={item.href} className="space-y-1">
                 <button
                   type="button"
-                  onClick={() =>
-                    setReportsToggled((prev) => !(prev ?? isReportsRoute))
-                  }
+                  data-tour="nav-reports"
+                  disabled={isTrainingLocked}
+                  aria-disabled={isTrainingLocked}
+                  onClick={() => {
+                    if (isTrainingLocked) return;
+                    setReportsToggled((prev) => !(prev ?? isReportsRoute));
+                  }}
                   aria-expanded={reportsExpanded}
                   className={cn(
                     "flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                    isTrainingLocked && "pointer-events-none opacity-45 cursor-not-allowed",
                     isActive
                       ? "bg-primary/10 text-primary"
                       : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -265,9 +276,20 @@ function SidebarContent({
                         <Link
                           key={sub.id}
                           href={sub.href}
-                          onClick={onNavigate}
+                          onClick={(e) => {
+                            if (isTrainingLocked) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              return;
+                            }
+                            onNavigate?.();
+                          }}
+                          aria-disabled={isTrainingLocked}
+                          tabIndex={isTrainingLocked ? -1 : undefined}
                           className={cn(
                             "flex items-center rounded-md px-2.5 py-2 text-xs font-medium transition-colors",
+                            isTrainingLocked &&
+                              "pointer-events-none opacity-45 cursor-not-allowed",
                             subActive
                               ? "bg-primary text-primary-foreground shadow-xs"
                               : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -287,17 +309,38 @@ function SidebarContent({
             <Link
               key={item.href}
               href={isReportsItem ? "/reports/cross-zones" : item.href}
-              onClick={onNavigate}
+              data-tour={
+                item.href === "/cross-zones"
+                  ? "nav-cross-zones"
+                  : item.href === "/church-levels"
+                    ? "nav-church-levels"
+                    : item.href === "/attendance"
+                      ? "nav-attendance"
+                      : item.href === "/reports"
+                        ? "nav-reports"
+                        : undefined
+              }
+              onClick={(e) => {
+                if (isTrainingLocked) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  return;
+                }
+                onNavigate?.();
+              }}
+              aria-disabled={isTrainingLocked}
+              tabIndex={isTrainingLocked ? -1 : undefined}
               title={collapsed ? item.label : undefined}
               aria-label={item.label}
               className={cn(
                 "relative flex items-center rounded-lg text-sm font-medium transition-colors",
+                isTrainingLocked && "pointer-events-none opacity-45 cursor-not-allowed",
                 collapsed
                   ? "mx-auto h-10 w-10 justify-center"
                   : "justify-between px-3 py-2.5",
                 isActive
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  ? "bg-primary text-primary-foreground shadow-[0_2px_8px_rgba(37,99,235,0.28)]"
+                  : "text-slate-700 hover:bg-slate-200/65 hover:text-slate-950 dark:text-muted-foreground dark:hover:bg-accent dark:hover:text-accent-foreground"
               )}
             >
               <span className="flex items-center gap-3">
@@ -441,6 +484,29 @@ function SyncStatusPill({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+function LockedDesktopAside({
+  collapsed,
+  children,
+}: {
+  collapsed: boolean;
+  children: React.ReactNode;
+}) {
+  const { activeTourId } = useTutorial();
+  const isTrainingLocked = Boolean(activeTourId);
+  return (
+    <aside
+      style={isTrainingLocked ? { pointerEvents: "none" } : undefined}
+      className={cn(
+        "hidden shrink-0 border-r border-border bg-[#F8FAFC] shadow-[1px_0_0_rgba(15,23,42,0.03)] transition-all duration-200 [[data-map-focus=true]_&]:opacity-40 [[data-training-mode=true]_&]:pointer-events-none [[data-training-mode=true]_&]:opacity-40 dark:bg-card dark:shadow-none lg:block",
+        isTrainingLocked && "pointer-events-none opacity-40",
+        collapsed ? "w-16" : "w-64"
+      )}
+    >
+      {children}
+    </aside>
+  );
+}
+
 export function DashboardShell({
   children,
   profile,
@@ -451,14 +517,10 @@ export function DashboardShell({
   const [collapsed, setCollapsed] = React.useState(false);
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <TutorialProvider userId={profile?.id ?? "guest"}>
+      <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop Sidebar (Expanded or Compact Icon Rail) */}
-      <aside
-        className={cn(
-          "hidden shrink-0 border-r border-border bg-card transition-all duration-200 lg:block",
-          collapsed ? "w-16" : "w-64"
-        )}
-      >
+      <LockedDesktopAside collapsed={collapsed}>
         <div className="sticky top-0 h-screen">
           <SidebarContent
             pathname={pathname}
@@ -468,7 +530,7 @@ export function DashboardShell({
             onToggleCollapse={() => setCollapsed((prev) => !prev)}
           />
         </div>
-      </aside>
+      </LockedDesktopAside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
@@ -477,7 +539,7 @@ export function DashboardShell({
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="fixed inset-y-0 left-0 z-50 w-64 border-r border-border bg-card shadow-xl">
+          <aside className="fixed inset-y-0 left-0 z-50 w-64 border-r border-border bg-[#F8FAFC] shadow-xl dark:bg-card">
             <Button
               variant="ghost"
               size="icon"
@@ -500,7 +562,7 @@ export function DashboardShell({
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile Top Bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur-xs lg:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-[#F8FAFC]/95 px-4 backdrop-blur-xs transition-opacity duration-200 [[data-map-focus=true]_&]:opacity-40 [[data-training-mode=true]_&]:pointer-events-none [[data-training-mode=true]_&]:opacity-40 dark:bg-card/95 lg:hidden">
           <div className="flex items-center gap-2.5">
             <Button
               variant="ghost"
@@ -531,6 +593,7 @@ export function DashboardShell({
         </main>
       </div>
       <AdminDebugOverlay isAdmin={profile?.role === "admin"} />
-    </div>
+      </div>
+    </TutorialProvider>
   );
 }
