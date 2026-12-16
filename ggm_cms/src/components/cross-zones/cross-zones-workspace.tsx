@@ -274,16 +274,46 @@ export function CrossZonesWorkspace({
     let cancelled = false;
 
     async function run() {
-      setIsLoading(true);
-      const result = await fetchPeopleAction({
-        cross_zone: selectedZone,
-        search: debouncedSearch,
-        level: levelFilter,
-        status: statusFilter,
-        action_step: actionStepFilter,
-        limit: effectiveLimit,
-        offset: effectiveOffset,
-      });
+      const cacheKey = IDB_CACHE_KEYS.people(
+        `${selectedZone}:${debouncedSearch}:${levelFilter}:${statusFilter}:${actionStepFilter}:${effectiveLimit}:${effectiveOffset}`
+      );
+      const cached = await idbGetCache<{
+        people: Person[];
+        totalCount: number;
+        counts: Record<CrossZone, number>;
+      }>(cacheKey);
+      if (cancelled) return;
+
+      if (cached?.data) {
+        recordCacheAccess(true, "cross-zones:people");
+        setErrorMessage(null);
+        setPeople(cached.data.people);
+        setTotalCount(cached.data.totalCount);
+        setCounts(cached.data.counts);
+        setIsLoading(false);
+        const ageMs = Date.now() - cached.updatedAt;
+        if (ageMs < 60_000) {
+          return;
+        }
+      } else {
+        recordCacheAccess(false, "cross-zones:people");
+        setIsLoading(true);
+      }
+
+      const result = await trackClientQuery(
+        "cross-zones:fetchPeople",
+        () =>
+          fetchPeopleAction({
+            cross_zone: selectedZone,
+            search: debouncedSearch,
+            level: levelFilter,
+            status: statusFilter,
+            action_step: actionStepFilter,
+            limit: effectiveLimit,
+            offset: effectiveOffset,
+          }),
+        { supabaseCalls: 2 }
+      );
 
       if (cancelled) return;
 
@@ -300,6 +330,11 @@ export function CrossZonesWorkspace({
       setTotalCount(result.data.totalCount);
       setCounts(result.data.counts);
       setIsLoading(false);
+      void idbSetCache(cacheKey, {
+        people: result.data.people,
+        totalCount: result.data.totalCount,
+        counts: result.data.counts,
+      });
     }
 
     run();

@@ -49,11 +49,7 @@ function applyPeopleFilters<T>(query: T, filters: PeopleFilterParams): T {
   return q as T;
 }
 
-/**
- * Fetch active (non-soft-deleted) people with server-side pagination and
- * custom ministry level hierarchy sorting (Adult -> Young Adult -> Singles -> Youth -> Bridging -> Kids).
- */
-export async function getPeoplePaginated(
+async function queryPeoplePaginated(
   supabase: SupabaseClient,
   filters: PeopleFilterParams = {}
 ): Promise<PaginatedPeopleResult> {
@@ -100,6 +96,39 @@ export async function getPeoplePaginated(
     limit,
     offset,
   };
+}
+
+async function getCachedPeoplePaginated(
+  filters: PeopleFilterParams
+): Promise<PaginatedPeopleResult | null> {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll);
+  if (filters.cross_zone && filters.cross_zone !== "all") {
+    cacheTag(CACHE_TAGS.reportsZone(filters.cross_zone));
+  }
+  if (filters.level && filters.level !== "all") {
+    cacheTag(CACHE_TAGS.reportsLevel(filters.level));
+  }
+  cacheLife({ stale: 30, revalidate: 60, expire: 300 });
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return queryPeoplePaginated(adminClient, filters);
+}
+
+/**
+ * Fetch active (non-soft-deleted) people with server-side pagination and
+ * custom ministry level hierarchy sorting (Adult -> Young Adult -> Singles -> Youth -> Bridging -> Kids).
+ */
+export async function getPeoplePaginated(
+  supabase: SupabaseClient,
+  filters: PeopleFilterParams = {}
+): Promise<PaginatedPeopleResult> {
+  const cached = await getCachedPeoplePaginated(filters);
+  if (cached !== null) return cached;
+
+  return queryPeoplePaginated(supabase, filters);
 }
 
 /**

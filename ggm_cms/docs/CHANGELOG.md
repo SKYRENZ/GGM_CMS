@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-16 — Cross Zones `fetchPeople` Caching & IndexedDB Acceleration
+- **Feature**: Server-Side `"use cache"` for `getPeoplePaginated()` & Fresh-Cache Skip in `CrossZonesWorkspace`
+- **Affected Modules**: Cross Zones (`src/lib/supabase/people.ts`, `CrossZonesWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Wrapped `getPeoplePaginated()` in `getCachedPeoplePaginated()` using `"use cache"` (tagged with `CACHE_TAGS.reportsAll`, `reportsZone`, `reportsLevel`), and updated `CrossZonesWorkspace` filter/pagination effects to read IndexedDB cache first and skip redundant `fetchPeopleAction` calls when cached data is `< 60s` old.
+- **Reason**: Optimize `cross-zones:fetchPeople` (previously 1.35s on uncached filter/zone switches).
+
 ## 2026-12-16 — Custom Export Builder
 - **Feature**: Guided 7-Step Custom Export Builder (`/cross-zones/export`)
 - **Affected Modules**: Permissions (`canCustomExport`), Export (`custom-export-types.ts`, `custom-export-generator.ts`, `src/lib/supabase/custom-export.ts`, `src/app/(dashboard)/cross-zones/export/actions.ts`, `page.tsx`, `CustomExportBuilder`), Cross Zones (`CrossZonesWorkspace`), Documentation (`CHANGELOG.md`)
