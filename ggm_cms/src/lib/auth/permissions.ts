@@ -257,37 +257,49 @@ export function canBulkImport(role: UserRole): boolean {
 export function getReportScope(
   profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level"> & {
     assigned_ministry?: UserProfile["assigned_ministry"];
+    assigned_church_id?: string | null;
+    assigned_church_name?: string | null;
   }
 ): {
+  lockedChurchId: string | null;
+  lockedChurchName: string | null;
   lockedCrossZone: CrossZone | null;
   lockedLevel: Level | null;
   scopeLabel: string;
 } {
   if (profile.role === "admin" || profile.role === "pastor") {
     return {
+      lockedChurchId: null,
+      lockedChurchName: null,
       lockedCrossZone: null,
       lockedLevel: null,
       scopeLabel: "All Church Data",
     };
   }
   if (profile.role === "level_pastor" || profile.role === "level_head") {
-    const ministryLabel = profile.assigned_ministry ?? profile.assigned_level;
+    const churchName = profile.assigned_church_name ?? null;
     return {
+      lockedChurchId: profile.assigned_church_id ?? null,
+      lockedChurchName: churchName,
       lockedCrossZone: null,
-      lockedLevel: profile.assigned_level ?? null,
-      scopeLabel: ministryLabel
-        ? `${ministryLabel} (All Churches)`
-        : "All Church Data",
+      lockedLevel: null,
+      scopeLabel: churchName
+        ? `${churchName} (All Levels & Cross Zones)`
+        : "Assigned Satellite Church",
     };
   }
   if (profile.role === "cross_zone_leader" || profile.role === "leader") {
     return {
+      lockedChurchId: null,
+      lockedChurchName: null,
       lockedCrossZone: profile.assigned_cross_zone,
       lockedLevel: null,
       scopeLabel: `${profile.assigned_cross_zone} Cross Zone`,
     };
   }
   return {
+    lockedChurchId: profile.assigned_church_id ?? null,
+    lockedChurchName: profile.assigned_church_name ?? null,
     lockedCrossZone: profile.assigned_cross_zone,
     lockedLevel: profile.assigned_level ?? null,
     scopeLabel: "Restricted",

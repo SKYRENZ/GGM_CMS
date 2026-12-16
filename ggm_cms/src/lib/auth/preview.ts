@@ -21,6 +21,8 @@ export interface RolePreviewState {
   username?: string;
   fullName?: string | null;
   assignedCrossZone: string;
+  assignedChurchId?: string | null;
+  assignedChurchName?: string | null;
   assignedMinistry: AssignedMinistry | null;
   assignedLevel: Level | null;
 }
@@ -31,6 +33,7 @@ export interface PreviewableUserOption {
   full_name: string | null;
   role: PreviewableRole;
   assigned_cross_zone: string;
+  assigned_church_id?: string | null;
   assigned_ministry: AssignedMinistry | null;
   assigned_level: Level | null;
 }
@@ -39,9 +42,9 @@ export const ROLE_PREVIEW_DESCRIPTIONS: Record<PreviewableRole, string> = {
   pastor:
     "Church-wide pastoral oversight across all Cross Zones, Church Levels, Attendance, and Reports—without Admin-only account management.",
   level_pastor:
-    "Pastoral oversight scoped to an assigned Church Level ministry, including level gatherings, follow-ups, and level-scoped Special Events.",
+    "Pastoral oversight scoped to an assigned Church Level ministry for management, with full read-only reporting visibility across their assigned Satellite Church.",
   level_head:
-    "Operational coordination for an assigned Church Level, managing level membership, care notes, and level-scoped Special Events.",
+    "Operational coordination for an assigned Church Level for management, with full read-only reporting visibility across their assigned Satellite Church.",
   cross_zone_leader:
     "Primary shepherd for an assigned Cross Zone, managing people, Action Steps, Monthly Summaries, and zone-scoped Special Events.",
   leader:
@@ -69,7 +72,8 @@ export function getDemoScopeForRole(role: PreviewableRole): {
       assignedCrossZone: "Bethel",
       assignedMinistry: "Youth",
       assignedLevel: "Youth",
-      scopeSummary: "Demo Scope: Youth Ministry (Church Level)",
+      scopeSummary:
+        "Demo Scope: Youth Ministry (Management) · GGM Bagong Silang (Reports)",
     };
   }
   if (role === "cross_zone_leader" || role === "leader") {
@@ -119,6 +123,16 @@ export function parseRolePreviewCookie(
           : demo.assignedCrossZone,
       assignedMinistry: parsed.assignedMinistry ?? demo.assignedMinistry,
       assignedLevel: parsed.assignedLevel ?? demo.assignedLevel,
+      assignedChurchId:
+        typeof parsed.assignedChurchId === "string" ||
+        parsed.assignedChurchId === null
+          ? parsed.assignedChurchId
+          : undefined,
+      assignedChurchName:
+        typeof parsed.assignedChurchName === "string" ||
+        parsed.assignedChurchName === null
+          ? parsed.assignedChurchName
+          : undefined,
     };
   } catch {
     return null;

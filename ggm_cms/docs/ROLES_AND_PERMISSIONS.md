@@ -63,8 +63,8 @@
 - **Ministry Responsibility**: Shepherds attendees and leaders within their assigned Church Level, oversees level gatherings, care follow-ups, and level-scoped Special Events.
 - **Authority Level**: Ministry-Level Pastoral (Level 3 — Scoped to `assigned_ministry` / `assigned_level`).
 - **Visibility Scope**:
-  - Reports: Locked to their assigned ministry/level across all churches (`getReportScope`).
-  - Church Levels: Can manage the gathering/level matching their `assigned_ministry` / `assigned_level` (`canManageGathering`).
+  - Reports: Read-only visibility across **all Church Levels, all Cross Zones, Attendance Reports, Special Events, and Monthly Summaries within their assigned Satellite Church** (`getReportScope` via `assigned_church_id` / `assigned_cross_zone`). Cannot access reports from other Satellite Churches.
+  - Church Levels: Management remains scoped strictly to the gathering/level matching their `assigned_ministry` / `assigned_level` (`canManageGathering`).
   - Cross Zones: Can view and modify Cross Zone records (`canModifyRecords`).
 - **Allowed Actions**:
   - Manage Church Level memberships (Add Person, Add From Cross Zone, Care & Follow-Ups, Ministry Notes) for their assigned Church Level.
@@ -84,11 +84,11 @@
 - **Purpose**: Operational coordinator for an assigned **Church Level** ministry.
 - **Ministry Responsibility**: Executes weekly Church Level gatherings, maintains level membership rosters, tracks follow-ups, and organizes level-specific Special Events.
 - **Authority Level**: Ministry-Level Leadership (Level 3 — Equivalent operational permissions to Level Pastor, scoped to `assigned_ministry` / `assigned_level`).
-- **Visibility Scope**: Reports and Church Level management scoped to their assigned Church Level; Cross Zone access for coordination.
+- **Visibility Scope**: Reports cover **all Church Levels, Cross Zones, Attendance Reports, and Monthly Summaries within their assigned Satellite Church** (`getReportScope`); Church Level management remains scoped strictly to their assigned Church Level; Cross Zone access for coordination.
 - **Allowed Actions**:
   - Same operational permissions as `level_pastor`: manage assigned Church Level database, Add Person, Add From Cross Zone, Care & Follow-Ups, Ministry Notes.
   - Create **Special Events** scoped strictly to their assigned `Church Level`.
-  - Bulk import People (`canBulkImport`), create `leader` accounts within their ministry, and view level-scoped Reports.
+  - Bulk import People (`canBulkImport`), create `leader` accounts within their ministry, and view Satellite Church-scoped Reports.
 - **Restricted Actions**:
   - Cannot create Special Events for other levels or broader scopes.
   - Cannot reopen/delete closed Attendance events, manage Churches, or manage Admin-level users.

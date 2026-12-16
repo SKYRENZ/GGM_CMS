@@ -89,6 +89,8 @@ export interface UserProfile {
   role: UserRole;
   roles?: UserRole[];
   assigned_cross_zone: CrossZone;
+  assigned_church_id?: string | null;
+  assigned_church_name?: string | null;
   personal_level: Level | null;
   assigned_ministry: AssignedMinistry | null;
   assigned_level: Level | null;

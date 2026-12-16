@@ -216,6 +216,7 @@ export function ReportsWorkspace({
   );
   const [isDrilldownLoading, setIsDrilldownLoading] = React.useState(false);
 
+  const lockedChurchId = data.appliedScope.lockedChurchId ?? null;
   const lockedCrossZone = data.appliedScope.lockedCrossZone;
   const lockedLevel = data.appliedScope.lockedLevel;
   const scopeLabel = data.appliedScope.scopeLabel;
@@ -450,6 +451,7 @@ export function ReportsWorkspace({
     let count = 0;
     if (
       !lockedCrossZone &&
+      !lockedChurchId &&
       filters.satellite_church_id &&
       filters.satellite_church_id !== "all"
     ) {
@@ -460,7 +462,7 @@ export function ReportsWorkspace({
     if (filters.status !== "all") count += 1;
     if (filters.action_step !== "all") count += 1;
     return count;
-  }, [filters, lockedCrossZone, lockedLevel]);
+  }, [filters, lockedChurchId, lockedCrossZone, lockedLevel]);
 
   const draftZoneOptions = React.useMemo(() => {
     const selectedChurchId = draftFilters.satellite_church_id;
@@ -653,7 +655,7 @@ export function ReportsWorkspace({
             )}
           </div>
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-            {(lockedCrossZone || lockedLevel) && (
+            {(lockedChurchId || lockedCrossZone || lockedLevel) && (
               <Lock className="h-3.5 w-3.5 shrink-0" />
             )}
             <span>{scopeLabel}</span>
@@ -976,7 +978,9 @@ export function ReportsWorkspace({
           if (widget.systemKey === "top_performing_zones") {
             return (
               <div className="lg:col-span-full space-y-4">
-                {!lockedCrossZone && (charts?.byChurch?.length ?? 0) > 0 && (
+                {!lockedCrossZone &&
+                  !lockedChurchId &&
+                  (charts?.byChurch?.length ?? 0) > 0 && (
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                     {(charts?.byChurch ?? []).map((church) => (
                       <button
@@ -1176,7 +1180,7 @@ export function ReportsWorkspace({
                 <Label className="text-xs">Satellite Church</Label>
                 <Select
                   value={draftFilters.satellite_church_id ?? "all"}
-                  disabled={Boolean(lockedCrossZone)}
+                  disabled={Boolean(lockedCrossZone || lockedChurchId)}
                   onValueChange={(v) =>
                     setDraftFilters((prev) => ({
                       ...prev,
@@ -1314,7 +1318,7 @@ export function ReportsWorkspace({
                     const cleared: ReportFilters = {
                       month: "all",
                       year: "all",
-                      satellite_church_id: "all",
+                      satellite_church_id: lockedChurchId ?? "all",
                       cross_zone: lockedCrossZone ?? "all",
                       level: lockedLevel ?? "all",
                       status: "all",

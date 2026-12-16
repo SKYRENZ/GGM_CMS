@@ -1,9 +1,11 @@
 import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseAttendanceQrPayload } from "@/lib/attendance/qr";
+import { getReportScope } from "@/lib/auth/permissions";
 import { CACHE_TAGS } from "@/lib/cache/tags";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
+import type { UserProfile } from "@/types/auth";
 import {
   ATTENDANCE_GATHERING_LEVELS,
   personalLevelToAttendanceBucket,
@@ -694,7 +696,8 @@ export async function createSpecialAttendanceEvent(
 
 export async function getEventAttendanceRecords(
   supabase: SupabaseClient,
-  eventId: string
+  eventId: string,
+  profile?: UserProfile | null
 ): Promise<AttendanceRecord[]> {
   const { data, error } = await supabase
     .from("attendance_records")
@@ -706,7 +709,15 @@ export async function getEventAttendanceRecords(
     return [];
   }
 
-  const records = data as AttendanceRecord[];
+  let records = data as AttendanceRecord[];
+  if (profile) {
+    const { allowedZones } = await resolveAttendanceReportZones(supabase, profile);
+    if (allowedZones) {
+      records = records.filter(
+        (r) => Boolean(r.cross_zone) && allowedZones.has(r.cross_zone as string)
+      );
+    }
+  }
   const profileIds = Array.from(
     new Set(
       records.map((r) => r.profile_id).filter((id): id is string => Boolean(id))
@@ -1480,9 +1491,72 @@ function applyReportPeriodFilter<T extends { gte: (col: string, val: string) => 
   return query;
 }
 
+async function resolveAttendanceReportZones(
+  supabase: SupabaseClient,
+  profile?: UserProfile | null,
+  churchesOverride?: Awaited<ReturnType<typeof getSatelliteChurchesWithZones>>
+): Promise<{
+  allowedZones: Set<string> | null;
+  allowedChurchName: string | null;
+  lockedChurchId: string | null;
+  lockedCrossZone: string | null;
+}> {
+  if (!profile) {
+    return {
+      allowedZones: null,
+      allowedChurchName: null,
+      lockedChurchId: null,
+      lockedCrossZone: null,
+    };
+  }
+
+  const scope = getReportScope(profile);
+  if (scope.lockedCrossZone) {
+    const churches =
+      churchesOverride ?? (await getSatelliteChurchesWithZones(supabase));
+    const churchName =
+      churches.find((c) =>
+        c.cross_zones.some((z) => z.name === scope.lockedCrossZone)
+      )?.name ?? null;
+    return {
+      allowedZones: new Set([scope.lockedCrossZone]),
+      allowedChurchName: churchName,
+      lockedChurchId: null,
+      lockedCrossZone: scope.lockedCrossZone,
+    };
+  }
+
+  if (profile.role === "level_pastor" || profile.role === "level_head") {
+    const churches =
+      churchesOverride ?? (await getSatelliteChurchesWithZones(supabase));
+    const matched =
+      (scope.lockedChurchId
+        ? churches.find((c) => c.id === scope.lockedChurchId)
+        : undefined) ??
+      churches.find((c) =>
+        c.cross_zones.some((z) => z.name === profile.assigned_cross_zone)
+      );
+    return {
+      allowedZones: new Set(matched?.cross_zones.map((z) => z.name) ?? []),
+      allowedChurchName: matched?.name ?? null,
+      lockedChurchId: matched?.id ?? "__unassigned__",
+      lockedCrossZone: null,
+    };
+  }
+
+  return {
+    allowedZones: null,
+    allowedChurchName: null,
+    lockedChurchId: null,
+    lockedCrossZone: null,
+  };
+}
+
 async function computeAttendanceReportsData(
   supabase: SupabaseClient,
-  filters: Pick<ReportFilters, "month" | "year">
+  filters: Pick<ReportFilters, "month" | "year">,
+  lockedChurchId: string | null = null,
+  lockedCrossZone: string | null = null
 ): Promise<AttendanceReportData> {
   const baseEventsQuery = supabase
     .from("attendance_events")
@@ -1520,9 +1594,29 @@ async function computeAttendanceReportsData(
     .select("event_id, profile_id, level, cross_zone")
     .in("event_id", eventIds);
 
-  const records = (recordRows ?? []) as Array<
+  const allRecords = (recordRows ?? []) as Array<
     Pick<AttendanceRecord, "event_id" | "profile_id" | "level" | "cross_zone">
   >;
+
+  let allowedZones: Set<string> | null = null;
+  let allowedChurchName: string | null = null;
+  if (lockedCrossZone) {
+    allowedZones = new Set([lockedCrossZone]);
+    allowedChurchName =
+      churches.find((c) =>
+        c.cross_zones.some((z) => z.name === lockedCrossZone)
+      )?.name ?? null;
+  } else if (lockedChurchId) {
+    const matched = churches.find((c) => c.id === lockedChurchId);
+    allowedZones = new Set(matched?.cross_zones.map((z) => z.name) ?? []);
+    allowedChurchName = matched?.name ?? null;
+  }
+
+  const records = allowedZones
+    ? allRecords.filter(
+        (r) => Boolean(r.cross_zone) && allowedZones.has(r.cross_zone as string)
+      )
+    : allRecords;
   const profileIds = Array.from(
     new Set(
       records.map((r) => r.profile_id).filter((id): id is string => Boolean(id))
@@ -1597,7 +1691,23 @@ async function computeAttendanceReportsData(
   for (const ev of events) {
     const cnt = countByEvent.get(ev.id) ?? 0;
 
-    if (ev.status === "Closed" || ev.event_date < todayStr) {
+    const isEventOwnedInScope =
+      !allowedZones ||
+      cnt > 0 ||
+      (ev.event_type === "special_event" &&
+        ((ev.event_scope === "Church" &&
+          Boolean(allowedChurchName) &&
+          ev.event_owner === allowedChurchName) ||
+          (ev.event_scope === "Cross Zone" &&
+            Boolean(ev.event_owner) &&
+            allowedZones.has(ev.event_owner as string)) ||
+          ev.event_scope === "Church Level" ||
+          ev.event_scope === "Church-wide"));
+
+    if (
+      (ev.status === "Closed" || ev.event_date < todayStr) &&
+      isEventOwnedInScope
+    ) {
       finishedEvents.push({
         id: ev.id,
         title: ev.title,
@@ -1614,8 +1724,13 @@ async function computeAttendanceReportsData(
     }
 
     if (ev.event_type === "sunday_service") {
-      sundayMap.set(ev.event_date, (sundayMap.get(ev.event_date) ?? 0) + cnt);
+      if (!allowedZones || cnt > 0) {
+        sundayMap.set(ev.event_date, (sundayMap.get(ev.event_date) ?? 0) + cnt);
+      }
     } else if (ev.event_type === "gathering") {
+      if (allowedZones && cnt === 0) {
+        continue;
+      }
       const levelLabel = ev.level || ev.title;
       const key = `${levelLabel}::${ev.gathering_type ?? ""}`;
       const existing = gatheringMap.get(key);
@@ -1652,6 +1767,9 @@ async function computeAttendanceReportsData(
         });
       }
     } else if (ev.event_type === "special_event") {
+      if (!isEventOwnedInScope) {
+        continue;
+      }
       const chSet = churchesByEvent.get(ev.id) ?? new Set<string>();
       const czSet = crossZonesByEvent.get(ev.id) ?? new Set<string>();
       if (ev.event_scope === "Church" && ev.event_owner) {
@@ -1719,8 +1837,10 @@ async function computeAttendanceReportsData(
 export async function getAttendanceAttendeesByLevel(
   supabase: SupabaseClient,
   filters: Pick<ReportFilters, "month" | "year">,
-  targetLevel: AttendanceLevelBucket
+  targetLevel: AttendanceLevelBucket,
+  profile?: UserProfile | null
 ): Promise<LevelAttendeeItem[]> {
+  const { allowedZones } = await resolveAttendanceReportZones(supabase, profile);
   const baseQuery = supabase
     .from("attendance_events")
     .select("id, title, event_date, event_type")
@@ -1746,7 +1866,7 @@ export async function getAttendanceAttendeesByLevel(
     )
     .order("checked_in_at", { ascending: false });
 
-  const records = (recordRows ?? []) as Array<
+  const allRecords = (recordRows ?? []) as Array<
     Pick<
       AttendanceRecord,
       | "id"
@@ -1759,6 +1879,11 @@ export async function getAttendanceAttendeesByLevel(
       | "checked_in_at"
     >
   >;
+  const records = allowedZones
+    ? allRecords.filter(
+        (r) => Boolean(r.cross_zone) && allowedZones.has(r.cross_zone as string)
+      )
+    : allRecords;
   if (records.length === 0) return [];
 
   const profileIds = Array.from(
@@ -1818,7 +1943,8 @@ export async function getAttendanceAttendeesByLevel(
 }
 
 export async function getSpecialEventsDirectory(
-  supabase: SupabaseClient
+  supabase: SupabaseClient,
+  profile?: UserProfile | null
 ): Promise<{
   events: SpecialEventReportItem[];
   churches: string[];
@@ -1838,14 +1964,24 @@ export async function getSpecialEventsDirectory(
     getSatelliteChurchesWithZones(supabase),
   ]);
 
+  const { allowedZones, allowedChurchName } = await resolveAttendanceReportZones(
+    supabase,
+    profile,
+    churchList
+  );
+
   const churchByZone = new Map<string, string>();
   const allChurches: string[] = [];
   const allCrossZones: string[] = [];
   for (const ch of churchList) {
-    allChurches.push(ch.name);
+    if (!allowedChurchName || ch.name === allowedChurchName) {
+      allChurches.push(ch.name);
+    }
     for (const z of ch.cross_zones) {
       churchByZone.set(z.name, ch.name);
-      allCrossZones.push(z.name);
+      if (!allowedZones || allowedZones.has(z.name)) {
+        allCrossZones.push(z.name);
+      }
     }
   }
 
@@ -1886,6 +2022,9 @@ export async function getSpecialEventsDirectory(
     event_id: string;
     cross_zone: string | null;
   }>) {
+    if (allowedZones && (!r.cross_zone || !allowedZones.has(r.cross_zone))) {
+      continue;
+    }
     countByEvent.set(r.event_id, (countByEvent.get(r.event_id) ?? 0) + 1);
     if (r.cross_zone) {
       const czSet = crossZonesByEvent.get(r.event_id) ?? new Set<string>();
@@ -1901,7 +2040,20 @@ export async function getSpecialEventsDirectory(
     }
   }
 
-  const items: SpecialEventReportItem[] = events.map((ev) => {
+  const items: SpecialEventReportItem[] = events
+    .filter((ev) => {
+      if (!allowedZones) return true;
+      const cnt = countByEvent.get(ev.id) ?? 0;
+      if (cnt > 0) return true;
+      if (ev.event_scope === "Church" && allowedChurchName) {
+        return ev.event_owner === allowedChurchName;
+      }
+      if (ev.event_scope === "Cross Zone" && ev.event_owner) {
+        return allowedZones.has(ev.event_owner);
+      }
+      return ev.event_scope === "Church Level" || ev.event_scope === "Church-wide";
+    })
+    .map((ev) => {
     const chSet = churchesByEvent.get(ev.id) ?? new Set<string>();
     const czSet = crossZonesByEvent.get(ev.id) ?? new Set<string>();
     if (ev.event_scope === "Church" && ev.event_owner) {
@@ -1934,24 +2086,47 @@ export async function getSpecialEventsDirectory(
 }
 
 async function getCachedAttendanceReportsData(
-  filters: Pick<ReportFilters, "month" | "year">
+  filters: Pick<ReportFilters, "month" | "year">,
+  lockedChurchId: string | null,
+  lockedCrossZone: string | null
 ): Promise<AttendanceReportData | null> {
   "use cache";
   cacheTag(CACHE_TAGS.reportsAll);
+  if (lockedCrossZone) cacheTag(CACHE_TAGS.reportsZone(lockedCrossZone));
   cacheLife("minutes");
 
   const adminClient = createAdminSupabaseClient();
   if (!adminClient) return null;
 
-  return computeAttendanceReportsData(adminClient, filters);
+  return computeAttendanceReportsData(
+    adminClient,
+    filters,
+    lockedChurchId,
+    lockedCrossZone
+  );
 }
 
 export async function getAttendanceReportsData(
   supabase: SupabaseClient,
-  filters: Pick<ReportFilters, "month" | "year">
+  filters: Pick<ReportFilters, "month" | "year">,
+  profile?: UserProfile | null
 ): Promise<AttendanceReportData> {
-  const cached = await getCachedAttendanceReportsData(filters);
+  const { lockedChurchId, lockedCrossZone } = await resolveAttendanceReportZones(
+    supabase,
+    profile
+  );
+
+  const cached = await getCachedAttendanceReportsData(
+    filters,
+    lockedChurchId,
+    lockedCrossZone
+  );
   if (cached !== null) return cached;
 
-  return computeAttendanceReportsData(supabase, filters);
+  return computeAttendanceReportsData(
+    supabase,
+    filters,
+    lockedChurchId,
+    lockedCrossZone
+  );
 }

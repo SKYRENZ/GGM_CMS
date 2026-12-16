@@ -123,7 +123,9 @@ export function AttendanceEventDetailsDialog({
   React.useEffect(() => {
     if (!open || !event) return;
     let active = true;
-    void fetchEventAttendanceRecordsAction(event.id).then((res) => {
+    void fetchEventAttendanceRecordsAction(event.id, {
+      scopedForReports: true,
+    }).then((res) => {
       if (!active) return;
       setLoadedEventId(event.id);
       if (!res.success || !res.data) {

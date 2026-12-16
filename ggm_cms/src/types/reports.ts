@@ -103,6 +103,8 @@ export interface ActionStepChartPoint {
 export interface ReportsSummaryStageData {
   summary: ReportSummaryTotals;
   appliedScope: {
+    lockedChurchId?: string | null;
+    lockedChurchName?: string | null;
     lockedCrossZone: CrossZone | null;
     lockedLevel: Level | null;
     scopeLabel: string;
@@ -133,6 +135,8 @@ export interface ReportsDashboardData {
   summary: ReportSummaryTotals;
   charts: ReportsChartsStageData;
   appliedScope: {
+    lockedChurchId?: string | null;
+    lockedChurchName?: string | null;
     lockedCrossZone: CrossZone | null;
     lockedLevel: Level | null;
     scopeLabel: string;

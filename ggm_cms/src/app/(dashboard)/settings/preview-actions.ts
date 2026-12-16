@@ -117,23 +117,52 @@ export async function startRolePreviewAction(input: {
         };
       }
 
+      const targetZone = targetUser.assigned_cross_zone || "Bethel";
+      const { data: zoneChurch } = await client
+        .from("cross_zones")
+        .select("satellite_church_id, satellite_churches(name)")
+        .eq("name", targetZone)
+        .maybeSingle();
+      const churchRel = Array.isArray(zoneChurch?.satellite_churches)
+        ? zoneChurch?.satellite_churches[0]
+        : zoneChurch?.satellite_churches;
+
       previewState = {
         mode: "user",
         role: targetUser.role,
         userId: targetUser.id,
         username: targetUser.username,
         fullName: targetUser.full_name ?? null,
-        assignedCrossZone: targetUser.assigned_cross_zone || "Bethel",
+        assignedCrossZone: targetZone,
+        assignedChurchId:
+          (zoneChurch?.satellite_church_id as string | null) ?? null,
+        assignedChurchName:
+          (churchRel as { name?: string } | null)?.name ?? null,
         assignedMinistry:
           (targetUser.assigned_ministry as AssignedMinistry | null) ?? null,
         assignedLevel: (targetUser.assigned_level as Level | null) ?? null,
       };
     } else {
       const demo = getDemoScopeForRole(input.role);
+      const client =
+        createAdminSupabaseClient() ?? (await createServerSupabaseClient());
+      const { data: zoneChurch } = await client
+        .from("cross_zones")
+        .select("satellite_church_id, satellite_churches(name)")
+        .eq("name", demo.assignedCrossZone)
+        .maybeSingle();
+      const churchRel = Array.isArray(zoneChurch?.satellite_churches)
+        ? zoneChurch?.satellite_churches[0]
+        : zoneChurch?.satellite_churches;
+
       previewState = {
         mode: "role",
         role: input.role,
         assignedCrossZone: demo.assignedCrossZone,
+        assignedChurchId:
+          (zoneChurch?.satellite_church_id as string | null) ?? null,
+        assignedChurchName:
+          (churchRel as { name?: string } | null)?.name ?? null,
         assignedMinistry: demo.assignedMinistry,
         assignedLevel: demo.assignedLevel,
       };

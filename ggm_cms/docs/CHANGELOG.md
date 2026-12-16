@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-16 — Level Pastor & Level Head Satellite Church Report Scope
+- **Feature**: Satellite Church Reporting Visibility for `level_pastor` and `level_head`
+- **Affected Modules**: Auth & Scope (`src/types/auth.ts`, `src/lib/auth/session.ts`, `src/lib/auth/permissions.ts`, `src/lib/auth/preview.ts`, `preview-actions.ts`), Reports (`src/lib/supabase/reports.ts`, `src/lib/supabase/gatherings.ts`, `src/lib/supabase/attendance.ts`, `src/app/(dashboard)/attendance/actions.ts`, `src/app/(dashboard)/reports/*/page.tsx`, `ReportsWorkspace`), SQL Migration (`040_level_pastor_satellite_church_report_scope.sql`), Documentation
+- **Summary**: Expanded `getReportScope()`, all Reports backend queries (Cross Zones, Church Levels, Attendance, Finished Attendance, Level Attendees, Special Events Directory, Monthly Summaries), and database RLS (`can_read_report_scope`, `cross_zone_monthly_summaries` SELECT policy) so `level_pastor` and `level_head` view all ministry reports and statistics within their assigned GGM Satellite Church (`assigned_church_id` / `assigned_cross_zone`), while keeping their Church Level management permissions unchanged.
+- **Reason**: Level Pastors and Level Heads need holistic visibility into all levels, Cross Zones, and attendance across their Satellite Church without granting cross-church access or expanding management/write authority.
+
 ## 2026-12-16 — Admin View-as-User Mode (Role Preview)
 - **Feature**: Admin-Only Role Preview Mode & Read-Only Safety Guard
 - **Affected Modules**: Auth & Session (`src/lib/auth/preview.ts`, `src/lib/auth/session.ts`), Settings (`RolePreviewPanel`, `SettingsWorkspace`, `preview-actions.ts`), Layout (`DashboardShell`, `RolePreviewBanner`, `(dashboard)/layout.tsx`), Documentation

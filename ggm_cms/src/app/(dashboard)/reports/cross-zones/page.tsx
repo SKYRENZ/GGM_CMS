@@ -47,7 +47,7 @@ async function CrossZoneReportsContent() {
   const initialFilters: ReportFilters = {
     month: now.getMonth() + 1,
     year: now.getFullYear(),
-    satellite_church_id: "all",
+    satellite_church_id: scope.lockedChurchId ?? "all",
     cross_zone: scope.lockedCrossZone ?? "all",
     level: scope.lockedLevel ?? "all",
     status: "all",
@@ -84,12 +84,16 @@ async function CrossZoneReportsContent() {
     ])
   );
 
+  const scopedChurches = scope.lockedChurchId
+    ? churches.filter((c) => c.id === scope.lockedChurchId)
+    : churches;
+
   return (
     <ReportsWorkspace
       initialSummary={initialSummary}
       initialCharts={initialCharts}
       initialFilters={initialFilters}
-      churches={churches}
+      churches={scopedChurches}
       initialFollowUp={initialFollowUp}
       widgetConfig={builderConfig["cross-zones"]}
       reportLayout={reportLayout}
