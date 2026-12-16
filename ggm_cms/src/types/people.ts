@@ -112,6 +112,17 @@ export const ACTION_STEPS = [
 ] as const;
 export type ActionStep = (typeof ACTION_STEPS)[number];
 
+export const SPECIAL_MINISTRY_ROLES = [
+  "Worship Team",
+  "Music Team",
+  "Media Team",
+  "Prayer Team",
+  "Follow-up Team",
+  "Discipleship Team",
+  "Ushering Team",
+] as const;
+export type SpecialMinistryRole = (typeof SPECIAL_MINISTRY_ROLES)[number];
+
 export interface Person {
   id: string;
   full_name: string;
@@ -123,6 +134,8 @@ export interface Person {
   level: Level;
   status: PersonStatus;
   engagement_stage?: EngagementStage;
+  leadership_role?: string | null;
+  special_roles?: string[];
   is_pending_profile?: boolean;
   regular_attendee_date: string | null;
   salvation_shared_date: string | null;
@@ -143,6 +156,8 @@ export interface CreatePersonInput {
   level: Level;
   status: PersonStatus;
   engagement_stage?: EngagementStage;
+  leadership_role?: string | null;
+  special_roles?: string[];
   regular_attendee_date?: string | null;
   salvation_shared_date?: string | null;
   accepted_christ_date?: string | null;

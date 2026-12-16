@@ -10,21 +10,27 @@ export interface TutorialStep {
   title: string;
   description: string;
   why?: string;
-  when?: string;
-  example?: string;
-  bestPractice?: string;
-  commonMistake?: string;
   callout?: string;
   route?: string;
   targetId?: string;
+  fallbackTargetId?: string;
   requiredAction?: string;
   actionHint?: string;
+  branchTourId?: Exclude<TourId, "onboarding">;
+  branchLabel?: string;
+}
+
+export interface TutorialLessonLink {
+  id: string;
+  label: string;
+  stepIndex: number;
 }
 
 export interface TutorialDefinition {
   id: TourId;
   title: string;
   subtitle: string;
+  lessons?: TutorialLessonLink[];
   steps: TutorialStep[];
 }
 
@@ -32,15 +38,14 @@ export const TUTORIAL_REGISTRY: Record<TourId, TutorialDefinition> = {
   onboarding: {
     id: "onboarding",
     title: "Welcome to GGM CMS",
-    subtitle: "Interactive ministry training across the 5 core modules.",
+    subtitle: "A quick walk through our 5 church ministry spaces.",
     steps: [
       {
         id: "onb-dashboard",
-        title: "Dashboard & Ministry Map",
+        title: "Dashboard",
         description:
-          "Start at the Philippines Ministry Map. Click any GGM church to zoom into its area and inspect its Cross Zones.",
-        why: "Gives pastors and leaders instant geographic visibility of every church, Cross Zone, and people count.",
-        when: "Use at the start of leadership meetings or weekly reviews.",
+          "Let's start at our church map. Click any GGM church to see its Cross Zones and how many people belong to each.",
+        why: "It helps pastors and leaders see our church family at a glance.",
         route: "/",
         targetId: "dash-map",
       },
@@ -48,272 +53,365 @@ export const TUTORIAL_REGISTRY: Record<TourId, TutorialDefinition> = {
         id: "onb-cross-zones",
         title: "Cross Zones",
         description:
-          "Cross Zones are the primary shepherding and care groups where every Member, Person of Peace, and Community contact belongs.",
-        why: "Tracks spiritual growth from first contact to discipleship.",
-        example: "Bethel Cross Zone tracking a new Person of Peace through Visitation (CARE) and Nuggets of Truth.",
+          "Cross Zones are where we care for every person—from first-time outreach friends to growing members.",
+        why: "Every person needs a shepherd and regular follow-up.",
         route: "/cross-zones",
         targetId: "nav-cross-zones",
+        branchTourId: "cross_zones",
+        branchLabel: "Learn Cross Zones",
       },
       {
         id: "onb-church-levels",
         title: "Church Levels",
         description:
-          "Manage ministry-level gatherings (Adult & Young Adult, Singles, Youth, Bridging, Kids) and weekly check-ins.",
-        callout: "Personal Level ≠ Church Level Membership",
-        why: "Separates a person's life stage from the ministry group they actively attend.",
+          "Here we care for our age and life-stage ministries: Adult & Young Adult, Singles, Youth, Bridging, and Kids.",
+        why: "People grow best alongside peers in the same season of life.",
+        callout: "A person's age stage is separate from joining a ministry group.",
         route: "/church-levels",
         targetId: "nav-church-levels",
+        branchTourId: "church_levels",
+        branchLabel: "Learn Church Levels",
       },
       {
         id: "onb-attendance",
         title: "Attendance",
         description:
-          "Open Sunday Services, Gatherings, or Special Events, search people by name or QR code, and mark them present.",
-        why: "Connects every check-in to real people so leaders can follow up.",
+          "Use Attendance during Sunday Service, Gatherings, or Special Events to welcome and check in everyone who arrives.",
+        why: "Knowing who attended helps leaders notice and follow up with anyone we missed.",
         route: "/attendance",
         targetId: "nav-attendance",
+        branchTourId: "attendance",
+        branchLabel: "Learn Attendance",
       },
       {
         id: "onb-reports",
         title: "Reports",
         description:
-          "Review people-focused attendance and Cross Zone reports. Click events, bars, or counts to drill down to actual attendee names.",
-        why: "Turns attendance numbers into actionable pastoral care.",
+          "Reports let you move from simple attendance numbers straight to the names of the people who came.",
+        why: "Numbers tell a story, and names help us pray and care for each person.",
         route: "/reports/attendance",
         targetId: "nav-reports",
+        branchTourId: "reports",
+        branchLabel: "Learn Reports",
       },
     ],
   },
   cross_zones: {
     id: "cross_zones",
-    title: "Cross Zones Training",
-    subtitle: "Learn Cross Zone shepherding, Action Steps, and Monthly Summaries.",
+    title: "Cross Zones Coaching",
+    subtitle: "Practice caring for people using safe sample names.",
+    lessons: [
+      { id: "cz-add", label: "Add a Person", stepIndex: 0 },
+      { id: "cz-steps", label: "Follow-Up Steps", stepIndex: 2 },
+      { id: "cz-summary", label: "Monthly Summary", stepIndex: 6 },
+      { id: "cz-progress", label: "Life & Faith Growth", stepIndex: 9 },
+    ],
     steps: [
       {
-        id: "cz-intro",
-        title: "1. What Is A Cross Zone?",
-        description:
-          "A Cross Zone is a geographical and relational care unit under a GGM church where leaders shepherd people.",
-        why: "Ensures every soul—from first-time Community contacts to mature Members—has an assigned leader.",
-        when: "Use daily/weekly whenever following up on contacts, visitors, or cell members.",
-        example: "In GGM Bagong Silang, Bethel and Ephraim each manage their own people, action steps, and monthly reports.",
-        bestPractice: "Keep all individuals in the People database regardless of whether they have a login account.",
-      },
-      {
-        id: "cz-database-overview",
-        title: "2. Database Overview",
-        description:
-          "Select a Cross Zone to view its Database—filtered by Status (Community, Person of Peace, Member) and Personal Level.",
-        why: "Helps leaders see who is newly reached vs. already established in the church.",
-        example: "A new visitor starts as 'Community', grows to 'Person of Peace', and becomes a 'Member'.",
-        commonMistake: "Giving Members system login accounts—Members belong in People only unless promoted to a ministry role.",
-        targetId: "cz-zone-selector",
-        requiredAction: "cz:open_zone",
-        actionHint: "Select any Cross Zone in the highlighted menu to continue.",
-      },
-      {
         id: "cz-add-person-open",
-        title: "3. Adding A Person (Open Form)",
+        title: "Welcome Someone New",
         description:
-          "Add newly reached contacts, visitors, or members directly into the Cross Zone People database.",
-        why: "Creates a permanent shepherding record without granting system login access.",
-        when: "Immediately after a gospel sharing, care visit, or Sunday welcome.",
-        commonMistake: "Adding duplicate entries—always search the zone first before creating a new record.",
+          "Suppose you met someone new at outreach. Let's add them to your Cross Zone so your team can follow up.",
+        why: "Writing down their name ensures nobody is forgotten after Sunday or outreach.",
+        route: "/cross-zones",
         targetId: "cz-add-person",
         requiredAction: "cz:add_person",
-        actionHint: "Click the highlighted 'Add Person' button to open the form.",
+        actionHint: "Click 'Add Person' to open the form.",
       },
       {
         id: "cz-add-person-save",
-        title: "3b. Save the Person Record",
+        title: "Save Their Details",
         description:
-          "Fill in Full Name, Level, Cross Zone, and Status (e.g., Person of Peace), then save.",
-        example: "Julie Tremenio · Youth · Bethel · Person of Peace.",
-        bestPractice: "Include mobile number or social media when available so follow-up leaders can reach them.",
+          "Enter a sample name like 'Juan Dela Cruz' and save. Adding a member here simply puts them in our care list—it does not give them a login.",
+        why: "Only leaders and ushers who need to sign in receive accounts later.",
+        route: "/cross-zones",
         requiredAction: "cz:person_saved",
-        actionHint: "Save the person record in the modal to continue.",
+        actionHint: "Fill in the form and click Save.",
       },
       {
         id: "cz-action-steps",
-        title: "4. Action Steps",
+        title: "1. Open Follow-Up Steps",
         description:
-          "Action Steps record real discipleship milestones: Share the Gospel, Visitation (CARE), Nuggets of Truth, Seed Group, and Discipleship Group.",
-        why: "Measures spiritual movement—not just headcount.",
-        when: "Record on the same day a ministry touchpoint happens.",
-        example: "Log 'Visitation (CARE)' with remarks: 'Prayed with family, invited to Sunday Service'.",
-        bestPractice: "Log steps promptly while within the edit window so historical timelines stay accurate.",
+          "Juan Dela Cruz recently opened up during outreach and joined a Bible study. Let's open Action Steps to record his ministry progress.",
+        why: "Tracking each step helps leaders see who is ready for Bible study or discipleship.",
+        route: "/cross-zones",
         targetId: "cz-tab-action-steps",
         requiredAction: "cz:record_action_step",
-        actionHint: "Click the highlighted 'Action Steps' tab to continue.",
+        actionHint: "Click the 'Action Steps' tab.",
+      },
+      {
+        id: "cz-action-steps-select",
+        title: "2. Choose Who to Update",
+        description:
+          "Find Juan Dela Cruz (or another sample name) and check the box beside his name.",
+        why: "You can update one person after a visit, or several people after a group study.",
+        route: "/cross-zones",
+        targetId: "cz-action-steps-list",
+        requiredAction: "cz:action_step_select_person",
+        actionHint: "Check the box next to Juan Dela Cruz.",
+      },
+      {
+        id: "cz-action-steps-save",
+        title: "3. Pick Next Step & Save",
+        description:
+          "Since Juan heard the Gospel and started studying, pick 'Nuggets of Truth', choose today's date, add a short note if you like, and click 'Apply Update'.",
+        why: "Recording the date and note helps your pastor and team remember how God is moving in Juan's life.",
+        route: "/cross-zones",
+        targetId: "cz-action-steps-save",
+        requiredAction: "cz:action_step_saved",
+        actionHint: "Pick a stage, date, optional note, and click 'Apply Update'.",
+      },
+      {
+        id: "cz-action-steps-review",
+        title: "4. See His Progress",
+        description:
+          "Look at Juan's row—you can now see his new step right away! That's how easy it is to keep follow-up up to date.",
+        why: "Every leader in the zone can now see how to support him next.",
+        route: "/cross-zones",
       },
       {
         id: "cz-monthly-summary",
-        title: "5. Monthly Summary",
+        title: "1. Open Monthly Summary",
         description:
-          "Leaders submit a Monthly Summary consolidating outreach, care visits, and active groups for the month.",
-        why: "Gives pastors and church leadership a clear monthly snapshot across all Cross Zones.",
-        when: "Submit at the end of every month.",
-        bestPractice: "Review your Action Steps tab first so your monthly counts match recorded ministry activity.",
-        commonMistake: "Waiting weeks into the next month, which delays church-wide reports.",
+          "At the end of each month, leaders share a Monthly Summary with pastors. Let's open the Monthly Summary tab.",
+        why: "It helps church leadership celebrate church growth, understand challenges, and pray for your zone.",
+        route: "/cross-zones",
         targetId: "cz-tab-monthly-summary",
         requiredAction: "cz:submit_monthly_summary",
-        actionHint: "Click the highlighted 'Monthly Summary' tab to complete training.",
+        actionHint: "Click the 'Monthly Summary' tab.",
+      },
+      {
+        id: "cz-monthly-summary-open",
+        title: "2. Start This Month's Report",
+        description:
+          "Click 'New Monthly Summary' to open your monthly reflection sheet.",
+        why: "For example, you can share how many people heard the Gospel, who started Bible studies, and what your zone is praying for.",
+        route: "/cross-zones",
+        targetId: "cz-new-summary-btn",
+        requiredAction: "cz:summary_opened",
+        actionHint: "Click 'New Monthly Summary' to open the sheet.",
+      },
+      {
+        id: "cz-monthly-summary-submit",
+        title: "3. Share & Submit Summary",
+        description:
+          "Type a short sample update (like '4 friends joined Nuggets of Truth this month') and save your summary.",
+        why: "Pastors read these summaries to plan support, training, and prayer for your Cross Zone.",
+        route: "/cross-zones",
+        requiredAction: "cz:summary_saved",
+        actionHint: "Enter a sample update and save the summary.",
+      },
+      {
+        id: "cz-manage-progress",
+        title: "Update Faith & Life Stage",
+        description:
+          "Go back to Database and click the progress icon on Juan Dela Cruz. When a friend becomes a Person of Peace or Member—or grows from Kids to Youth—update them here.",
+        why: "This celebrates spiritual growth without creating unnecessary login accounts.",
+        route: "/cross-zones",
+        requiredAction: "cz:progress_saved",
+        actionHint: "Click the progress icon on a sample person and save.",
       },
     ],
   },
   attendance: {
     id: "attendance",
-    title: "Attendance Training",
-    subtitle: "Master event setup, live check-in, QR scanning, and closing.",
+    title: "Attendance Coaching",
+    subtitle: "Practice welcoming people at services and events.",
+    lessons: [
+      { id: "att-event", label: "Open Service", stepIndex: 0 },
+      { id: "att-search", label: "Find Someone", stepIndex: 1 },
+      { id: "att-mark", label: "Mark Present", stepIndex: 3 },
+      { id: "att-qr", label: "QR Check-In", stepIndex: 4 },
+      { id: "att-finish", label: "Close Check-In", stepIndex: 5 },
+    ],
     steps: [
       {
         id: "att-create-event",
-        title: "1. Creating Events",
+        title: "Open Sunday Service Demo",
         description:
-          "Choose Sunday Service, Gatherings, or Special Events to open an attendance session.",
-        why: "Separating check-ins by event lets leadership trace who attended each service.",
-        when: "Before service or gathering check-in begins.",
-        example: "Open 'Youth — JGEN Proof Service' for Saturday youth gathering, or 'Sunday Service' for worship.",
-        commonMistake: "Opening a duplicate event for the same date and level instead of resuming the existing Open event.",
+          "Before people arrive, open the service or gathering you're welcoming for. Let's click 'Sunday Service Demo'.",
+        why: "Keeping each gathering separate helps leaders see who came to Sunday Service versus Youth Night.",
+        route: "/attendance",
         targetId: "att-event-cards",
         requiredAction: "att:create_event",
-        actionHint: "Open or create an attendance event to continue.",
+        actionHint: "Click 'Sunday Service Demo' to begin.",
+      },
+      {
+        id: "att-open-search",
+        title: "Open Search Person",
+        description:
+          "Click 'Search Person' to open the Manual Search & attendee lookup panel.",
+        why: "Quick search lets ushers greet people warmly without long lines.",
+        route: "/attendance",
+        targetId: "att-search-btn",
+        requiredAction: "att:open_search",
+        actionHint: "Click 'Search Person' to open the search box.",
       },
       {
         id: "att-search-person",
-        title: "2. Searching People",
+        title: "Search for an Attendee",
         description:
-          "Search unified People & Ministers by name before checking someone in.",
-        why: "Prevents duplicate visitor profiles when someone is already in a Cross Zone.",
-        bestPractice: "Type at least 2–3 letters of their first or last name; only use Quick Add Visitor if they are truly new.",
+          "Use Manual Search and type their name (try 'Juan' or 'Maria') in the search box.",
+        why: "Quick search lets ushers greet people warmly without long lines.",
+        route: "/attendance",
         targetId: "att-search-input",
+        fallbackTargetId: "att-search-btn",
         requiredAction: "att:search_person",
-        actionHint: "Type a name in the highlighted search box to continue.",
+        actionHint: "Open Search Person and type 'Juan' or 'Maria'.",
       },
       {
         id: "att-mark-present",
-        title: "3. Marking Attendance",
+        title: "Mark Them Present",
         description:
-          "Add attendees to the queue and click 'Mark Present' to record their check-in.",
-        why: "Updates live headcounts and level breakdowns in real time.",
-        example: "Ushers can batch-select arriving families and mark them present in one tap.",
+          "Click 'Mark Present' to check in anyone in your queue (or tap 'Search Person' first if the queue is empty).",
+        why: "Their leader can immediately see they were in church today.",
+        route: "/attendance",
         targetId: "att-mark-present",
+        fallbackTargetId: "att-search-btn",
         requiredAction: "att:mark_present",
-        actionHint: "Click 'Mark Present' to record a check-in.",
-      },
-      {
-        id: "att-special-events",
-        title: "4. Special Events",
-        description:
-          "Special Events handle ministry-wide or scoped occasions like Youth Camp, Christmas Party, or Cross Zone Outreach.",
-        why: "Stores Scope (Church-wide, Church, Cross Zone, Church Level) and Ownership so leaders manage their own events.",
-        example: "A Youth Level Pastor creates 'Youth Camp 2026' scoped to Youth.",
+        actionHint: "Click 'Mark Present' to check in your queued attendee.",
       },
       {
         id: "att-qr",
-        title: "5. QR Attendance",
+        title: "Try QR Check-In",
         description:
-          "Switch to the QR Scanner tab during high-volume services to scan member QR ID cards in seconds.",
-        when: "Best for large Sunday Services, Camps, and Christmas Parties.",
-        bestPractice: "Admins can generate and print CR80 QR ID cards from Accounts & Roles.",
+          "Click 'Start QR Scanner' and tap any sample QR badge (like Juan Dela Cruz) for instant check-in.",
+        why: "QR check-in makes busy Sunday mornings fast and accurate.",
+        route: "/attendance",
+        targetId: "att-qr-mode",
+        requiredAction: "att:qr_scan",
+        actionHint: "Click 'Start QR Scanner' and tap a Demo QR Code.",
       },
       {
         id: "att-finish",
-        title: "6. Finishing Attendance",
+        title: "Finish Attendance",
         description:
-          "Click 'Finish Attendance' once check-in is done to close the event.",
-        why: "Locks the session against accidental edits and publishes it to 'Finished Attendance' in Reports.",
-        commonMistake: "Leaving events Open indefinitely—always finish events after service ends.",
+          "Once service has started and check-in is done, click 'Finish Attendance' to finalize the count.",
+        why: "Finishing locks the final headcount so pastors can review it in Reports.",
+        route: "/attendance",
         targetId: "att-finish-btn",
         requiredAction: "att:finish_attendance",
-        actionHint: "Click 'Finish Attendance' to complete training.",
+        actionHint: "Click 'Finish Attendance' to complete.",
       },
     ],
   },
   church_levels: {
     id: "church_levels",
-    title: "Church Levels Training",
-    subtitle: "Understand Church Level Membership and enrollment workflows.",
+    title: "Church Levels Coaching",
+    subtitle: "Practice caring for age ministries, life stages, and leader roles.",
+    lessons: [
+      { id: "cl-add", label: "Add Member", stepIndex: 0 },
+      { id: "cl-from-cz", label: "Link from Zone", stepIndex: 1 },
+      { id: "cl-promote", label: "Update Life Stage", stepIndex: 2 },
+      { id: "cl-role", label: "Assign Leader Role", stepIndex: 4 },
+    ],
     steps: [
       {
-        id: "cl-membership",
-        title: "1. Personal Level vs Church Level Membership",
-        description:
-          "Personal Level is a person's age/life stage, while Church Level Membership tracks which ministry gathering they actively belong to.",
-        callout: "Personal Level ≠ Church Level Membership",
-        why: "A Young Adult may serve in Youth or attend Singles; tracking membership separately keeps ministry rosters accurate.",
-        commonMistake: "Changing someone's Personal Level just to add them to a gathering roster.",
-      },
-      {
-        id: "cl-database",
-        title: "2. Database Management",
-        description:
-          "Each Church Level tab holds its own member roster, weekly gathering attendance, and ministry care notes.",
-        when: "Use weekly during level gatherings (e.g., JGEN Proof Service, Katruepa Gathering) and care follow-ups.",
-        bestPractice: "Keep ministry notes focused on care needs and spiritual next steps.",
-      },
-      {
         id: "cl-add-person",
-        title: "3. Add Person",
+        title: "Add Someone to a Ministry",
         description:
-          "Click 'Add Person' to enroll someone into the active Church Level.",
-        when: "When a newcomer or existing church member joins this level's gathering.",
+          "When someone new joins Youth or Singles, click 'Add Person' to include them in this ministry's care list.",
+        why: "Being in a certain age group doesn't automatically add someone—leaders welcome them intentionally.",
+        callout: "Age stage and ministry membership are two separate things.",
+        route: "/church-levels",
         targetId: "cl-add-person",
         requiredAction: "cl:add_person",
-        actionHint: "Click the highlighted 'Add Person' button to continue.",
+        actionHint: "Click 'Add Person' to open the form.",
       },
       {
         id: "cl-add-from-cz",
-        title: "4. Add From Cross Zone",
+        title: "Connect from Cross Zones",
         description:
-          "Search for an existing person from Cross Zones to link their record to this Church Level.",
-        why: "Links their single People profile to the gathering without creating duplicate records.",
-        example: "Search 'Julie' from Bethel Cross Zone and add her to Youth.",
-        commonMistake: "Clicking 'New Person' when the person already exists in a Cross Zone.",
+          "If someone already belongs to a Cross Zone (like Bethel), search for their name here instead of creating a duplicate.",
+        why: "Everyone stays connected across both their Cross Zone and their age ministry.",
+        route: "/church-levels",
         targetId: "cl-existing-search",
         requiredAction: "cl:add_from_cross_zone",
-        actionHint: "Search for an existing person in the highlighted box to complete.",
+        actionHint: "Search for a sample person from Cross Zones.",
+      },
+      {
+        id: "cl-promote-open",
+        title: "1. Open Promote",
+        description:
+          "Let's practice updating a member's life stage and ministry role. Click the Promote (award) icon on a sample person.",
+        why: "As people grow in life and faithfulness, we update their stage and responsibilities.",
+        route: "/church-levels",
+        requiredAction: "cl:promote_opened",
+        actionHint: "Click the Promote icon on any sample person.",
+      },
+      {
+        id: "cl-promote-level",
+        title: "2. Update Life Stage (Youth → Singles)",
+        description:
+          "For example, Joshua has grown from Youth to Singles. In the Level tab, choose 'Singles' and click Save Level.",
+        why: "This updates his season of life so he receives care suited for Singles—without creating a login account.",
+        route: "/church-levels",
+        requiredAction: "cl:level_promoted",
+        actionHint: "Choose 'Singles' in the Level tab and save.",
+      },
+      {
+        id: "cl-assign-role",
+        title: "3. Assign a Leader Role",
+        description:
+          "Now suppose Maria has started helping lead ministry activities. Open Promote → Role tab, choose 'Leader', and save.",
+        why: "Roles reflect ministry responsibility, while Levels reflect life stage—they are separate.",
+        callout: "Life Stage (Level) ≠ Ministry Responsibility (Role)",
+        route: "/church-levels",
+        requiredAction: "cl:role_assigned",
+        actionHint: "Open the Role tab, choose 'Leader', and save.",
+      },
+      {
+        id: "cl-review-result",
+        title: "4. Review Your Update",
+        description:
+          "Great job! You've updated both life stage and ministry leadership. All sample changes clear automatically when you finish.",
+        why: "Your real church members were never touched during practice.",
+        route: "/church-levels",
       },
     ],
   },
   reports: {
     id: "reports",
-    title: "Reports Training",
-    subtitle: "Move from summary counts to actual attendee names.",
+    title: "Reports Coaching",
+    subtitle: "Turn attendance counts into people-focused care.",
+    lessons: [
+      { id: "rep-filters", label: "Choose Month", stepIndex: 0 },
+      { id: "rep-names", label: "See Names", stepIndex: 1 },
+      { id: "rep-drill", label: "Explore Levels", stepIndex: 2 },
+    ],
     steps: [
       {
-        id: "rep-open",
-        title: "1. People-Focused Reports",
-        description:
-          "Attendance Reports connect high-level counts directly to attendee names so leaders can follow up personally.",
-        why: "Numbers show trends, but names enable pastoral care.",
-      },
-      {
         id: "rep-filters",
-        title: "2. Apply Period Filters",
+        title: "Choose Month & Year",
         description:
-          "Use the Month and Year selectors to scope the report to a specific reporting period.",
+          "Pick the Month and Year at the top to see church attendance for that season.",
+        why: "Helps pastors compare growth month by month.",
+        route: "/reports/attendance",
         targetId: "rep-filters",
         requiredAction: "rep:apply_filters",
-        actionHint: "Change the Month or Year filter to continue.",
+        actionHint: "Change the Month or Year selector.",
       },
       {
         id: "rep-view-names",
-        title: "3. View Attendee Names",
+        title: "See Who Attended",
         description:
-          "Click 'View' on any Finished Attendance event or Special Event to inspect its attendee list and filter by level.",
+          "Click 'View' on any finished gathering to see the breakdown and the actual names of everyone who came.",
+        why: "Pastoral care is about people, not just headcounts.",
+        route: "/reports/attendance",
         targetId: "rep-view-event",
         requiredAction: "rep:view_names",
-        actionHint: "Click 'View' on any event to continue.",
+        actionHint: "Click 'View' on a finished event.",
       },
       {
         id: "rep-drill-down",
-        title: "4. Drill Down Into Statistics",
+        title: "Click a Ministry Bar",
         description:
-          "Click any bar in 'Attendance By Level' (or 'View All' on Recent Special Events) to drill into detailed lists.",
+          "Click any bar in Attendance by Level (like Youth or Singles) to see the list of people in that group.",
+        why: "Makes it easy for ministry leaders to spot who attended and who needs follow-up.",
+        route: "/reports/attendance",
         targetId: "rep-level-chart",
         requiredAction: "rep:drill_down",
-        actionHint: "Click a chart bar or 'View All' to complete training.",
+        actionHint: "Click any bar in the chart.",
       },
     ],
   },
@@ -321,7 +419,7 @@ export const TUTORIAL_REGISTRY: Record<TourId, TutorialDefinition> = {
 
 export const TUTORIAL_ACTION_EVENT = "ggm:tutorial-action";
 
-export function emitTutorialAction(action: string): void {
+export function emitTutorialAction(action: string) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(
     new CustomEvent<{ action: string }>(TUTORIAL_ACTION_EVENT, {

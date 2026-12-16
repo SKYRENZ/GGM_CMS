@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Eye, Pencil, Phone, ShieldPlus, Trash2, Users } from "lucide-react";
+import { Eye, Pencil, Phone, Trash2, TrendingUp, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -160,9 +160,9 @@ export const PeopleTable = React.memo(function PeopleTable({
                         variant="outline"
                         size="sm"
                         onClick={() => onPromote(person)}
-                        title="Promote & Create Account"
+                        title="Manage Progress"
                       >
-                        <ShieldPlus className="h-3.5 w-3.5" />
+                        <TrendingUp className="h-3.5 w-3.5" />
                       </Button>
                     )}
                     <Button
@@ -260,10 +260,10 @@ export const PeopleTable = React.memo(function PeopleTable({
                             variant="ghost"
                             size="icon"
                             onClick={() => onPromote(person)}
-                            title="Promote & Create Account"
-                            aria-label={`Promote ${person.full_name}`}
+                            title="Manage Progress"
+                            aria-label={`Manage progress for ${person.full_name}`}
                           >
-                            <ShieldPlus className="h-4 w-4 text-primary" />
+                            <TrendingUp className="h-4 w-4 text-primary" />
                           </Button>
                         )}
                         {canEditPerson(person) && (

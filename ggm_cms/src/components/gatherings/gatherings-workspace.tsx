@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   AlertTriangle,
   ArrowRightLeft,
+  Award,
   BarChart3,
   Database,
   Eye,
@@ -53,6 +54,7 @@ import {
 } from "@/components/ui/table";
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
 import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
+import { ChurchLevelPromoteModal } from "@/components/gatherings/church-level-promote-modal";
 import {
   addExistingAttendeeToGatheringAction,
   createGatheringMinistryNoteAction,
@@ -115,6 +117,8 @@ export function GatheringsWorkspace({
   const [viewingPerson, setViewingPerson] =
     React.useState<GatheringPersonRow | null>(null);
   const [completingPerson, setCompletingPerson] =
+    React.useState<GatheringPersonRow | null>(null);
+  const [promotingPerson, setPromotingPerson] =
     React.useState<GatheringPersonRow | null>(null);
 
   const [people, setPeople] =
@@ -795,6 +799,22 @@ export function GatheringsWorkspace({
                                   size="icon"
                                   variant="ghost"
                                   className="h-7 w-7"
+                                  onClick={() => {
+                                    emitTutorialAction("cl:promote_opened");
+                                    setPromotingPerson(p);
+                                  }}
+                                  title="Promote (Level, Role, Special Role)"
+                                  aria-label={`Promote ${p.full_name}`}
+                                >
+                                  <Award className="h-3.5 w-3.5 text-primary" />
+                                </Button>
+                              )}
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7"
                                   onClick={() => setCompletingPerson(p)}
                                   title={
                                     p.is_pending_profile
@@ -920,6 +940,22 @@ export function GatheringsWorkspace({
                                   >
                                     <Eye className="h-3.5 w-3.5" />
                                   </Button>
+                                  {canManage && (
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-7 w-7"
+                                      onClick={() => {
+                                        emitTutorialAction("cl:promote_opened");
+                                        setPromotingPerson(p);
+                                      }}
+                                      title="Promote (Level, Role, Special Role)"
+                                      aria-label={`Promote ${p.full_name}`}
+                                    >
+                                      <Award className="h-3.5 w-3.5 text-primary" />
+                                    </Button>
+                                  )}
                                   {canManage && (
                                     <Button
                                       type="button"
@@ -1424,6 +1460,23 @@ export function GatheringsWorkspace({
             selectedGathering.id,
             person.id
           );
+        }}
+        onSuccess={() => {
+          if (selectedGathering) {
+            void loadWorkspace(selectedGathering.id);
+          }
+        }}
+      />
+
+      {/* Church Levels Promote Modal (Level | Role | Special Role) */}
+      <ChurchLevelPromoteModal
+        key={`cl-promote-${promotingPerson?.id ?? "closed"}`}
+        person={promotingPerson}
+        actorRole={userRole}
+        crossZones={allCrossZones}
+        open={Boolean(promotingPerson)}
+        onOpenChange={(open) => {
+          if (!open) setPromotingPerson(null);
         }}
         onSuccess={() => {
           if (selectedGathering) {

@@ -266,6 +266,41 @@ export function QrScannerPanel({
       lastScanRef.current = { payload: trimmed, at: now };
       setScanError(null);
 
+      // 0. Tutorial Sandbox Mode demo QR codes (before production QR parsing)
+      if (isSandboxMode) {
+        const demoCode = SANDBOX_QR_DEMO_CODES.find(
+          (c) => c.token.toLowerCase() === trimmed.toLowerCase()
+        );
+        const demoSubject = demoCode
+          ? sandboxSubjects.find((s) => s.subject_key === demoCode.subjectKey)
+          : sandboxSubjects.find((s) => s.subject_key === trimmed);
+
+        if (demoSubject) {
+          const already = records.some(
+            (r) =>
+              (demoSubject.person_id && r.person_id === demoSubject.person_id) ||
+              r.person_name === demoSubject.name
+          );
+          const nowIso = new Date().toISOString();
+          pushOutcome({
+            id: `${Date.now()}-${demoSubject.subject_key}`,
+            status: already ? "already_present" : "checked_in",
+            name: demoSubject.name,
+            level: demoSubject.level,
+            crossZone: demoSubject.cross_zone,
+            checkedInAt: nowIso,
+          });
+          if (!already) {
+            onOptimisticQrCheckIn(demoSubject, trimmed);
+          }
+          return;
+        }
+        const msg = "Demo QR not recognized. Tap a Demo QR Code below.";
+        setScanError(msg);
+        toast.error(msg);
+        return;
+      }
+
       // 1. Parse QR locally (<1ms)
       const parsed = parseAttendanceQrPayload(trimmed);
       if (!parsed) {
@@ -314,40 +349,6 @@ export function QrScannerPanel({
           checkedInAt: nowIso,
         });
         onOptimisticQrCheckIn(localSubject, trimmed);
-        return;
-      }
-
-      if (isSandboxMode) {
-        const demoCode = SANDBOX_QR_DEMO_CODES.find(
-          (c) => c.token.toLowerCase() === trimmed.toLowerCase()
-        );
-        const demoSubject = demoCode
-          ? sandboxSubjects.find((s) => s.subject_key === demoCode.subjectKey)
-          : sandboxSubjects.find((s) => s.subject_key === trimmed);
-
-        if (demoSubject) {
-          const already = records.some(
-            (r) =>
-              (demoSubject.person_id && r.person_id === demoSubject.person_id) ||
-              r.person_name === demoSubject.name
-          );
-          const nowIso = new Date().toISOString();
-          pushOutcome({
-            id: `${Date.now()}-${demoSubject.subject_key}`,
-            status: already ? "already_present" : "checked_in",
-            name: demoSubject.name,
-            level: demoSubject.level,
-            crossZone: demoSubject.cross_zone,
-            checkedInAt: nowIso,
-          });
-          if (!already) {
-            onOptimisticQrCheckIn(demoSubject, trimmed);
-          }
-          return;
-        }
-        const msg = "Demo QR not recognized. Tap a Demo QR Code below.";
-        setScanError(msg);
-        toast.error(msg);
         return;
       }
 
@@ -622,7 +623,12 @@ export function QrScannerPanel({
 
   if (fullScreen) {
     return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-background">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="QR Scanner"
+        className="fixed inset-0 z-50 flex flex-col bg-background"
+      >
         {/* Always-Visible Sticky Header */}
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">

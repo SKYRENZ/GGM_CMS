@@ -1,0 +1,60 @@
+# GGM CMS — Changelog
+
+> Living change log recording significant features, architectural updates, permission changes, and UI refinements across **GGM CMS**.
+> Every entry records **Date**, **Feature**, **Affected Modules**, **Summary**, and **Reason**.
+
+---
+
+## 2026-12-16 — Workflow Training Refactor
+- **Feature**: End-to-End Demo Workflow Tutorials (Action Steps, Monthly Summary, Manage Progress, Promote Level & Assign Role)
+- **Affected Modules**: Tutorials (`tutorial-registry.ts`, `tutorial-provider.tsx`), Cross Zones (`ActionStepsTab`, `MonthlySummaryTab`, `MonthlySummaryPanel`, `ManageProgressModal`), Church Levels (`GatheringsWorkspace`, `ChurchLevelPromoteModal`)
+- **Summary**: Converted Cross Zones and Church Levels tutorials from single-button discovery into full multi-step workflow simulations (selecting demo person, saving stages, opening/submitting demo Monthly Summary, promoting levels/roles), and ensured temporary tutorial records are destroyed on tour completion/exit.
+- **Reason**: Teach complete real ministry workflows safely on demo data without touching production records.
+
+## 2026-12-16 — Tutorial System Refinement & QA Mode
+- **Feature**: Single-Concept Workflow Tutorials, Modal Conflict Fix & Automated Tutorial QA Mode
+- **Affected Modules**: Tutorials (`tutorial-registry.ts`, `tutorial-provider.tsx`, `tutorial-qa-modal.tsx`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Simplified every tutorial step to one concise task/concept (removing stacked documentation boxes), fixed spotlight backdrop z-index (`z-40`) and open-dialog/dropdown detection so modals and select menus are never dimmed or overlapped, and added automated **Tutorial QA Mode** (`Run QA`) generating a pass/warn/fail validation report across all tours.
+- **Reason**: Make tutorials genuinely task-focused and verifiable against overlapping UI, blocked actions, and mobile layout regressions.
+
+## 2026-12-16 — Branching Tutorial System
+- **Feature**: Unified Onboarding + Branching Module Training
+- **Affected Modules**: Tutorials (`tutorial-registry.ts`, `tutorial-provider.tsx`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Combined the Main Tour (`onboarding`) and deep Module Training (`cross_zones`, `church_levels`, `attendance`, `reports`) into a branching learning system with `[ Learn This Module ]` / `[ Continue Tour ]` choices, jumpable Module Lesson pills, seamless return-to-Main-Tour flow, and separate System Tour vs. Module Training progress tracking.
+- **Reason**: Let users get a quick system overview while offering optional hands-on module training at the exact moment they want to dive deeper.
+
+## 2026-12-16 — Promotion System Rearchitecture
+- **Feature**: Separated Promotion Models (Journey, Personal Level, Leadership, Special Role) & Optional Account Creation
+- **Affected Modules**: Cross Zones (`ManageProgressModal`, `PeopleTable`), Church Levels (`ChurchLevelPromoteModal`, `GatheringsWorkspace`), People Schema (`039_promotion_roles_and_special_roles.sql`), Documentation
+- **Summary**: Decoupled promotion from automatic account creation. Replaced Cross Zones' "Promote & Create Account" with **Manage Progress** (Journey Progress, Personal Level Progress, Cross Zone Transfer — no accounts). Added a 3-tab **Promote** modal (`Level`, `Role`, `Special Role`) in Church Levels where account creation is an explicit optional `"Create Account?"` step on leadership roles, and Special Roles (*Worship Team*, *Music Team*, etc.) require no account.
+- **Reason**: Separate spiritual growth, life-stage progression, ministry responsibility, and system login access into clear, independent workflows.
+
+## 2026-12-16 — Living Documentation Package & Maintenance System
+- **Feature**: Project Documentation Package & Maintenance System
+- **Affected Modules**: Documentation (`docs/ROLES_AND_PERMISSIONS.md`, `docs/MODULE_REFERENCE.md`, `docs/CHANGELOG.md`, `AI_CONTEXT.md`, `ANTIGRAVITY_INSTRUCTIONS.md`)
+- **Summary**: Created the single-source-of-truth documentation suite covering all 8 roles, module workflows, business rules, AI context, Antigravity operating rules, and the Documentation-First maintenance workflow.
+- **Reason**: Prevent documentation drift and allow developers and future AI sessions to understand GGM CMS architecture, permissions, and ministry rules without scanning the entire codebase.
+
+## 2026-12-16 — Light Mode Visual Refinement
+- **Feature**: Premium Light Theme & Map Contrast Upgrade
+- **Affected Modules**: Global Theme (`globals.css`), UI (`Card`), Sidebar, Dashboard Map (`PhilippinesMinistryMap`, `ChurchAreaMapLibreMap`, `DashboardMapWorkspace`)
+- **Summary**: Upgraded light mode tokens (`#F4F7FB` canvas, `#FFFFFF` elevated cards, `#F8FAFC` sidebar, `#2563EB` GGM Blue accent), added layered card shadows/hover elevation, and increased road/river/landmass contrast on light-mode maps.
+- **Reason**: Give Light Mode the same visual depth, contrast, and hierarchy as Dark Mode.
+
+## 2026-12-16 — Dashboard Cleanup & Map Focus Mode
+- **Feature**: Map Selection UX, Focus Mode & Shortcut Removal
+- **Affected Modules**: Dashboard (`DashboardCommandCenter`, `DashboardMapWorkspace`, `ChurchAreaMapLibreMap`), Navigation (`Sidebar`)
+- **Summary**: Removed the global map-dimming overlay on Zone Drawer open so users can pan, zoom, and switch zones while inspecting details; highlighted the selected Cross Zone and its Church connection line; dimmed non-essential UI (`opacity: 0.4`) during active selection; removed redundant top dashboard shortcut buttons.
+- **Reason**: Keep the ministry map and selected Cross Zone as the primary visual focus when inspecting zone details.
+
+## 2026-12-14 — Interactive Training & Tutorial Sandbox Mode
+- **Feature**: Tutorial Depth Rework, Viewport-Safe Positioning & Sandbox Mode
+- **Affected Modules**: Tutorials (`TutorialProvider`, `TutorialRegistry`, `TutorialSandbox`), Cross Zones, Attendance, QR Attendance, Church Levels
+- **Summary**: Upgraded tutorials into ministry training modules (What/Why/When/Example/Best Practice/Common Mistake) with action-gated progression, smart 4-side viewport clamping, mobile bottom sheets, certification badges, and an isolated in-memory Sandbox Mode (`"Tutorial Mode - Changes are not saved to production."`).
+- **Reason**: Enable leaders and workers to learn real ministry workflows hands-on without affecting production church data.
+
+## 2026-12-14 — Attendance, People/Accounts & Dashboard Map Architecture
+- **Feature**: People-Focused Attendance Reports, Special Event Permissions, People/Accounts Separation & Two-Level Ministry Map
+- **Affected Modules**: Attendance, Attendance Reports, Cross Zones, Ministers & Workers, Accounts & Roles, Dashboard
+- **Summary**: Added drill-down Attendance Reports (`Count → Event → Breakdown → Names`), scoped Special Event ownership (`Church-wide`, `Church`, `Cross Zone`, `Church Level`), separated People records from System Accounts (promotion workflow + Members With Accounts Audit), and implemented the Philippines SVG → MapLibre Church Area drill-down map with Admin pin editing.
+- **Reason**: Align GGM CMS directly with Galilean Gospel Mission leadership structure, ministry boundaries, and reporting needs.

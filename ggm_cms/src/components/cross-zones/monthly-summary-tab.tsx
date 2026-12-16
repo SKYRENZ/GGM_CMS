@@ -17,6 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchMonthlySummariesAction } from "@/app/(dashboard)/cross-zones/actions";
 import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import {
   countSummaryItems,
   formatPeriodLabel,
@@ -115,6 +116,7 @@ export function MonthlySummaryTab({
   ]);
 
   function openNewPanel() {
+    emitTutorialAction("cz:summary_opened");
     const existingCurrent = effectiveSummaries.find(
       (s) => s.year === currentYear && s.month === currentMonth
     );
@@ -142,6 +144,7 @@ export function MonthlySummaryTab({
   }
 
   function openEditPanel(summary: CrossZoneMonthlySummary) {
+    emitTutorialAction("cz:summary_opened");
     setPanelYear(summary.year);
     setPanelMonth(summary.month);
     setPanelMode("edit");
@@ -190,7 +193,7 @@ export function MonthlySummaryTab({
         </div>
 
         {canModify && (
-          <Button type="button" onClick={openNewPanel}>
+          <Button type="button" data-tour="cz-new-summary-btn" onClick={openNewPanel}>
             <Plus className="h-4 w-4" />
             New Monthly Summary
           </Button>

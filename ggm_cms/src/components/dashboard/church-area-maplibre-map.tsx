@@ -87,7 +87,7 @@ function buildMinimalistStyle(
         id: "background",
         type: "background",
         paint: {
-          "background-color": isDark ? "#05070b" : "#f8fafc",
+          "background-color": isDark ? "#05070b" : "#f1f5f9",
         },
       },
       {
@@ -96,7 +96,7 @@ function buildMinimalistStyle(
         source: "openfreemap",
         "source-layer": "park",
         paint: {
-          "fill-color": isDark ? "#0b121b" : "#eef2f6",
+          "fill-color": isDark ? "#0b121b" : "#e2f0e8",
         },
       },
       {
@@ -105,7 +105,7 @@ function buildMinimalistStyle(
         source: "openfreemap",
         "source-layer": "water",
         paint: {
-          "fill-color": isDark ? "#09111e" : "#e2e8f0",
+          "fill-color": isDark ? "#09111e" : "#dbeafe",
         },
       },
       {
@@ -114,8 +114,8 @@ function buildMinimalistStyle(
         source: "openfreemap",
         "source-layer": "waterway",
         paint: {
-          "line-color": isDark ? "#0f1c2e" : "#cbd5e1",
-          "line-width": 1.2,
+          "line-color": isDark ? "#0f1c2e" : "#93c5fd",
+          "line-width": isDark ? 1.2 : 1.6,
         },
       },
       {
@@ -125,8 +125,8 @@ function buildMinimalistStyle(
         "source-layer": "building",
         minzoom: 13,
         paint: {
-          "fill-color": isDark ? "#0b1019" : "#eef2f7",
-          "fill-outline-color": isDark ? "#131b29" : "#e2e8f0",
+          "fill-color": isDark ? "#0b1019" : "#e2e8f0",
+          "fill-outline-color": isDark ? "#131b29" : "#cbd5e1",
         },
       },
       {
@@ -136,7 +136,7 @@ function buildMinimalistStyle(
         "source-layer": "transportation",
         filter: ["in", "class", "minor", "service", "track", "path"],
         paint: {
-          "line-color": isDark ? "#1a2230" : "#e2e8f0",
+          "line-color": isDark ? "#1a2230" : "#cbd5e1",
           "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.5, 16, 1.4],
         },
       },
@@ -147,7 +147,7 @@ function buildMinimalistStyle(
         "source-layer": "transportation",
         filter: ["in", "class", "tertiary", "secondary"],
         paint: {
-          "line-color": isDark ? "#283548" : "#cbd5e1",
+          "line-color": isDark ? "#283548" : "#94a3b8",
           "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.8, 16, 2.2],
         },
       },
@@ -158,7 +158,7 @@ function buildMinimalistStyle(
         "source-layer": "transportation",
         filter: ["in", "class", "primary", "trunk", "motorway"],
         paint: {
-          "line-color": isDark ? "#3b4c66" : "#94a3b8",
+          "line-color": isDark ? "#3b4c66" : "#64748b",
           "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.1, 16, 3],
         },
       },
@@ -258,16 +258,23 @@ export function ChurchAreaMapLibreMap({
         id: "zone-connections-line",
         type: "line",
         source: "zone-connections",
+        filter: ["==", ["get", "selected"], 0],
         paint: {
           "line-color": isDark ? "#60a5fa" : "#2563eb",
-          "line-opacity": [
-            "case",
-            ["==", ["get", "selected"], 1],
-            0.35,
-            0.13,
-          ],
-          "line-width": ["case", ["==", ["get", "selected"], 1], 2, 1.4],
+          "line-opacity": 0.14,
+          "line-width": 1.4,
           "line-dasharray": [3, 3],
+        },
+      });
+      map.addLayer({
+        id: "zone-connections-line-selected",
+        type: "line",
+        source: "zone-connections",
+        filter: ["==", ["get", "selected"], 1],
+        paint: {
+          "line-color": isDark ? "#60a5fa" : "#2563eb",
+          "line-opacity": 0.9,
+          "line-width": 3,
         },
       });
     },
@@ -413,30 +420,41 @@ export function ChurchAreaMapLibreMap({
       const showCountAlways = isSelected || isBeingEdited;
 
       const wrapper = document.createElement("div");
+      wrapper.style.zIndex = isSelected || isBeingEdited ? "50" : "10";
       wrapper.className = cn(
-        "group relative flex flex-col items-center transition-opacity duration-200",
+        "group relative flex flex-col items-center transition-all duration-200",
         hasActiveZoneSelection && !isSelected
-          ? "opacity-50 hover:opacity-100"
+          ? "opacity-45 hover:opacity-100"
           : "opacity-100",
         isEditingPins ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"
       );
 
       const pill = document.createElement("div");
       pill.className = cn(
-        "whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-all group-hover:scale-105",
+        "whitespace-nowrap rounded-full border transition-all group-hover:scale-105",
+        isSelected || isBeingEdited
+          ? "scale-110 px-3 py-1.5 text-xs font-bold"
+          : "px-2.5 py-1 text-[11px] font-semibold",
         isDraft
-          ? "border-amber-300 bg-amber-500 text-white shadow-[0_0_14px_rgba(245,158,11,0.85)]"
+          ? "border-amber-300 bg-amber-500 text-white shadow-[0_0_16px_rgba(245,158,11,0.9)]"
           : isSelected || isBeingEdited
-            ? "border-blue-300 bg-blue-600 text-white ring-4 ring-blue-500/35 shadow-[0_0_16px_rgba(59,130,246,0.9)]"
-            : isDark
-              ? "border-blue-400/45 bg-slate-900/95 text-slate-100 shadow-[0_0_10px_rgba(37,99,235,0.45)] hover:border-blue-400 hover:bg-blue-600 hover:text-white"
-              : "border-blue-500/40 bg-white/95 text-slate-900 shadow-sm hover:border-blue-600 hover:bg-blue-600 hover:text-white"
+            ? "border-blue-200 bg-blue-600 text-white ring-4 ring-blue-400/50 shadow-[0_0_24px_rgba(59,130,246,0.95)]"
+            : hasActiveZoneSelection
+              ? isDark
+                ? "border-slate-700/70 bg-slate-900/80 text-slate-400 shadow-none hover:border-blue-400 hover:bg-blue-600 hover:text-white"
+                : "border-slate-300/80 bg-white/85 text-slate-500 shadow-none hover:border-blue-600 hover:bg-blue-600 hover:text-white"
+              : isDark
+                ? "border-blue-400/45 bg-slate-900/95 text-slate-100 shadow-[0_0_10px_rgba(37,99,235,0.45)] hover:border-blue-400 hover:bg-blue-600 hover:text-white"
+                : "border-blue-500/40 bg-white/95 text-slate-900 shadow-sm hover:border-blue-600 hover:bg-blue-600 hover:text-white"
       );
       pill.textContent = zone.name;
 
       const countBadge = document.createElement("div");
       countBadge.className = cn(
-        "pointer-events-none absolute top-8 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-medium shadow-md transition-opacity",
+        "pointer-events-none absolute whitespace-nowrap rounded-full border px-2 py-0.5 font-medium shadow-md transition-opacity",
+        isSelected || isBeingEdited
+          ? "top-9 text-[11px] font-semibold"
+          : "top-8 text-[10px]",
         isDark
           ? "border-slate-700 bg-slate-950/95 text-blue-300"
           : "border-slate-200 bg-white/95 text-blue-700",

@@ -1,3 +1,13 @@
+Before making any changes, read:
+
+- AI_CONTEXT.md
+- ROLES_AND_PERMISSIONS.md
+- MODULE_REFERENCE.md
+- ANTIGRAVITY_INSTRUCTIONS.md
+
+These files contain business rules and architecture decisions that override assumptions made from code alone.
+
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

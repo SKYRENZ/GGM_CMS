@@ -588,6 +588,7 @@ export function AttendanceWorkspace({
   const handleOptimisticQrCheckIn = React.useCallback(
     (subject: UnifiedAttendanceSubject, qrPayload: string) => {
       if (!activeEvent || !canCheckIn) return;
+      emitTutorialAction("att:qr_scan");
       const eventId = activeEvent.id;
       if (isSandboxMode) {
         const rec = markSandboxPresent(eventId, subject, "qr", qrPayload);
@@ -1719,6 +1720,7 @@ export function AttendanceWorkspace({
       <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
         <button
           type="button"
+          data-tour="att-manual-search"
           onClick={() => setCheckInMode("manual")}
           className={cn(
             "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
@@ -2408,12 +2410,17 @@ export function AttendanceWorkspace({
       {!activeEvent && !isLoadingSession && (
         <div className="space-y-6">
           <div
-            data-tour="att-event-cards"
             className="grid grid-cols-1 gap-4 md:grid-cols-3"
           >
           {/* 1. Sunday Service (Primary) */}
           <button
             type="button"
+            data-tour={
+              isSandboxMode &&
+              openEvents.some((e) => e.title.includes("Sunday Service Demo"))
+                ? undefined
+                : "att-event-cards"
+            }
             onClick={() => setSelectionModalType("sunday_service")}
             className="flex cursor-pointer flex-col justify-between rounded-2xl border border-primary/30 bg-card p-6 text-left shadow-xs transition-all hover:border-primary hover:bg-primary/5 hover:shadow-md"
           >
@@ -2493,6 +2500,11 @@ export function AttendanceWorkspace({
                   <button
                     key={ev.id}
                     type="button"
+                    data-tour={
+                      isSandboxMode && ev.title.includes("Sunday Service Demo")
+                        ? "att-event-cards"
+                        : undefined
+                    }
                     onClick={() => void handleResumeOpenEvent(ev)}
                     className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left shadow-xs transition-all hover:border-primary/50 hover:bg-primary/5"
                   >
@@ -2559,6 +2571,7 @@ export function AttendanceWorkspace({
               <Button
                 type="button"
                 size="lg"
+                data-tour="att-qr-mode"
                 onClick={() => setIsFullScreenQrOpen(true)}
                 className="h-12 w-full gap-2 text-sm font-semibold shadow-sm sm:w-auto sm:min-w-[240px]"
               >
@@ -2593,8 +2606,10 @@ export function AttendanceWorkspace({
                           type="button"
                           variant="outline"
                           size="sm"
+                          data-tour="att-search-btn"
                           className="hidden h-8 sm:inline-flex"
                           onClick={() => {
+                            emitTutorialAction("att:open_search");
                             setCheckInMode("manual");
                             setIsSearchSheetOpen(true);
                           }}
@@ -3035,6 +3050,15 @@ export function AttendanceWorkspace({
             onClick={() => setSelectionModalType(null)}
           />
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              selectionModalType === "sunday_service"
+                ? "Sunday Service Date"
+                : selectionModalType === "gathering"
+                  ? "Choose Gathering"
+                  : "Special Events"
+            }
             className={cn(
               "fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-2xl border-t border-border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border",
               selectionModalType === "special_event"

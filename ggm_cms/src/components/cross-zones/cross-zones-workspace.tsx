@@ -39,7 +39,7 @@ import { MonthlySummaryTab } from "@/components/cross-zones/monthly-summary-tab"
 import { PersonFormModal } from "@/components/cross-zones/person-form-modal";
 import { ViewPersonModal } from "@/components/cross-zones/view-person-modal";
 import { DeletePersonDialog } from "@/components/cross-zones/delete-person-dialog";
-import { PromotePersonModal } from "@/components/cross-zones/promote-person-modal";
+import { ManageProgressModal } from "@/components/cross-zones/manage-progress-modal";
 import { StartTourButton } from "@/components/tutorials/start-tour-button";
 import { useTutorial } from "@/components/tutorials/tutorial-provider";
 import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
@@ -70,7 +70,6 @@ import {
   canEditPeopleRecord,
   canManageChurches,
   canModifyRecords,
-  canPromotePersonToAccount,
 } from "@/lib/auth/permissions";
 import {
   fetchChurchesWithZonesAction,
@@ -175,11 +174,10 @@ export function CrossZonesWorkspace({
   const [deletingPerson, setDeletingPerson] = React.useState<Person | null>(
     null
   );
-  const [promotingPerson, setPromotingPerson] = React.useState<Person | null>(
-    null
-  );
-  const canPromote = canPromotePersonToAccount(userRole);
-  const promoteZoneOptions = React.useMemo(
+  const [managingProgressPerson, setManagingProgressPerson] =
+    React.useState<Person | null>(null);
+  const canManageProgress = canModifyRecords(userRole);
+  const progressZoneOptions = React.useMemo(
     () => churches.flatMap((c) => c.cross_zones.map((z) => z.name)),
     [churches]
   );
@@ -946,7 +944,9 @@ export function CrossZonesWorkspace({
               onEdit={handleOpenEdit}
               onDelete={(person) => setDeletingPerson(person)}
               onPromote={
-                canPromote ? (person) => setPromotingPerson(person) : undefined
+                canManageProgress
+                  ? (person) => setManagingProgressPerson(person)
+                  : undefined
               }
             />
           </ListScrollViewport>
@@ -1141,15 +1141,14 @@ export function CrossZonesWorkspace({
         isAdmin={userRole === "admin"}
       />
 
-      {/* Promote Person to System Account Modal */}
-      <PromotePersonModal
-        key={promotingPerson?.id ?? "closed"}
-        person={promotingPerson}
-        actorRole={userRole}
-        crossZones={promoteZoneOptions}
-        open={Boolean(promotingPerson)}
+      {/* Manage Progress Modal (Journey, Personal Level, Cross Zone Transfer — No Account Creation) */}
+      <ManageProgressModal
+        key={managingProgressPerson?.id ?? "closed"}
+        person={managingProgressPerson}
+        crossZones={progressZoneOptions}
+        open={Boolean(managingProgressPerson)}
         onOpenChange={(open) => {
-          if (!open) setPromotingPerson(null);
+          if (!open) setManagingProgressPerson(null);
         }}
         onSuccess={loadPeople}
       />

@@ -1425,3 +1425,130 @@ export async function updateCrossZoneMapPositionAction(input: {
     };
   }
 }
+
+export async function managePersonProgressAction(input: {
+  personId: string;
+  status: "Community" | "Person of Peace" | "Member";
+  level:
+    | "Adult"
+    | "Young Adult"
+    | "Singles"
+    | "Youth"
+    | "Bridging"
+    | "Kids";
+  cross_zone: string;
+}): Promise<ActionResult<Person>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to manage person progress.",
+      };
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("people")
+      .update({
+        status: input.status,
+        engagement_stage: input.status,
+        level: input.level,
+        cross_zone: input.cross_zone,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.personId)
+      .is("deleted_at", null)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      return {
+        success: false,
+        error: error?.message ?? "Failed to update person progress.",
+      };
+    }
+
+    invalidatePeopleCaches({
+      crossZone: (data as Person).cross_zone,
+      level: (data as Person).level,
+    });
+    revalidatePath("/cross-zones");
+    revalidatePath("/church-levels");
+    revalidatePath("/");
+    return { success: true, data: data as Person };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update person progress.",
+    };
+  }
+}
+
+export async function promoteChurchLevelPersonAction(input: {
+  personId: string;
+  mode: "level" | "role" | "special_role";
+  level?:
+    | "Adult"
+    | "Young Adult"
+    | "Singles"
+    | "Youth"
+    | "Bridging"
+    | "Kids";
+  leadershipRole?: string | null;
+  specialRoles?: string[];
+}): Promise<ActionResult<Person>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canModifyRecords(profile.role)) {
+      return {
+        success: false,
+        error: "You do not have permission to promote this person.",
+      };
+    }
+
+    const patch: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (input.mode === "level" && input.level) {
+      patch.level = input.level;
+    } else if (input.mode === "role") {
+      patch.leadership_role = input.leadershipRole ?? null;
+    } else if (input.mode === "special_role") {
+      patch.special_roles = input.specialRoles ?? [];
+    }
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("people")
+      .update(patch)
+      .eq("id", input.personId)
+      .is("deleted_at", null)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      return {
+        success: false,
+        error: error?.message ?? "Failed to apply promotion.",
+      };
+    }
+
+    invalidatePeopleCaches({
+      crossZone: (data as Person).cross_zone,
+      level: (data as Person).level,
+    });
+    revalidatePath("/church-levels");
+    revalidatePath("/cross-zones");
+    revalidatePath("/");
+    return { success: true, data: data as Person };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to apply promotion.",
+    };
+  }
+}

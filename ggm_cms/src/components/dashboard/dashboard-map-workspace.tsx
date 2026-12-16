@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 interface DashboardMapWorkspaceProps {
   data: DashboardMinistryMapData;
   userRole?: UserRole;
+  onZoneFocusChange?: (isFocused: boolean) => void;
 }
 
 type DrawerDrillView =
@@ -71,6 +72,7 @@ type DrawerDrillView =
 export function DashboardMapWorkspace({
   data,
   userRole = "member",
+  onZoneFocusChange,
 }: DashboardMapWorkspaceProps) {
   const [pinOverrides, setPinOverrides] = React.useState<
     Record<
@@ -201,6 +203,16 @@ export function DashboardMapWorkspace({
     );
   }, [drawerView, drawerSearch]);
 
+  React.useEffect(() => {
+    const focused = Boolean(selectedZone);
+    document.body.dataset.mapFocus = focused ? "true" : "false";
+    onZoneFocusChange?.(focused);
+    return () => {
+      document.body.dataset.mapFocus = "false";
+      onZoneFocusChange?.(false);
+    };
+  }, [selectedZone, onZoneFocusChange]);
+
   if (data.churches.length === 0) {
     return null;
   }
@@ -210,7 +222,10 @@ export function DashboardMapWorkspace({
       {/* Breadcrumb: Philippines > Church > Cross Zone */}
       <nav
         aria-label="Ministry Map Breadcrumb"
-        className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+        className={cn(
+          "flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground transition-opacity duration-200",
+          selectedZone && "opacity-40"
+        )}
       >
         <button
           type="button"
@@ -270,7 +285,12 @@ export function DashboardMapWorkspace({
         </div>
 
         {/* Right Sidebar: Level 1 = Churches List | Level 2 = Cross Zones in Selected Church */}
-        <Card className="flex flex-col lg:col-span-4">
+        <Card
+          className={cn(
+            "flex flex-col transition-opacity duration-200 lg:col-span-4",
+            selectedZone && "opacity-40"
+          )}
+        >
           <CardHeader className="pb-3">
             {selectedChurch ? (
               <div className="space-y-2">
@@ -325,10 +345,10 @@ export function DashboardMapWorkspace({
                       type="button"
                       onClick={() => handleSelectZone(cz)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
+                        "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left transition-all duration-150",
                         isZoneSelected
-                          ? "border-primary bg-primary/10"
-                          : "border-border bg-muted/20 hover:border-primary/40 hover:bg-muted/40"
+                          ? "border-primary bg-blue-50/80 shadow-[0_0_0_1px_rgba(37,99,235,0.25),0_4px_14px_rgba(37,99,235,0.14)] dark:bg-primary/10 dark:shadow-none"
+                          : "border-border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:-translate-y-[1px] hover:border-blue-500/50 hover:shadow-[0_4px_12px_rgba(37,99,235,0.10)] dark:bg-muted/20 dark:shadow-none dark:hover:bg-muted/40"
                       )}
                     >
                       <div className="min-w-0">
@@ -367,7 +387,7 @@ export function DashboardMapWorkspace({
                   key={ch.id}
                   type="button"
                   onClick={() => handleSelectChurch(ch.id)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/40"
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-white px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-[1px] hover:border-blue-500/50 hover:shadow-[0_4px_12px_rgba(37,99,235,0.10)] dark:bg-muted/20 dark:shadow-none dark:hover:bg-muted/40"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold">{ch.name}</p>
@@ -394,17 +414,12 @@ export function DashboardMapWorkspace({
         </Card>
       </div>
 
-      {/* Floating Zone Drawer */}
+      {/* Floating Zone Drawer (non-blocking so map remains interactive without dimming) */}
       {selectedZone && (
-        <div
-          className="fixed inset-0 z-[1200] flex justify-end bg-black/40 backdrop-blur-[1px]"
-          onClick={() => setSelectedZone(null)}
+        <aside
+          className="fixed inset-y-0 right-0 z-[1200] flex h-full w-full max-w-md flex-col border-l border-border bg-white/95 shadow-[-8px_0_28px_rgba(15,23,42,0.10)] backdrop-blur-md dark:bg-background/95 dark:shadow-2xl"
+          aria-label={`${selectedZone.name} Cross Zone Details`}
         >
-          <aside
-            className="flex h-full w-full max-w-md flex-col border-l border-border bg-background shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-            aria-label={`${selectedZone.name} Cross Zone Details`}
-          >
             {/* Drawer Header */}
             <div className="space-y-3 border-b border-border px-5 py-4">
               <div className="flex items-start justify-between gap-3">
@@ -817,7 +832,6 @@ export function DashboardMapWorkspace({
               </Button>
             </div>
           </aside>
-        </div>
       )}
     </div>
   );

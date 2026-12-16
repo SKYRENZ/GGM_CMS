@@ -24,6 +24,7 @@ import {
 import { saveMonthlySummaryAction } from "@/app/(dashboard)/cross-zones/actions";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import type { CrossZone, CrossZoneMonthlySummary } from "@/types/people";
 
 export const MONTH_NAMES = [
@@ -263,6 +264,7 @@ export function MonthlySummaryPanel({
       if (isSandboxMode) {
         const saved = saveSandboxMonthlySummary(payload);
         onSummarySaved(saved);
+        emitTutorialAction("cz:summary_saved");
         isDirtyRef.current = false;
         setSaveStatus("saved");
         toast.success("Tutorial Sandbox: Monthly Summary saved (not in production).");
@@ -274,6 +276,7 @@ export function MonthlySummaryPanel({
         offlineKind: "monthly_summary_submit",
         offlinePayload: payload as unknown as Record<string, unknown>,
         onSynced: (saved) => {
+          emitTutorialAction("cz:summary_saved");
           onSummarySaved(saved);
         },
         onQueuedOffline: () => {

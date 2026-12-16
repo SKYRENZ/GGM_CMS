@@ -16,15 +16,9 @@ import { IDB_CACHE_KEYS, idbSetCache } from "@/lib/offline/idb";
 import { queryKeys } from "@/lib/queries/keys";
 import {
   ArrowRight,
-  BarChart3,
   Lock,
-  MapPin,
-  Plus,
-  ShieldCheck,
-  UserPlus,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CROSS_ZONES } from "@/types/people";
@@ -32,7 +26,8 @@ import { DashboardMapWorkspace } from "@/components/dashboard/dashboard-map-work
 import { StartTourButton } from "@/components/tutorials/start-tour-button";
 import type { DashboardMinistryMapData } from "@/lib/supabase/dashboard-map";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
-import { canModifyRecords, getCreatableRoles } from "@/lib/auth/permissions";
+import { canModifyRecords } from "@/lib/auth/permissions";
+import { cn } from "@/lib/utils";
 
 const DashboardRecentActivity = dynamic(
   () =>
@@ -55,22 +50,6 @@ const DashboardRecentActivity = dynamic(
   }
 );
 
-const PersonFormModal = dynamic(
-  () =>
-    import("@/components/cross-zones/person-form-modal").then(
-      (mod) => mod.PersonFormModal
-    ),
-  { ssr: false }
-);
-
-const MinisterFormModal = dynamic(
-  () =>
-    import("@/components/ministers/minister-form-modal").then(
-      (mod) => mod.MinisterFormModal
-    ),
-  { ssr: false }
-);
-
 interface DashboardCommandCenterProps {
   profile: UserProfile;
   mapData?: DashboardMinistryMapData;
@@ -82,8 +61,7 @@ export function DashboardCommandCenter({
 }: DashboardCommandCenterProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [isAddPersonOpen, setIsAddPersonOpen] = React.useState(false);
-  const [isAddMinisterOpen, setIsAddMinisterOpen] = React.useState(false);
+  const [isMapFocused, setIsMapFocused] = React.useState(false);
 
   React.useEffect(() => {
     const routes = [
@@ -176,12 +154,16 @@ export function DashboardCommandCenter({
   const scopeLabel = profile.assigned_level || profile.assigned_cross_zone;
 
   const canAddPerson = canModifyRecords(profile.role);
-  const canAddMinister = getCreatableRoles(profile.role).length > 0;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 sm:space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-1">
+      <div
+        className={cn(
+          "flex flex-col gap-1 transition-opacity duration-200",
+          isMapFocused && "opacity-40"
+        )}
+      >
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Dashboard
         </span>
@@ -206,94 +188,32 @@ export function DashboardCommandCenter({
         </div>
       </div>
 
-      {/* Primary Actions */}
-      <div className="space-y-2.5">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <Button
-            asChild
-            size="lg"
-            className="h-12 justify-between px-4 text-sm font-semibold"
-          >
-            <Link href="/cross-zones">
-              <span className="flex items-center gap-2.5">
-                <MapPin className="h-4 w-4" />
-                Open Cross Zones
-              </span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </Button>
-
-          <Button
-            asChild
-            variant="outline"
-            size="lg"
-            className="h-12 justify-between px-4 text-sm font-semibold"
-          >
-            <Link href="/ministers">
-              <span className="flex items-center gap-2.5">
-                <ShieldCheck className="h-4 w-4 text-primary" />
-                Open Ministers
-              </span>
-              <ArrowRight className="h-4 w-4 text-muted-foreground" />
-            </Link>
-          </Button>
-
-          {profile.role !== "member" && (
-            <Button
-              asChild
-              variant="outline"
-              size="lg"
-              className="h-12 justify-between px-4 text-sm font-semibold"
-            >
-              <Link href="/reports">
-                <span className="flex items-center gap-2.5">
-                  <BarChart3 className="h-4 w-4 text-primary" />
-                  View Reports
-                </span>
-                <ArrowRight className="h-4 w-4 text-muted-foreground" />
-              </Link>
-            </Button>
-          )}
-        </div>
-
-        {/* Role-based Quick Add Actions */}
-        {canAddPerson && (
-          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setIsAddPersonOpen(true)}
-              className="h-10 gap-2"
-            >
-              <Plus className="h-4 w-4" />
-              Add Person
-            </Button>
-
-            {canAddMinister && (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setIsAddMinisterOpen(true)}
-                className="h-10 gap-2"
-              >
-                <UserPlus className="h-4 w-4" />
-                Add Minister
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-
       {/* Ministry Operations Map */}
       {mapData && (
-        <DashboardMapWorkspace data={mapData} userRole={profile.role} />
+        <DashboardMapWorkspace
+          data={mapData}
+          userRole={profile.role}
+          onZoneFocusChange={setIsMapFocused}
+        />
       )}
 
       {/* Lazy-loaded Recent Activity */}
-      <DashboardRecentActivity />
+      <div
+        className={cn(
+          "transition-opacity duration-200",
+          isMapFocused && "opacity-40"
+        )}
+      >
+        <DashboardRecentActivity />
+      </div>
 
       {/* Desktop-only Quick Cross Zone Links */}
-      <Card className="hidden md:block">
+      <Card
+        className={cn(
+          "hidden transition-opacity duration-200 md:block",
+          isMapFocused && "opacity-40"
+        )}
+      >
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Quick Jump to Cross Zone</CardTitle>
         </CardHeader>
@@ -312,29 +232,6 @@ export function DashboardCommandCenter({
           </div>
         </CardContent>
       </Card>
-
-      {/* Quick Action Modals (lazy-loaded on open) */}
-      {isAddPersonOpen && (
-        <PersonFormModal
-          key={`dash-person-${isAddPersonOpen}`}
-          open={isAddPersonOpen}
-          onOpenChange={setIsAddPersonOpen}
-          defaultCrossZone={profile.assigned_cross_zone}
-          onSuccess={() => router.refresh()}
-        />
-      )}
-
-      {isAddMinisterOpen && (
-        <MinisterFormModal
-          key={`dash-minister-${isAddMinisterOpen}`}
-          open={isAddMinisterOpen}
-          onOpenChange={setIsAddMinisterOpen}
-          actorRole={profile.role}
-          actorCrossZone={profile.assigned_cross_zone}
-          actorLevel={profile.assigned_level}
-          onSuccess={() => router.refresh()}
-        />
-      )}
     </div>
   );
 }

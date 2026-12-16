@@ -115,7 +115,7 @@ export function PhilippinesMinistryMap({
   const scaleInv = 1 / Math.sqrt(manualZoom);
 
   return (
-    <div className="relative flex h-[440px] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-white dark:bg-slate-950 sm:h-[500px]">
+    <div className="relative flex h-[440px] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-[#eef3f9] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_12px_rgba(15,23,42,0.04)] dark:bg-slate-950 dark:shadow-none sm:h-[500px]">
       <div className="pointer-events-none absolute left-3 top-3 z-20">
         <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 py-1 text-xs font-semibold shadow-xs backdrop-blur-xs">
           <Users className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
@@ -181,12 +181,12 @@ export function PhilippinesMinistryMap({
 
         <path
           d={PHILIPPINES_OUTLINE_PATH}
-          className="fill-slate-200 stroke-slate-300 dark:fill-slate-800 dark:stroke-slate-700"
-          strokeWidth={0.9 * scaleInv}
+          className="fill-white stroke-slate-300 drop-shadow-[0_2px_6px_rgba(15,23,42,0.08)] dark:fill-slate-800 dark:stroke-slate-700 dark:drop-shadow-none"
+          strokeWidth={1 * scaleInv}
           strokeLinejoin="round"
         />
 
-        <g className="pointer-events-none fill-slate-400/80 text-[10px] font-semibold uppercase tracking-widest dark:fill-slate-500/80">
+        <g className="pointer-events-none fill-slate-500/80 text-[10px] font-semibold uppercase tracking-widest dark:fill-slate-500/80">
           <text x={140} y={175}>
             Luzon
           </text>

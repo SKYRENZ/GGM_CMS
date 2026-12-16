@@ -47,6 +47,7 @@ import {
 } from "@/app/(dashboard)/cross-zones/actions";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { useTutorial } from "@/components/tutorials/tutorial-provider";
+import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 
 interface ActionStepsTabProps {
   selectedZone: CrossZone;
@@ -197,6 +198,7 @@ export function ActionStepsTab({
     visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
 
   function togglePerson(id: string) {
+    const willSelect = !selectedIds.has(id);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -206,6 +208,9 @@ export function ActionStepsTab({
       }
       return next;
     });
+    if (willSelect) {
+      emitTutorialAction("cz:action_step_select_person");
+    }
   }
 
   function toggleSelectAll() {
@@ -247,6 +252,7 @@ export function ActionStepsTab({
       for (const id of ids) {
         addSandboxActionStep(id, chosenStep, actionDate, remarks);
       }
+      emitTutorialAction("cz:action_step_saved");
       setSelectedIds(new Set());
       setRemarks("");
       setIsMobileSheetOpen(false);
@@ -296,6 +302,7 @@ export function ActionStepsTab({
         remarks,
       },
       onSynced: () => {
+        emitTutorialAction("cz:action_step_saved");
         void loadPeople();
         onUpdated?.();
       },
@@ -439,7 +446,10 @@ export function ActionStepsTab({
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+        <div
+          data-tour="cz-action-steps-list"
+          className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-xs"
+        >
           {displayedPeople.map((person) => {
             const isChecked = selectedIds.has(person.id);
             return (
@@ -651,7 +661,10 @@ export function ActionStepsTab({
 
       {/* Desktop Sticky Bottom Bulk Action Toolbar (visible when >= 1 person is selected) */}
       {canModify && selectedIds.size > 0 && (
-        <div className="sticky bottom-3 z-30 hidden rounded-xl border border-primary/30 bg-card/95 p-3 shadow-xl backdrop-blur-md sm:block">
+        <div
+          data-tour="cz-action-steps-save"
+          className="sticky bottom-3 z-30 hidden rounded-xl border border-primary/30 bg-card/95 p-3 shadow-xl backdrop-blur-md sm:block"
+        >
           <form onSubmit={handleApplyUpdate} className="space-y-2.5">
             {/* Top row: Selected count + Quick Action Pills */}
             <div className="flex flex-wrap items-center justify-between gap-2">
