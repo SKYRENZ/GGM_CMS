@@ -33,14 +33,17 @@ import {
   useTutorial,
 } from "@/components/tutorials/tutorial-provider";
 import { AdminDebugOverlay } from "@/components/administration/admin-debug-overlay";
+import { RolePreviewBanner } from "@/components/settings/role-preview-banner";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
+import type { RolePreviewState } from "@/lib/auth/preview";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 
 interface DashboardShellProps {
   children: React.ReactNode;
   profile?: UserProfile | null;
   pendingUsersCount?: number;
+  activePreview?: RolePreviewState | null;
 }
 
 interface SidebarContentProps {
@@ -511,6 +514,7 @@ export function DashboardShell({
   children,
   profile,
   pendingUsersCount = 0,
+  activePreview = null,
 }: DashboardShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -518,6 +522,7 @@ export function DashboardShell({
 
   return (
     <TutorialProvider userId={profile?.id ?? "guest"}>
+      <RolePreviewBanner preview={activePreview} />
       <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop Sidebar (Expanded or Compact Icon Rail) */}
       <LockedDesktopAside collapsed={collapsed}>

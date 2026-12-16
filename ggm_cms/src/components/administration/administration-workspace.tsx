@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   Building2,
+  Eye,
   History,
   LayoutTemplate,
   MapPin,
@@ -22,6 +23,7 @@ import { AuditLogsWorkspace } from "@/components/audit-logs/audit-logs-workspace
 import { PerformanceMonitor } from "@/components/administration/performance-monitor";
 import { QrManagement } from "@/components/administration/qr-management";
 import { ReportBuilder } from "@/components/administration/report-builder";
+import { RolePreviewPanel } from "@/components/settings/role-preview-panel";
 import { cn } from "@/lib/utils";
 import type { AuditLog, UserRole } from "@/types/auth";
 
@@ -33,7 +35,8 @@ export type AdminSectionId =
   | "audit-logs"
   | "report-builder"
   | "qr-management"
-  | "performance-monitor";
+  | "performance-monitor"
+  | "view-as-user";
 
 interface AdministrationWorkspaceProps {
   userRole: UserRole;
@@ -110,6 +113,12 @@ export function AdministrationWorkspace({
                 id: "performance-monitor" as const,
                 label: "Performance Monitor",
                 icon: Activity,
+                badge: 0,
+              },
+              {
+                id: "view-as-user" as const,
+                label: "View as User",
+                icon: Eye,
                 badge: 0,
               },
             ]
@@ -233,6 +242,7 @@ export function AdministrationWorkspace({
         {activeTab === "performance-monitor" && isAdmin && (
           <PerformanceMonitor />
         )}
+        {activeTab === "view-as-user" && isAdmin && <RolePreviewPanel />}
       </div>
     </div>
   );

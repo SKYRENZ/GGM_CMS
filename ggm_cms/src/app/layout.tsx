@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { Toaster } from "sonner";
+import { ResponsiveToaster } from "@/components/providers/responsive-toaster";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
 import "./globals.css";
@@ -52,7 +52,7 @@ export default function RootLayout({
         >
           <QueryProvider>
             {children}
-            <Toaster richColors position="top-right" closeButton />
+            <ResponsiveToaster />
           </QueryProvider>
         </ThemeProvider>
       </body>

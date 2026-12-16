@@ -32,6 +32,7 @@
   - Create, edit, close, reopen, archive, restore, and delete any Attendance event (`Sunday Service`, `Church Level Gathering`, `Special Events` across all scopes).
   - Bypass 30-day Action Step edit locks (`canBypassActionStepLock`).
   - Manage all Church Level memberships, bulk imports, and view all Reports & Audit Logs.
+  - **View as User (Role Preview Mode)**: Preview the interface, navigation, and scoped visibility of any non-admin role (`Pastor`, `Level Pastor`, `Level Head`, `Cross Zone Leader`, `Leader`, `Usher`) or an existing approved user account in a read-only preview without modifying the Admin's session or database records.
 - **Restricted Actions**: None; destructive actions (Delete Person, Delete Event) require explicit confirmation and audit logging.
 - **Account Requirements**: Requires an active, approved System Account (`profiles`).
 - **Typical Workflow**: Onboards new satellite churches/Cross Zones, pins Cross Zones on the Dashboard map, promotes newly appointed leaders/ushers to accounts, audits legacy Member accounts, and oversees system health.

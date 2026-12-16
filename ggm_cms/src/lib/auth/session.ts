@@ -1,9 +1,15 @@
 import { cache } from "react";
 import { cacheLife, cacheTag } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { CACHE_TAGS } from "@/lib/cache/tags";
+import {
+  GGM_ROLE_PREVIEW_COOKIE,
+  parseRolePreviewCookie,
+  type RolePreviewState,
+} from "@/lib/auth/preview";
 import type { UserProfile } from "@/types/auth";
 
 export const PROFILE_SELECT_COLUMNS =
@@ -118,26 +124,61 @@ export const getCurrentUserProfile = cache(
   }
 );
 
+export const getRealApprovedProfile = cache(
+  async (): Promise<UserProfile> => {
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      redirect("/login");
+    }
+
+    const profile = await getCurrentUserProfile();
+    if (
+      !profile ||
+      profile.approval_status !== "approved" ||
+      profile.status === "Inactive"
+    ) {
+      redirect("/pending");
+    }
+
+    if (profile.must_change_password) {
+      redirect("/change-password");
+    }
+
+    return profile;
+  }
+);
+
+export const getActiveRolePreview = cache(
+  async (): Promise<RolePreviewState | null> => {
+    const realProfile = await getRealApprovedProfile();
+    if (realProfile.role !== "admin") {
+      return null;
+    }
+    try {
+      const cookieStore = await cookies();
+      const raw = cookieStore.get(GGM_ROLE_PREVIEW_COOKIE)?.value;
+      return parseRolePreviewCookie(raw);
+    } catch {
+      return null;
+    }
+  }
+);
+
 export const requireApprovedProfile = cache(async (): Promise<UserProfile> => {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    redirect("/login");
+  const realProfile = await getRealApprovedProfile();
+  const preview = await getActiveRolePreview();
+  if (!preview) {
+    return realProfile;
   }
 
-  const profile = await getCurrentUserProfile();
-  if (
-    !profile ||
-    profile.approval_status !== "approved" ||
-    profile.status === "Inactive"
-  ) {
-    redirect("/pending");
-  }
-
-  if (profile.must_change_password) {
-    redirect("/change-password");
-  }
-
-  return profile;
+  return {
+    ...realProfile,
+    role: preview.role,
+    roles: [preview.role],
+    assigned_cross_zone: preview.assignedCrossZone,
+    assigned_ministry: preview.assignedMinistry,
+    assigned_level: preview.assignedLevel,
+  };
 });
 
 export const requireAdminProfile = cache(async (): Promise<UserProfile> => {

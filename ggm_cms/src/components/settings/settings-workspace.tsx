@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/card";
 import { AdministrationWorkspace } from "@/components/administration/administration-workspace";
 import { QrIdCard } from "@/components/attendance/qr-id-card";
+import { RolePreviewPanel } from "@/components/settings/role-preview-panel";
 import {
   useListPreferences,
   type PageSizeOption,
@@ -152,15 +153,19 @@ export function SettingsWorkspace({
       )}
 
       {activeSection === "administration" && showAdministration && profile ? (
-        <AdministrationWorkspace
-          userRole={profile.role}
-          currentUserId={profile.id}
-          initialLogs={initialLogs}
-          pendingUsersCount={pendingUsersCount}
-          embedded
-        />
+        <div className="space-y-6">
+          {isAdmin && <RolePreviewPanel />}
+          <AdministrationWorkspace
+            userRole={profile.role}
+            currentUserId={profile.id}
+            initialLogs={initialLogs}
+            pendingUsersCount={pendingUsersCount}
+            embedded
+          />
+        </div>
       ) : (
         <div className="max-w-3xl space-y-6">
+          {isAdmin && <RolePreviewPanel />}
           {/* Profile & Security */}
           {profile && (
             <Card>

@@ -132,8 +132,12 @@
 
 ## 8. Settings (`/settings`)
 
-- **Purpose**: Personal account preferences, password management (`must_change_password`), theme toggling (Dark / Light mode), and church/system configuration links.
-- **Permissions**: Available to all authenticated account holders for personal settings; church management restricted to `Admin` and `Pastor`.
+- **Purpose**: Personal account preferences, password management (`must_change_password`), theme toggling (Dark / Light mode), Administration tools, and **View as User (Role Preview Mode)**.
+- **View as User (Admin Only)**:
+  - Allows Admins to select a role (`Pastor`, `Level Pastor`, `Level Head`, `Cross Zone Leader`, `Leader`, `Usher`) with a clearly labeled Demo Scope, or pick an existing approved user account to preview their real assigned scope (`assigned_cross_zone`, `assigned_ministry`, `assigned_level`).
+  - Displays a persistent top banner (`PREVIEW MODE — You are viewing the system as: <Role>`) with `[ Exit Preview ]` across all pages.
+  - Enforces strict read-only safety while previewing: no session/DB/RLS changes, and data-modifying actions are disabled.
+- **Permissions**: Available to all authenticated account holders for personal settings; Administration & View as User restricted to `Admin` (and `Pastor` for general Administration).
 
 ---
 

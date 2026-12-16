@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-16 — Admin View-as-User Mode (Role Preview)
+- **Feature**: Admin-Only Role Preview Mode & Read-Only Safety Guard
+- **Affected Modules**: Auth & Session (`src/lib/auth/preview.ts`, `src/lib/auth/session.ts`), Settings (`RolePreviewPanel`, `SettingsWorkspace`, `preview-actions.ts`), Layout (`DashboardShell`, `RolePreviewBanner`, `(dashboard)/layout.tsx`), Documentation
+- **Summary**: Added an Admin-only **View as User (Role Preview Mode)** panel allowing Admins to preview any system role (with clearly labeled Demo Scopes) or any existing approved user's actual assigned scope via an HTTP-only cookie projection in `requireApprovedProfile()`, accompanied by a persistent top Preview Banner with `[ Exit Preview ]` and read-only mutation protection. Also trimmed Attendance Coaching to conclude cleanly at **Mark Them Present**.
+- **Reason**: Let Admins inspect role-based navigation, visibility scopes, and UI permissions safely without logging out, creating test accounts, or risking production data changes.
+
 ## 2026-12-16 — Workflow Training Refactor
 - **Feature**: End-to-End Demo Workflow Tutorials (Action Steps, Monthly Summary, Manage Progress, Promote Level & Assign Role)
 - **Affected Modules**: Tutorials (`tutorial-registry.ts`, `tutorial-provider.tsx`), Cross Zones (`ActionStepsTab`, `MonthlySummaryTab`, `MonthlySummaryPanel`, `ManageProgressModal`), Church Levels (`GatheringsWorkspace`, `ChurchLevelPromoteModal`)
