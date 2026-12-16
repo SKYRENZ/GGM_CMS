@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { canViewGatherings, getReportScope } from "@/lib/auth/permissions";
 import { CACHE_TAGS } from "@/lib/cache/tags";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import type { UserProfile } from "@/types/auth";
 import type {
   CrossZone,
@@ -325,7 +326,7 @@ export async function getGatheringPeopleWithPerf(
   return { people: mapped, steps, transformationsMs, supabaseCalls };
 }
 
-export async function getGatheringWorkspaceWithPerf(
+async function computeGatheringWorkspaceWithPerf(
   supabase: SupabaseClient,
   gatheringId: string,
   date: string,
@@ -560,6 +561,58 @@ export async function getGatheringWorkspaceWithPerf(
       steps,
     },
   };
+}
+
+async function getCachedGatheringWorkspace(
+  gatheringId: string,
+  date: string,
+  search: string | undefined,
+  scopedCrossZone: CrossZone | null | undefined
+) {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll);
+  if (scopedCrossZone) cacheTag(CACHE_TAGS.reportsZone(scopedCrossZone));
+  cacheLife({ stale: 30, revalidate: 60, expire: 300 });
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return computeGatheringWorkspaceWithPerf(
+    adminClient,
+    gatheringId,
+    date,
+    search,
+    scopedCrossZone
+  );
+}
+
+export async function getGatheringWorkspaceWithPerf(
+  supabase: SupabaseClient,
+  gatheringId: string,
+  date: string,
+  search?: string,
+  scopedCrossZone?: CrossZone | null
+): Promise<{
+  people: GatheringPersonRow[];
+  presentIds: string[];
+  notes: GatheringMinistryNote[];
+  perf: GatheringWorkspacePerf;
+} | null> {
+  const cached = await getCachedGatheringWorkspace(
+    gatheringId,
+    date,
+    search,
+    scopedCrossZone
+  );
+  if (cached !== null) return cached;
+
+  return computeGatheringWorkspaceWithPerf(
+    supabase,
+    gatheringId,
+    date,
+    search,
+    scopedCrossZone
+  );
 }
 
 export async function getGatheringPeople(
@@ -933,8 +986,22 @@ async function computeGatheringReportsData(
   supabase: SupabaseClient,
   effectiveLevel: Level | "all",
   effectiveZone: CrossZone | "all",
+  effectiveChurchId: string | "all",
   filters: ReportFilters
 ): Promise<GatheringReportsData> {
+  let churchZoneFilter: string[] | null = null;
+  if (
+    effectiveZone === "all" &&
+    effectiveChurchId &&
+    effectiveChurchId !== "all"
+  ) {
+    const churches = await getSatelliteChurchesWithZones(supabase);
+    churchZoneFilter =
+      churches
+        .find((c) => c.id === effectiveChurchId)
+        ?.cross_zones.map((z) => z.name) ?? [];
+  }
+
   let peopleQuery = supabase
     .from("people")
     .select("id, full_name, level, cross_zone, status, engagement_stage, mobile_number")
@@ -945,6 +1012,11 @@ async function computeGatheringReportsData(
   }
   if (effectiveZone !== "all") {
     peopleQuery = peopleQuery.eq("cross_zone", effectiveZone);
+  } else if (churchZoneFilter !== null) {
+    peopleQuery =
+      churchZoneFilter.length > 0
+        ? peopleQuery.in("cross_zone", churchZoneFilter)
+        : peopleQuery.eq("cross_zone", "__none__");
   }
 
   const [gatherings, peopleRes, attendanceRes] = await Promise.all([
@@ -1092,6 +1164,7 @@ async function computeGatheringReportsData(
 async function getCachedGatheringReportsData(
   effectiveLevel: Level | "all",
   effectiveZone: CrossZone | "all",
+  effectiveChurchId: string | "all",
   filters: ReportFilters
 ): Promise<GatheringReportsData | null> {
   "use cache";
@@ -1107,6 +1180,7 @@ async function getCachedGatheringReportsData(
     adminClient,
     effectiveLevel,
     effectiveZone,
+    effectiveChurchId,
     filters
   );
 }
@@ -1126,13 +1200,34 @@ export async function getGatheringReportsData(
   }
 
   const scope = getReportScope(profile);
+  let lockedChurchId = scope.lockedChurchId;
+  if (
+    (profile.role === "level_pastor" || profile.role === "level_head") &&
+    !lockedChurchId
+  ) {
+    const churches = await getSatelliteChurchesWithZones(supabase);
+    lockedChurchId =
+      churches.find((c) =>
+        c.cross_zones.some((z) => z.name === profile.assigned_cross_zone)
+      )?.id ?? "__unassigned__";
+  }
+
   const effectiveLevel = scope.lockedLevel ?? filters.level;
   const effectiveZone = scope.lockedCrossZone ?? filters.cross_zone;
+  const effectiveChurchId =
+    lockedChurchId ?? filters.satellite_church_id ?? "all";
+  const normalizedFilters: ReportFilters = {
+    ...filters,
+    satellite_church_id: effectiveChurchId,
+    cross_zone: effectiveZone,
+    level: effectiveLevel,
+  };
 
   const cached = await getCachedGatheringReportsData(
     effectiveLevel,
     effectiveZone,
-    filters
+    effectiveChurchId,
+    normalizedFilters
   );
   if (cached !== null) return cached;
 
@@ -1140,7 +1235,8 @@ export async function getGatheringReportsData(
     supabase,
     effectiveLevel,
     effectiveZone,
-    filters
+    effectiveChurchId,
+    normalizedFilters
   );
 }
 

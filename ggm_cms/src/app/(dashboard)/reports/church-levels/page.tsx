@@ -41,7 +41,7 @@ async function ChurchLevelReportsContent() {
   const initialFilters: ReportFilters = {
     month: now.getMonth() + 1,
     year: now.getFullYear(),
-    satellite_church_id: "all",
+    satellite_church_id: scope.lockedChurchId ?? "all",
     cross_zone: scope.lockedCrossZone ?? "all",
     level: scope.lockedLevel ?? "all",
     status: "all",

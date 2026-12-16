@@ -184,7 +184,7 @@ export function GatheringsWorkspace({
   );
 
   const loadWorkspace = React.useCallback(
-    async (gId: string) => {
+    async (gId: string, forceRefresh = false) => {
       if (isSandboxMode) {
         setPeople(sandboxGatheringPeople);
         setIsLoading(false);
@@ -209,6 +209,10 @@ export function GatheringsWorkspace({
           setNotes(cached.data.notes);
         }
         setIsLoading(false);
+        const ageMs = Date.now() - cached.updatedAt;
+        if (!forceRefresh && ageMs < 60_000) {
+          return;
+        }
       } else {
         recordCacheAccess(false, "gatherings:workspace");
         setIsLoading(true);
@@ -301,8 +305,10 @@ export function GatheringsWorkspace({
   function handleSelectTab(tab: GatheringTab) {
     setActiveTab(tab);
     if (tab === "notes" && selectedGatheringId) {
-      void loadNotes(selectedGatheringId);
-    } else if (selectedGatheringId) {
+      if (notes.length === 0) {
+        void loadNotes(selectedGatheringId);
+      }
+    } else if (selectedGatheringId && people.length === 0) {
       void loadWorkspace(selectedGatheringId);
     }
   }
@@ -312,7 +318,7 @@ export function GatheringsWorkspace({
     tables: ["gathering_members", "gathering_ministry_notes", "people"],
     invalidateQueryKeys: [queryKeys.gatherings.all],
     onSync: async () => {
-      await loadWorkspace(selectedGatheringId);
+      await loadWorkspace(selectedGatheringId, true);
       if (activeTab === "notes") {
         await loadNotes(selectedGatheringId);
       }
@@ -782,18 +788,20 @@ export function GatheringsWorkspace({
                               {p.engagement_stage ?? "Gathering Attendee"}
                             </Badge>
                             <div className="flex items-center gap-1.5">
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                className="h-7 w-7"
-                                onClick={() => setViewingPerson(p)}
-                                title="View details"
-                                aria-label={`View ${p.full_name}`}
-                              >
-                                <Eye className="h-3.5 w-3.5" />
-                              </Button>
-                              {canManage && (
+                              {!p.is_pending_profile && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7 w-7"
+                                  onClick={() => setViewingPerson(p)}
+                                  title="View details"
+                                  aria-label={`View ${p.full_name}`}
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                              {canManage && !p.is_pending_profile && (
                                 <Button
                                   type="button"
                                   size="icon"
@@ -809,18 +817,14 @@ export function GatheringsWorkspace({
                                   <Award className="h-3.5 w-3.5 text-primary" />
                                 </Button>
                               )}
-                              {canManage && (
+                              {canManage && !p.is_pending_profile && (
                                 <Button
                                   type="button"
                                   size="icon"
                                   variant="ghost"
                                   className="h-7 w-7"
                                   onClick={() => setCompletingPerson(p)}
-                                  title={
-                                    p.is_pending_profile
-                                      ? "Complete Profile"
-                                      : "Edit info"
-                                  }
+                                  title="Edit info"
                                   aria-label={`Edit ${p.full_name}`}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
@@ -929,18 +933,20 @@ export function GatheringsWorkspace({
                               </TableCell>
                               <TableCell className="text-right">
                                 <div className="inline-flex items-center justify-end gap-1">
-                                  <Button
-                                    type="button"
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-7 w-7"
-                                    onClick={() => setViewingPerson(p)}
-                                    title="View details"
-                                    aria-label={`View ${p.full_name}`}
-                                  >
-                                    <Eye className="h-3.5 w-3.5" />
-                                  </Button>
-                                  {canManage && (
+                                  {!p.is_pending_profile && (
+                                    <Button
+                                      type="button"
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-7 w-7"
+                                      onClick={() => setViewingPerson(p)}
+                                      title="View details"
+                                      aria-label={`View ${p.full_name}`}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                  {canManage && !p.is_pending_profile && (
                                     <Button
                                       type="button"
                                       size="icon"
@@ -956,18 +962,14 @@ export function GatheringsWorkspace({
                                       <Award className="h-3.5 w-3.5 text-primary" />
                                     </Button>
                                   )}
-                                  {canManage && (
+                                  {canManage && !p.is_pending_profile && (
                                     <Button
                                       type="button"
                                       size="icon"
                                       variant="ghost"
                                       className="h-7 w-7"
                                       onClick={() => setCompletingPerson(p)}
-                                      title={
-                                        p.is_pending_profile
-                                          ? "Complete Profile"
-                                          : "Edit info"
-                                      }
+                                      title="Edit info"
                                       aria-label={`Edit ${p.full_name}`}
                                     >
                                       <Pencil className="h-3.5 w-3.5" />

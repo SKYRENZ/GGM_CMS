@@ -221,8 +221,6 @@ export const TUTORIAL_REGISTRY: Record<TourId, TutorialDefinition> = {
       { id: "att-event", label: "Open Service", stepIndex: 0 },
       { id: "att-search", label: "Find Someone", stepIndex: 1 },
       { id: "att-mark", label: "Mark Present", stepIndex: 3 },
-      { id: "att-qr", label: "QR Check-In", stepIndex: 4 },
-      { id: "att-finish", label: "Close Check-In", stepIndex: 5 },
     ],
     steps: [
       {
@@ -270,28 +268,6 @@ export const TUTORIAL_REGISTRY: Record<TourId, TutorialDefinition> = {
         fallbackTargetId: "att-search-btn",
         requiredAction: "att:mark_present",
         actionHint: "Click 'Mark Present' to check in your queued attendee.",
-      },
-      {
-        id: "att-qr",
-        title: "Try QR Check-In",
-        description:
-          "Click 'Start QR Scanner' and tap any sample QR badge (like Juan Dela Cruz) for instant check-in.",
-        why: "QR check-in makes busy Sunday mornings fast and accurate.",
-        route: "/attendance",
-        targetId: "att-qr-mode",
-        requiredAction: "att:qr_scan",
-        actionHint: "Click 'Start QR Scanner' and tap a Demo QR Code.",
-      },
-      {
-        id: "att-finish",
-        title: "Finish Attendance",
-        description:
-          "Once service has started and check-in is done, click 'Finish Attendance' to finalize the count.",
-        why: "Finishing locks the final headcount so pastors can review it in Reports.",
-        route: "/attendance",
-        targetId: "att-finish-btn",
-        requiredAction: "att:finish_attendance",
-        actionHint: "Click 'Finish Attendance' to complete.",
       },
     ],
   },

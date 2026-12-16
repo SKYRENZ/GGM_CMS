@@ -208,7 +208,8 @@ export async function createSpecialEventAction(input: {
 }
 
 export async function fetchEventAttendanceRecordsAction(
-  eventId: string
+  eventId: string,
+  options?: { scopedForReports?: boolean }
 ): Promise<AttendanceActionResult<AttendanceRecord[]>> {
   try {
     const profile = await requireApprovedProfile();
@@ -216,7 +217,11 @@ export async function fetchEventAttendanceRecordsAction(
       return { success: false, error: "Access restricted." };
     }
     const supabase = await createServerSupabaseClient();
-    const records = await getEventAttendanceRecords(supabase, eventId);
+    const records = await getEventAttendanceRecords(
+      supabase,
+      eventId,
+      options?.scopedForReports ? profile : null
+    );
     return { success: true, data: records };
   } catch (err) {
     return {
@@ -839,7 +844,7 @@ export async function fetchAttendanceReportsAction(
       return { success: false, error: "Access restricted." };
     }
     const supabase = await createServerSupabaseClient();
-    const data = await getAttendanceReportsData(supabase, filters);
+    const data = await getAttendanceReportsData(supabase, filters, profile);
     return { success: true, data };
   } catch (err) {
     return {
@@ -862,7 +867,12 @@ export async function fetchAttendanceAttendeesByLevelAction(
       return { success: false, error: "Access restricted." };
     }
     const supabase = await createServerSupabaseClient();
-    const data = await getAttendanceAttendeesByLevel(supabase, filters, level);
+    const data = await getAttendanceAttendeesByLevel(
+      supabase,
+      filters,
+      level,
+      profile
+    );
     return { success: true, data };
   } catch (err) {
     return {
@@ -888,7 +898,7 @@ export async function fetchSpecialEventsDirectoryAction(): Promise<
       return { success: false, error: "Access restricted." };
     }
     const supabase = await createServerSupabaseClient();
-    const data = await getSpecialEventsDirectory(supabase);
+    const data = await getSpecialEventsDirectory(supabase, profile);
     return { success: true, data };
   } catch (err) {
     return {

@@ -42,7 +42,7 @@ async function AttendanceReportsContent() {
   };
 
   const [initialData, reportLayout] = await Promise.all([
-    getAttendanceReportsData(supabase, initialFilters),
+    getAttendanceReportsData(supabase, initialFilters, profile),
     getReportPageLayoutData(supabase, "attendance"),
   ]);
 

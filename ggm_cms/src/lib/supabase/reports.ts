@@ -72,6 +72,36 @@ interface RpcReportPayload {
   monthly_growth: MonthlyGrowthPoint[];
 }
 
+async function resolveEffectiveReportScope(
+  supabase: SupabaseClient,
+  profile: UserProfile
+) {
+  const scope = getReportScope(profile);
+  if (
+    (profile.role === "level_pastor" || profile.role === "level_head") &&
+    !scope.lockedChurchId
+  ) {
+    const churches = await getSatelliteChurchesWithZones(supabase);
+    const matched = churches.find((c) =>
+      c.cross_zones.some((z) => z.name === profile.assigned_cross_zone)
+    );
+    if (matched) {
+      return {
+        ...scope,
+        lockedChurchId: matched.id,
+        lockedChurchName: matched.name,
+        scopeLabel: `${matched.name} (All Levels & Cross Zones)`,
+      };
+    }
+    return {
+      ...scope,
+      lockedChurchId: "__unassigned__",
+      lockedChurchName: null,
+    };
+  }
+  return scope;
+}
+
 async function querySummaryAndCharts(
   supabase: SupabaseClient,
   effectiveZone: CrossZone | "all",
@@ -79,7 +109,9 @@ async function querySummaryAndCharts(
   filters: ReportFilters,
   scopeLabel: string,
   lockedCrossZone: CrossZone | null,
-  lockedLevel: Level | null
+  lockedLevel: Level | null,
+  lockedChurchId: string | null = null,
+  lockedChurchName: string | null = null
 ): Promise<ReportsDashboardData> {
   const { month, year, status, action_step, satellite_church_id } = filters;
   const effectiveChurchId =
@@ -154,7 +186,13 @@ async function querySummaryAndCharts(
         byLevel,
         monthlyGrowth: payload.monthly_growth ?? [],
       },
-      appliedScope: { lockedCrossZone, lockedLevel, scopeLabel },
+      appliedScope: {
+        lockedChurchId,
+        lockedChurchName,
+        lockedCrossZone,
+        lockedLevel,
+        scopeLabel,
+      },
     };
   }
 
@@ -388,7 +426,13 @@ async function querySummaryAndCharts(
           ...counts,
         })),
     },
-    appliedScope: { lockedCrossZone, lockedLevel, scopeLabel },
+    appliedScope: {
+      lockedChurchId,
+      lockedChurchName,
+      lockedCrossZone,
+      lockedLevel,
+      scopeLabel,
+    },
   };
 }
 
@@ -560,7 +604,9 @@ async function getCachedSummaryStage(
   filters: ReportFilters,
   scopeLabel: string,
   lockedCrossZone: CrossZone | null,
-  lockedLevel: Level | null
+  lockedLevel: Level | null,
+  lockedChurchId: string | null,
+  lockedChurchName: string | null
 ): Promise<ReportsSummaryStageData | null> {
   "use cache";
   cacheTag(CACHE_TAGS.reportsAll, CACHE_TAGS.reportsSummary);
@@ -585,7 +631,13 @@ async function getCachedSummaryStage(
   if (viewSummary) {
     return {
       summary: viewSummary,
-      appliedScope: { lockedCrossZone, lockedLevel, scopeLabel },
+      appliedScope: {
+        lockedChurchId,
+        lockedChurchName,
+        lockedCrossZone,
+        lockedLevel,
+        scopeLabel,
+      },
     };
   }
 
@@ -596,7 +648,9 @@ async function getCachedSummaryStage(
     filters,
     scopeLabel,
     lockedCrossZone,
-    lockedLevel
+    lockedLevel,
+    lockedChurchId,
+    lockedChurchName
   );
   return { summary: full.summary, appliedScope: full.appliedScope };
 }
@@ -607,7 +661,9 @@ async function getCachedChartsStage(
   filters: ReportFilters,
   scopeLabel: string,
   lockedCrossZone: CrossZone | null,
-  lockedLevel: Level | null
+  lockedLevel: Level | null,
+  lockedChurchId: string | null,
+  lockedChurchName: string | null
 ): Promise<ReportsChartsStageData | null> {
   "use cache";
   cacheTag(CACHE_TAGS.reportsAll, CACHE_TAGS.reportsCharts);
@@ -638,7 +694,9 @@ async function getCachedChartsStage(
     filters,
     scopeLabel,
     lockedCrossZone,
-    lockedLevel
+    lockedLevel,
+    lockedChurchId,
+    lockedChurchName
   );
   return full.charts;
 }
@@ -653,11 +711,14 @@ export const getReportsSummaryStage = cache(
       throw new Error("You do not have permission to view Reports.");
     }
 
-    const scope = getReportScope(profile);
+    const scope = await resolveEffectiveReportScope(supabase, profile);
+    const effectiveChurchId =
+      scope.lockedChurchId ?? rawFilters.satellite_church_id ?? "all";
     const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
     const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
     const normalizedFilters: ReportFilters = {
       ...rawFilters,
+      satellite_church_id: effectiveChurchId,
       cross_zone: effectiveZone,
       level: effectiveLevel,
     };
@@ -668,7 +729,9 @@ export const getReportsSummaryStage = cache(
       normalizedFilters,
       scope.scopeLabel,
       scope.lockedCrossZone,
-      scope.lockedLevel
+      scope.lockedLevel,
+      scope.lockedChurchId,
+      scope.lockedChurchName
     );
     if (cached !== null) return cached;
 
@@ -682,6 +745,8 @@ export const getReportsSummaryStage = cache(
       return {
         summary: viewSummary,
         appliedScope: {
+          lockedChurchId: scope.lockedChurchId,
+          lockedChurchName: scope.lockedChurchName,
           lockedCrossZone: scope.lockedCrossZone,
           lockedLevel: scope.lockedLevel,
           scopeLabel: scope.scopeLabel,
@@ -696,7 +761,9 @@ export const getReportsSummaryStage = cache(
       normalizedFilters,
       scope.scopeLabel,
       scope.lockedCrossZone,
-      scope.lockedLevel
+      scope.lockedLevel,
+      scope.lockedChurchId,
+      scope.lockedChurchName
     );
     return { summary: full.summary, appliedScope: full.appliedScope };
   }
@@ -832,11 +899,14 @@ export const getReportsChartsStage = cache(
       throw new Error("You do not have permission to view Reports.");
     }
 
-    const scope = getReportScope(profile);
+    const scope = await resolveEffectiveReportScope(supabase, profile);
+    const effectiveChurchId =
+      scope.lockedChurchId ?? rawFilters.satellite_church_id ?? "all";
     const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
     const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
     const normalizedFilters: ReportFilters = {
       ...rawFilters,
+      satellite_church_id: effectiveChurchId,
       cross_zone: effectiveZone,
       level: effectiveLevel,
     };
@@ -848,7 +918,9 @@ export const getReportsChartsStage = cache(
         normalizedFilters,
         scope.scopeLabel,
         scope.lockedCrossZone,
-        scope.lockedLevel
+        scope.lockedLevel,
+        scope.lockedChurchId,
+        scope.lockedChurchName
       ),
       getCachedActivityTrends(effectiveZone, effectiveLevel, normalizedFilters),
     ]);
@@ -883,7 +955,9 @@ export const getReportsChartsStage = cache(
       normalizedFilters,
       scope.scopeLabel,
       scope.lockedCrossZone,
-      scope.lockedLevel
+      scope.lockedLevel,
+      scope.lockedChurchId,
+      scope.lockedChurchName
     );
     return { ...full.charts, activityTrends: await resolveActivityTrends() };
   }
@@ -919,22 +993,24 @@ export async function getReportDrilldownRows(
     throw new Error("You do not have permission to view Reports.");
   }
 
-  const scope = getReportScope(profile);
+  const scope = await resolveEffectiveReportScope(supabase, profile);
   const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
   const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
-  const { month, year, status, action_step, satellite_church_id } = rawFilters;
+  const effectiveChurchId =
+    scope.lockedChurchId ?? rawFilters.satellite_church_id ?? "all";
+  const { month, year, status, action_step } = rawFilters;
   const isAllTime = year === "all" && month === "all";
 
   let churchZoneFilter: string[] | null = null;
   if (
     effectiveZone === "all" &&
-    satellite_church_id &&
-    satellite_church_id !== "all"
+    effectiveChurchId &&
+    effectiveChurchId !== "all"
   ) {
     const churches = await getSatelliteChurchesWithZones(supabase);
     churchZoneFilter =
       churches
-        .find((c) => c.id === satellite_church_id)
+        .find((c) => c.id === effectiveChurchId)
         ?.cross_zones.map((z) => z.name) ?? [];
   }
 
@@ -1594,14 +1670,21 @@ export const getCrossZoneActivityMatrix = cache(
       throw new Error("You do not have permission to view Reports.");
     }
 
-    const scope = getReportScope(profile);
+    const scope = await resolveEffectiveReportScope(supabase, profile);
     const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
     const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+    const normalizedFilters: ReportFilters = {
+      ...rawFilters,
+      satellite_church_id:
+        scope.lockedChurchId ?? rawFilters.satellite_church_id ?? "all",
+      cross_zone: effectiveZone,
+      level: effectiveLevel,
+    };
 
     const cached = await getCachedCrossZoneActivityMatrix(
       effectiveZone,
       effectiveLevel,
-      rawFilters
+      normalizedFilters
     );
     if (cached !== null) return cached;
 
@@ -1609,7 +1692,7 @@ export const getCrossZoneActivityMatrix = cache(
       supabase,
       effectiveZone,
       effectiveLevel,
-      rawFilters
+      normalizedFilters
     );
   }
 );
@@ -1624,14 +1707,21 @@ export const getFollowUpReportData = cache(
       throw new Error("You do not have permission to view Reports.");
     }
 
-    const scope = getReportScope(profile);
+    const scope = await resolveEffectiveReportScope(supabase, profile);
     const effectiveZone = scope.lockedCrossZone ?? rawFilters.cross_zone;
     const effectiveLevel = scope.lockedLevel ?? rawFilters.level;
+    const normalizedFilters: ReportFilters = {
+      ...rawFilters,
+      satellite_church_id:
+        scope.lockedChurchId ?? rawFilters.satellite_church_id ?? "all",
+      cross_zone: effectiveZone,
+      level: effectiveLevel,
+    };
 
     const cached = await getCachedFollowUpReportData(
       effectiveZone,
       effectiveLevel,
-      rawFilters
+      normalizedFilters
     );
     if (cached !== null) return cached;
 
@@ -1639,7 +1729,7 @@ export const getFollowUpReportData = cache(
       supabase,
       effectiveZone,
       effectiveLevel,
-      rawFilters
+      normalizedFilters
     );
   }
 );

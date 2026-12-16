@@ -30,10 +30,29 @@ function formatRelativeTime(iso: string): string {
   });
 }
 
-export function DashboardRecentActivity() {
-  const [items, setItems] = React.useState<RecentActivityItem[] | null>(null);
+interface DashboardRecentActivityProps {
+  initialItems?: RecentActivityItem[];
+}
+
+export function DashboardRecentActivity({
+  initialItems,
+}: DashboardRecentActivityProps) {
+  const [fetchedItems, setFetchedItems] = React.useState<
+    RecentActivityItem[] | null
+  >(null);
+  const items = initialItems ?? fetchedItems;
 
   React.useEffect(() => {
+    if (initialItems) {
+      recordCacheAccess(
+        true,
+        "dashboard:recent-activity:ssr",
+        initialItems.length
+      );
+      void idbSetCache(DASHBOARD_ACTIVITY_CACHE_KEY, initialItems);
+      return;
+    }
+
     let cancelled = false;
 
     async function load() {
@@ -41,8 +60,12 @@ export function DashboardRecentActivity() {
         DASHBOARD_ACTIVITY_CACHE_KEY
       );
       if (!cancelled && cached?.data) {
-        setItems(cached.data);
+        setFetchedItems(cached.data);
         recordCacheAccess(true, "dashboard:recent-activity", 1);
+        const ageMs = Date.now() - cached.updatedAt;
+        if (ageMs < 60_000) {
+          return;
+        }
       } else {
         recordCacheAccess(false, "dashboard:recent-activity", 0);
       }
@@ -53,10 +76,10 @@ export function DashboardRecentActivity() {
         { supabaseCalls: 2 }
       );
       if (!cancelled && res.success && res.data) {
-        setItems(res.data);
+        setFetchedItems(res.data);
         void idbSetCache(DASHBOARD_ACTIVITY_CACHE_KEY, res.data);
-      } else if (!cancelled && items === null) {
-        setItems([]);
+      } else if (!cancelled && !cached?.data) {
+        setFetchedItems([]);
       }
     }
 
@@ -64,8 +87,7 @@ export function DashboardRecentActivity() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [initialItems]);
 
   return (
     <Card>
@@ -102,7 +124,10 @@ export function DashboardRecentActivity() {
                     {item.description}
                   </p>
                 </div>
-                <span className="shrink-0 text-[11px] text-muted-foreground">
+                <span
+                  suppressHydrationWarning
+                  className="shrink-0 text-[11px] text-muted-foreground"
+                >
                   {formatRelativeTime(item.timestamp)}
                 </span>
               </div>
