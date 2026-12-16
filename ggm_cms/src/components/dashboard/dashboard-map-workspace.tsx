@@ -100,6 +100,10 @@ export function DashboardMapWorkspace({
   const [selectedChurchId, setSelectedChurchId] = React.useState<string | null>(
     null
   );
+  const [zoomingChurchId, setZoomingChurchId] = React.useState<string | null>(
+    null
+  );
+  const zoomTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectedZone, setSelectedZone] =
     React.useState<DashboardMapCrossZoneSummary | null>(null);
   const [drawerView, setDrawerView] = React.useState<DrawerDrillView>({
@@ -156,10 +160,40 @@ export function DashboardMapWorkspace({
   );
 
   const handleSelectChurch = React.useCallback((churchId: string | null) => {
-    setSelectedChurchId(churchId);
+    if (zoomTimerRef.current) {
+      clearTimeout(zoomTimerRef.current);
+      zoomTimerRef.current = null;
+    }
+
+    if (!churchId) {
+      setZoomingChurchId(null);
+      setSelectedChurchId(null);
+      setSelectedZone(null);
+      setDrawerView({ kind: "overview" });
+      setDrawerSearch("");
+      return;
+    }
+
+    // Preload MapLibre chunk while the Philippines SVG smoothly zooms into the church
+    void import("@/components/dashboard/church-area-maplibre-map");
     setSelectedZone(null);
     setDrawerView({ kind: "overview" });
     setDrawerSearch("");
+    setZoomingChurchId(churchId);
+
+    zoomTimerRef.current = setTimeout(() => {
+      setSelectedChurchId(churchId);
+      setZoomingChurchId(null);
+      zoomTimerRef.current = null;
+    }, 880);
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (zoomTimerRef.current) {
+        clearTimeout(zoomTimerRef.current);
+      }
+    };
   }, []);
 
   const handleSelectZone = React.useCallback(
@@ -276,6 +310,7 @@ export function DashboardMapWorkspace({
           <PhilippinesMinistryMap
             churches={churchesState}
             selectedChurch={selectedChurch}
+            zoomingChurchId={zoomingChurchId}
             selectedZoneId={selectedZone?.id ?? null}
             isAdmin={userRole === "admin"}
             onSelectChurch={handleSelectChurch}

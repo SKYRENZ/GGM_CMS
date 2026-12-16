@@ -291,7 +291,7 @@ export function ChurchAreaMapLibreMap({
       container: containerRef.current,
       style: buildMinimalistStyle(isDark),
       center: [church.lng, church.lat],
-      zoom: 13.4,
+      zoom: 11.8,
       attributionControl: false,
     });
 
@@ -304,7 +304,8 @@ export function ChurchAreaMapLibreMap({
       map.flyTo({
         center: [church.lng, church.lat],
         zoom: 15,
-        duration: 800,
+        duration: 1500,
+        curve: 1.5,
         essential: true,
         easing: (t) => 1 - Math.pow(1 - t, 3),
       });
@@ -518,7 +519,10 @@ export function ChurchAreaMapLibreMap({
       map.flyTo({
         center: [church.lng, church.lat],
         zoom: 15,
-        duration: 550,
+        duration: 1100,
+        curve: 1.35,
+        essential: true,
+        easing: (t) => 1 - Math.pow(1 - t, 3),
       });
       return;
     }
@@ -530,7 +534,10 @@ export function ChurchAreaMapLibreMap({
     map.flyTo({
       center: [pos.lng, pos.lat],
       zoom: 16.2,
-      duration: 550,
+      duration: 1100,
+      curve: 1.35,
+      essential: true,
+      easing: (t) => 1 - Math.pow(1 - t, 3),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedZoneId, mapReady, isEditingPins]);
@@ -602,12 +609,15 @@ export function ChurchAreaMapLibreMap({
     mapRef.current?.flyTo({
       center: [lng, lat],
       zoom: 16.5,
-      duration: 650,
+      duration: 1200,
+      curve: 1.35,
+      essential: true,
+      easing: (t) => 1 - Math.pow(1 - t, 3),
     });
   };
 
   return (
-    <div className="relative flex h-[440px] w-full flex-col overflow-hidden rounded-xl border border-border bg-background animate-in fade-in duration-500 sm:h-[500px]">
+    <div className="relative flex h-[440px] w-full flex-col overflow-hidden rounded-xl border border-border bg-background sm:h-[500px]">
       {/* Top Bar */}
       <div className="z-20 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background/95 px-3.5 py-2.5 backdrop-blur-xs">
         <div className="flex min-w-0 items-center gap-2">
@@ -774,9 +784,10 @@ export function ChurchAreaMapLibreMap({
       <div
         ref={containerRef}
         className={cn(
-          "relative min-h-0 w-full flex-1 [&_.maplibregl-canvas-container]:!h-full [&_.maplibregl-canvas-container]:!w-full [&_.maplibregl-canvas]:!h-full [&_.maplibregl-canvas]:!w-full",
+          "relative min-h-0 w-full flex-1 transition-[filter] duration-500 ease-out [&_.maplibregl-canvas-container]:!h-full [&_.maplibregl-canvas-container]:!w-full [&_.maplibregl-canvas]:!h-full [&_.maplibregl-canvas]:!w-full",
           isEditingPins && "cursor-crosshair"
         )}
+        style={{ filter: mapReady ? "blur(0px)" : "blur(4px)" }}
         aria-label={`${church.name} area map`}
       />
     </div>

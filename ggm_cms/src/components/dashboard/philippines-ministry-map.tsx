@@ -4,7 +4,6 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import { LocateFixed, Users, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   PHILIPPINES_OUTLINE_PATH,
   PHL_SVG_HEIGHT,
@@ -24,7 +23,7 @@ const ChurchAreaMapLibreMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <Skeleton className="h-[440px] w-full rounded-xl bg-slate-900 sm:h-[500px]" />
+      <div className="h-[440px] w-full rounded-xl bg-[#eef3f9] blur-[3px] dark:bg-slate-950 sm:h-[500px]" />
     ),
   }
 );
@@ -32,6 +31,7 @@ const ChurchAreaMapLibreMap = dynamic(
 interface PhilippinesMinistryMapProps {
   churches: DashboardMapChurchSummary[];
   selectedChurch: DashboardMapChurchSummary | null;
+  zoomingChurchId?: string | null;
   selectedZoneId: string | null;
   isAdmin?: boolean;
   onSelectChurch: (churchId: string | null) => void;
@@ -46,6 +46,7 @@ interface PhilippinesMinistryMapProps {
 export function PhilippinesMinistryMap({
   churches,
   selectedChurch,
+  zoomingChurchId = null,
   selectedZoneId,
   isAdmin = false,
   onSelectChurch,
@@ -112,7 +113,17 @@ export function PhilippinesMinistryMap({
   }
 
   // Level 1: Philippines Geography SVG
-  const scaleInv = 1 / Math.sqrt(manualZoom);
+  const zoomingTarget = zoomingChurchId
+    ? projectedChurches.find((p) => p.church.id === zoomingChurchId) ?? null
+    : null;
+  const activeZoom = zoomingTarget ? 7.5 : manualZoom;
+  const scaleInv = 1 / Math.sqrt(activeZoom);
+  const originX = zoomingTarget
+    ? (zoomingTarget.pinX / PHL_SVG_WIDTH) * 100
+    : 50;
+  const originY = zoomingTarget
+    ? (zoomingTarget.pinY / PHL_SVG_HEIGHT) * 100
+    : 44;
 
   return (
     <div className="relative flex h-[440px] w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-[#eef3f9] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_4px_12px_rgba(15,23,42,0.04)] dark:bg-slate-950 dark:shadow-none sm:h-[500px]">
@@ -161,10 +172,14 @@ export function PhilippinesMinistryMap({
 
       <svg
         viewBox={`0 0 ${PHL_SVG_WIDTH} ${PHL_SVG_HEIGHT}`}
-        className="h-full w-full select-none transition-transform duration-500 ease-out"
+        className="h-full w-full select-none"
         style={{
-          transform: `scale(${manualZoom})`,
-          transformOrigin: "50% 44%",
+          transform: `scale(${activeZoom})`,
+          transformOrigin: `${originX.toFixed(2)}% ${originY.toFixed(2)}%`,
+          filter: zoomingTarget ? "blur(3.5px)" : "blur(0px)",
+          transition: zoomingTarget
+            ? "transform 880ms cubic-bezier(0.32, 0, 0.2, 1), filter 500ms ease-in 320ms"
+            : "transform 700ms cubic-bezier(0.22, 1, 0.36, 1), filter 300ms ease-out",
         }}
         role="img"
         aria-label="Map of the Philippines showing GGM churches"
