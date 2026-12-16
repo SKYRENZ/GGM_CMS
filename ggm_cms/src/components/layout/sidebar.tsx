@@ -521,7 +521,7 @@ export function DashboardShell({
   const [collapsed, setCollapsed] = React.useState(false);
 
   return (
-    <TutorialProvider userId={profile?.id ?? "guest"}>
+    <TutorialProvider userId={profile?.id ?? "guest"} userRole={profile?.role}>
       <RolePreviewBanner preview={activePreview} />
       <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop Sidebar (Expanded or Compact Icon Rail) */}

@@ -173,10 +173,16 @@ export function useTutorial(): TutorialContextValue {
 
 interface TutorialProviderProps {
   userId: string;
+  userRole?: string | null;
   children: React.ReactNode;
 }
 
-export function TutorialProvider({ userId, children }: TutorialProviderProps) {
+export function TutorialProvider({
+  userId,
+  userRole,
+  children,
+}: TutorialProviderProps) {
+  const isAdmin = userRole === "admin";
   const router = useRouter();
   const pathname = usePathname();
   const storageKey = `ggm:tutorials:${userId}`;
@@ -787,6 +793,13 @@ export function TutorialProvider({ userId, children }: TutorialProviderProps) {
       placement = scores[0]!.side;
     }
 
+    let effectiveCardW = cardW;
+    if (placement === "left" && spaceLeft < cardW && spaceLeft >= 240) {
+      effectiveCardW = Math.max(240, Math.floor(spaceLeft));
+    } else if (placement === "right" && spaceRight < cardW && spaceRight >= 240) {
+      effectiveCardW = Math.max(240, Math.floor(spaceRight));
+    }
+
     let rawLeft = 0;
     let rawTop = 0;
     let arrowSide: "top" | "bottom" | "left" | "right" = "top";
@@ -796,22 +809,22 @@ export function TutorialProvider({ userId, children }: TutorialProviderProps) {
       rawTop = targetRect.top + targetRect.height / 2 - effectiveH / 2;
       arrowSide = "left";
     } else if (placement === "left") {
-      rawLeft = targetRect.left - cardW - gap;
+      rawLeft = targetRect.left - effectiveCardW - gap;
       rawTop = targetRect.top + targetRect.height / 2 - effectiveH / 2;
       arrowSide = "right";
     } else if (placement === "bottom") {
-      rawLeft = targetRect.left + targetRect.width / 2 - cardW / 2;
+      rawLeft = targetRect.left + targetRect.width / 2 - effectiveCardW / 2;
       rawTop = targetRect.top + targetRect.height + gap;
       arrowSide = "top";
     } else {
-      rawLeft = targetRect.left + targetRect.width / 2 - cardW / 2;
+      rawLeft = targetRect.left + targetRect.width / 2 - effectiveCardW / 2;
       rawTop = targetRect.top - effectiveH - gap;
       arrowSide = "bottom";
     }
 
     const clampedLeft = Math.max(
       margin,
-      Math.min(viewport.w - cardW - margin, rawLeft)
+      Math.min(viewport.w - effectiveCardW - margin, rawLeft)
     );
     const clampedTop = Math.max(
       margin,
@@ -822,7 +835,7 @@ export function TutorialProvider({ userId, children }: TutorialProviderProps) {
       position: "fixed",
       top: clampedTop,
       left: clampedLeft,
-      width: cardW,
+      width: effectiveCardW,
       maxHeight: maxCardH,
       arrowSide,
     };
@@ -1375,16 +1388,18 @@ export function TutorialProvider({ userId, children }: TutorialProviderProps) {
                 {cert.label}
               </Badge>
             ))}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 gap-1 border-amber-500/40 bg-background/70 px-2.5 text-[11px]"
-              onClick={() => void runQaAudit()}
-            >
-              <ClipboardCheck className="h-3 w-3" />
-              Run QA
-            </Button>
+            {isAdmin && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 border-amber-500/40 bg-background/70 px-2.5 text-[11px]"
+                onClick={() => void runQaAudit()}
+              >
+                <ClipboardCheck className="h-3 w-3" />
+                Run QA
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -1669,10 +1684,10 @@ export function TutorialProvider({ userId, children }: TutorialProviderProps) {
           data-tutorial-card="true"
           className={
             isMobileViewport
-              ? "fixed inset-x-0 bottom-0 z-[60] max-h-[75vh] overflow-y-auto rounded-t-2xl border-t border-primary/50 bg-card p-4 pb-6 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-200"
+              ? "fixed inset-x-0 bottom-0 z-[85] max-h-[75vh] overflow-y-auto rounded-t-2xl border-t border-primary/50 bg-card p-4 pb-6 shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-200"
               : targetRect || openOverlayRect
-                ? "z-[60] max-h-[70vh] overflow-y-auto rounded-xl border border-primary/50 bg-card p-4 shadow-2xl animate-in fade-in duration-200"
-                : "fixed bottom-4 right-4 z-[60] max-h-[70vh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-xl border border-primary/50 bg-card p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-4"
+                ? "z-[85] max-h-[70vh] overflow-y-auto rounded-xl border border-primary/50 bg-card p-4 shadow-2xl animate-in fade-in duration-200"
+                : "fixed bottom-4 right-4 z-[85] max-h-[70vh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-xl border border-primary/50 bg-card p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-4"
           }
           style={
             !isMobileViewport && (targetRect || openOverlayRect)
