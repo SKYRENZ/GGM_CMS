@@ -254,6 +254,18 @@ export function canBulkImport(role: UserRole): boolean {
   );
 }
 
+/**
+ * Only Admin, Pastor, Level Pastor, and Level Head can access Custom Export Builder.
+ */
+export function canCustomExport(role: UserRole): boolean {
+  return (
+    role === "admin" ||
+    role === "pastor" ||
+    role === "level_pastor" ||
+    role === "level_head"
+  );
+}
+
 export function getReportScope(
   profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level"> & {
     assigned_ministry?: UserProfile["assigned_ministry"];

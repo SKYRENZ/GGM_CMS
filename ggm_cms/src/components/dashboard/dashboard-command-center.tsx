@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CROSS_ZONES } from "@/types/people";
 import { DashboardMapWorkspace } from "@/components/dashboard/dashboard-map-workspace";
 import { StartTourButton } from "@/components/tutorials/start-tour-button";
+import type { RecentActivityItem } from "@/lib/supabase/dashboard";
 import type { DashboardMinistryMapData } from "@/lib/supabase/dashboard-map";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 import { canModifyRecords } from "@/lib/auth/permissions";
@@ -35,7 +36,6 @@ const DashboardRecentActivity = dynamic(
       (mod) => mod.DashboardRecentActivity
     ),
   {
-    ssr: false,
     loading: () => (
       <Card>
         <CardHeader className="pb-3">
@@ -53,11 +53,13 @@ const DashboardRecentActivity = dynamic(
 interface DashboardCommandCenterProps {
   profile: UserProfile;
   mapData?: DashboardMinistryMapData;
+  initialRecentActivity?: RecentActivityItem[];
 }
 
 export function DashboardCommandCenter({
   profile,
   mapData,
+  initialRecentActivity,
 }: DashboardCommandCenterProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -204,7 +206,7 @@ export function DashboardCommandCenter({
           isMapFocused && "opacity-40"
         )}
       >
-        <DashboardRecentActivity />
+        <DashboardRecentActivity initialItems={initialRecentActivity} />
       </div>
 
       {/* Desktop-only Quick Cross Zone Links */}

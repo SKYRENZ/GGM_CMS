@@ -67,6 +67,7 @@ import {
 import type { UserRole } from "@/types/auth";
 import {
   canBulkImport,
+  canCustomExport,
   canEditPeopleRecord,
   canManageChurches,
   canModifyRecords,
@@ -646,6 +647,14 @@ export function CrossZonesWorkspace({
 
             <div className="flex items-center gap-2">
               <StartTourButton tourId="cross_zones" />
+              {activeTab === "database" && canCustomExport(userRole) && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/cross-zones/export">
+                    <Download className="h-3.5 w-3.5" />
+                    Custom Export
+                  </Link>
+                </Button>
+              )}
               {activeTab === "database" && canBulkImport(userRole) && (
                 <Button variant="outline" size="sm" asChild>
                   <Link href="/bulk-import">
@@ -1145,6 +1154,7 @@ export function CrossZonesWorkspace({
       <ManageProgressModal
         key={managingProgressPerson?.id ?? "closed"}
         person={managingProgressPerson}
+        churches={churches}
         crossZones={progressZoneOptions}
         open={Boolean(managingProgressPerson)}
         onOpenChange={(open) => {

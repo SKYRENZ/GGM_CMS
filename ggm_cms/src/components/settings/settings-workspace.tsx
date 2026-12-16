@@ -153,16 +153,13 @@ export function SettingsWorkspace({
       )}
 
       {activeSection === "administration" && showAdministration && profile ? (
-        <div className="space-y-6">
-          {isAdmin && <RolePreviewPanel />}
-          <AdministrationWorkspace
-            userRole={profile.role}
-            currentUserId={profile.id}
-            initialLogs={initialLogs}
-            pendingUsersCount={pendingUsersCount}
-            embedded
-          />
-        </div>
+        <AdministrationWorkspace
+          userRole={profile.role}
+          currentUserId={profile.id}
+          initialLogs={initialLogs}
+          pendingUsersCount={pendingUsersCount}
+          embedded
+        />
       ) : (
         <div className="max-w-3xl space-y-6">
           {isAdmin && <RolePreviewPanel />}

@@ -5,6 +5,36 @@
 
 ---
 
+## 2026-12-16 — Custom Export Builder
+- **Feature**: Guided 7-Step Custom Export Builder (`/cross-zones/export`)
+- **Affected Modules**: Permissions (`canCustomExport`), Export (`custom-export-types.ts`, `custom-export-generator.ts`, `src/lib/supabase/custom-export.ts`, `src/app/(dashboard)/cross-zones/export/actions.ts`, `page.tsx`, `CustomExportBuilder`), Cross Zones (`CrossZonesWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Added the Custom Export Builder for `admin`, `pastor`, `level_pastor`, and `level_head`, enforcing Satellite Church scope for `level_pastor`/`level_head` across all 5 data sources (People Database, Action Steps, Monthly Summaries, Attendance Records, Church Level Memberships). Includes scope selection, collapsible column categories with drag-and-drop reordering and custom header renaming, multi-condition filters, multi-level grouping and sorting, live server-side preview, Excel (`.xlsx` with frozen headers, auto-filters, and optional per-church/per-zone worksheets) & UTF-8 CSV (`.csv`) generation, and per-user saved export presets.
+- **Reason**: Allow leadership to build and reuse custom filtered, formatted Excel/CSV exports directly inside GGM CMS without manual spreadsheet cleanup.
+
+## 2026-12-16 — Church Levels `gatherings:fetchWorkspace` Caching & Tab-Switch Optimization
+- **Feature**: Server-Side `"use cache"` & Client Fresh-Cache Skip for `gatherings:fetchWorkspace`
+- **Affected Modules**: Church Levels (`src/lib/supabase/gatherings.ts`, `GatheringsWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Wrapped `getGatheringWorkspaceWithPerf()` with `"use cache"` (`getCachedGatheringWorkspace`, tagged with `CACHE_TAGS.reportsAll` / `reportsZone`), skipped redundant `fetchGatheringWorkspaceAction` calls in `GatheringsWorkspace.loadWorkspace` when IndexedDB cache is fresh (`< 60s`), and avoided re-fetching workspace data on `Database` / `Care & Follow-Ups` tab switches when people are already loaded.
+- **Reason**: Eliminate the 4.25s `gatherings:fetchWorkspace` bottleneck reported by GGM CMS Performance Diagnostics.
+
+## 2026-12-16 — Dashboard Recent Activity Performance Optimization
+- **Feature**: SSR Preloading, Cache-Aware Skipping & Partial DESC Indexes for `dashboard:recentActivity`
+- **Affected Modules**: Dashboard (`src/app/(dashboard)/page.tsx`, `DashboardCommandCenter`, `DashboardRecentActivity`), SQL Migration (`041_dashboard_recent_activity_indexes.sql`), Documentation (`CHANGELOG.md`)
+- **Summary**: Eliminated the 2.8s client-side Server Action waterfall on Dashboard load by fetching `getRecentMinistryActivity(supabase, 4)` in parallel with `getDashboardMinistryMapData(supabase)` during SSR (backed by `"use cache"`), passing `initialRecentActivity` into `DashboardRecentActivity`, skipping redundant client fetches when SSR data or fresh (<60s) IndexedDB cache is present, and adding partial `DESC` indexes (`idx_person_action_steps_recent_active`, `idx_people_recent_updated_active`).
+- **Reason**: Remove the slowest API bottleneck (`dashboard:recentActivity` at ~2824ms) reported by GGM CMS Performance Diagnostics.
+
+## 2026-12-16 — Simplify Pending Profile Row Actions in Church Levels
+- **Feature**: Conditional Row Action Visibility for Incomplete / Pending Profiles
+- **Affected Modules**: Church Levels (`GatheringsWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Hidden View (`Eye`), Promote (`Award`), and Edit (`Pencil`) icon buttons on `is_pending_profile` rows across both desktop table and mobile card views in `GatheringsWorkspace`, keeping `Complete Profile` as the primary CTA alongside Transfer and Remove actions, and automatically restoring View/Promote/Edit once the profile is completed.
+- **Reason**: Reduce visual clutter in Church Levels and guide users directly to completing incomplete profiles before viewing, editing, or promoting.
+
+## 2026-12-16 — Church-Grouped Cross Zone Transfer
+- **Feature**: Collapsible Satellite Church → Cross Zone Selector in Manage Progress
+- **Affected Modules**: Cross Zones (`ManageProgressModal`, `CrossZonesWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Replaced the flat Cross Zone Transfer dropdown inside `ManageProgressModal` with a collapsible Satellite Church → Cross Zone hierarchy powered dynamically by `SatelliteChurchWithZones[]`, featuring live search across church and Cross Zone names (auto-expanding matches), clear Current Assignment vs. Selected Destination indicators, disabled current-zone selection to prevent accidental self-transfers, and responsive scrollable layout.
+- **Reason**: Keep Cross Zone transfers fast and intuitive as GGM adds more Satellite Churches and Cross Zones.
+
 ## 2026-12-16 — Level Pastor & Level Head Satellite Church Report Scope
 - **Feature**: Satellite Church Reporting Visibility for `level_pastor` and `level_head`
 - **Affected Modules**: Auth & Scope (`src/types/auth.ts`, `src/lib/auth/session.ts`, `src/lib/auth/permissions.ts`, `src/lib/auth/preview.ts`, `preview-actions.ts`), Reports (`src/lib/supabase/reports.ts`, `src/lib/supabase/gatherings.ts`, `src/lib/supabase/attendance.ts`, `src/app/(dashboard)/attendance/actions.ts`, `src/app/(dashboard)/reports/*/page.tsx`, `ReportsWorkspace`), SQL Migration (`040_level_pastor_satellite_church_report_scope.sql`), Documentation

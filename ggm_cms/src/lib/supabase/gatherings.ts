@@ -326,7 +326,7 @@ export async function getGatheringPeopleWithPerf(
   return { people: mapped, steps, transformationsMs, supabaseCalls };
 }
 
-export async function getGatheringWorkspaceWithPerf(
+async function computeGatheringWorkspaceWithPerf(
   supabase: SupabaseClient,
   gatheringId: string,
   date: string,
@@ -561,6 +561,58 @@ export async function getGatheringWorkspaceWithPerf(
       steps,
     },
   };
+}
+
+async function getCachedGatheringWorkspace(
+  gatheringId: string,
+  date: string,
+  search: string | undefined,
+  scopedCrossZone: CrossZone | null | undefined
+) {
+  "use cache";
+  cacheTag(CACHE_TAGS.reportsAll);
+  if (scopedCrossZone) cacheTag(CACHE_TAGS.reportsZone(scopedCrossZone));
+  cacheLife({ stale: 30, revalidate: 60, expire: 300 });
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+
+  return computeGatheringWorkspaceWithPerf(
+    adminClient,
+    gatheringId,
+    date,
+    search,
+    scopedCrossZone
+  );
+}
+
+export async function getGatheringWorkspaceWithPerf(
+  supabase: SupabaseClient,
+  gatheringId: string,
+  date: string,
+  search?: string,
+  scopedCrossZone?: CrossZone | null
+): Promise<{
+  people: GatheringPersonRow[];
+  presentIds: string[];
+  notes: GatheringMinistryNote[];
+  perf: GatheringWorkspacePerf;
+} | null> {
+  const cached = await getCachedGatheringWorkspace(
+    gatheringId,
+    date,
+    search,
+    scopedCrossZone
+  );
+  if (cached !== null) return cached;
+
+  return computeGatheringWorkspaceWithPerf(
+    supabase,
+    gatheringId,
+    date,
+    search,
+    scopedCrossZone
+  );
 }
 
 export async function getGatheringPeople(

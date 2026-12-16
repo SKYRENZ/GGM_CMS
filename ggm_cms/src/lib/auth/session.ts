@@ -13,10 +13,10 @@ import {
 import type { UserProfile } from "@/types/auth";
 
 export const PROFILE_SELECT_COLUMNS =
-  "id, username, full_name, mobile_number, social_media, role, roles, assigned_cross_zone, assigned_church_id, personal_level, assigned_ministry, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
-
-const NO_CHURCH_PROFILE_SELECT_COLUMNS =
   "id, username, full_name, mobile_number, social_media, role, roles, assigned_cross_zone, personal_level, assigned_ministry, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
+
+const SESSION_PROFILE_SELECT_COLUMNS =
+  "id, username, full_name, mobile_number, social_media, role, roles, assigned_cross_zone, assigned_church_id, personal_level, assigned_ministry, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
 
 const LEGACY_PROFILE_SELECT_COLUMNS =
   "id, username, full_name, mobile_number, social_media, role, roles, assigned_cross_zone, assigned_level, status, approval_status, must_change_password, position_title, notes, date_joined_ministry, created_at, updated_at";
@@ -103,7 +103,7 @@ async function getCachedProfileById(
 
   const { data: profile, error } = await adminClient
     .from("profiles")
-    .select(PROFILE_SELECT_COLUMNS)
+    .select(SESSION_PROFILE_SELECT_COLUMNS)
     .eq("id", userId)
     .single();
 
@@ -111,7 +111,7 @@ async function getCachedProfileById(
     // Fallback if migration 040 (assigned_church_id) or 031 is not yet applied
     const { data: noChurchProfile, error: noChurchError } = await adminClient
       .from("profiles")
-      .select(NO_CHURCH_PROFILE_SELECT_COLUMNS)
+      .select(PROFILE_SELECT_COLUMNS)
       .eq("id", userId)
       .single();
 
@@ -179,14 +179,14 @@ export const getCurrentUserProfile = cache(
     const supabase = await createServerSupabaseClient();
     const { data: profile, error } = await supabase
       .from("profiles")
-      .select(PROFILE_SELECT_COLUMNS)
+      .select(SESSION_PROFILE_SELECT_COLUMNS)
       .eq("id", user.id)
       .single();
 
     if (error) {
       const { data: noChurchProfile, error: noChurchError } = await supabase
         .from("profiles")
-        .select(NO_CHURCH_PROFILE_SELECT_COLUMNS)
+        .select(PROFILE_SELECT_COLUMNS)
         .eq("id", user.id)
         .single();
 
