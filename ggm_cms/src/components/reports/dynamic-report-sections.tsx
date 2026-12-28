@@ -4,10 +4,8 @@ import * as React from "react";
 import { BuilderWidgetRenderer } from "@/components/reports/builder-widget-renderer";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type {
-  BuilderWidgetConfig,
-  BuilderWidgetResult,
-} from "@/lib/reports/custom-builder-types";
+import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
+import { toBuilderWidgetConfig } from "@/lib/reports/sample-preview-data";
 import {
   isVisibleForUserRole,
   type ReportPageConfig,
@@ -137,7 +135,7 @@ export function DynamicReportSections({
                     </CardHeader>
                     <CardContent>
                       <BuilderWidgetRenderer
-                        widget={widget as unknown as BuilderWidgetConfig}
+                        widget={toBuilderWidgetConfig(widget)}
                         result={customResults[widget.id]}
                       />
                     </CardContent>

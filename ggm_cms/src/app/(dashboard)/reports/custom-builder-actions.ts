@@ -1,6 +1,8 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { CACHE_TAGS } from "@/lib/cache/tags";
+import { canViewReports } from "@/lib/auth/permissions";
 import { requireApprovedProfile } from "@/lib/auth/session";
 import type {
   BuilderWidgetConfig,
@@ -16,10 +18,15 @@ import {
 } from "@/lib/reports/report-registry";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import {
+  executeBuilderWidgetDrilldown,
   executeBuilderWidgetQuery,
   executeCustomWidgetsQueries,
+  type BuilderDrilldownRow,
 } from "@/lib/supabase/custom-report-builder";
+import { getPersonById } from "@/lib/supabase/people";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import type { Person } from "@/types/people";
+import type { SpecialEventScope } from "@/types/attendance";
 
 const REPORT_ENGINE_KEY = "report_engine_config";
 
@@ -101,6 +108,7 @@ export async function saveReportEngineConfigAction(
       };
     }
 
+    updateTag(CACHE_TAGS.reportsAll);
     revalidatePath("/reports/builder");
     for (const entry of Object.values(REPORT_REGISTRY)) {
       revalidatePath(entry.href);
@@ -160,6 +168,7 @@ export async function resetReportPageToDefaultAction(
       };
     }
 
+    updateTag(CACHE_TAGS.reportsAll);
     revalidatePath("/reports/builder");
     for (const entry of Object.values(REPORT_REGISTRY)) {
       revalidatePath(entry.href);
@@ -227,6 +236,193 @@ export async function runSingleBuilderWidgetAction(
     return {
       success: false,
       error: err instanceof Error ? err.message : "Failed to execute widget.",
+    };
+  }
+}
+
+export async function fetchBuilderWidgetDrilldownAction(
+  widget: Pick<
+    BuilderWidgetConfig,
+    "id" | "dataSource" | "filters" | "groupBy"
+  >,
+  segmentLabel: string | null
+): Promise<{
+  success: boolean;
+  data?: BuilderDrilldownRow[];
+  error?: string;
+}> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return { success: false, error: "You do not have permission to view Reports." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const rows = await executeBuilderWidgetDrilldown(
+      supabase,
+      profile,
+      widget,
+      segmentLabel
+    );
+    return { success: true, data: rows };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to load drill-down records.",
+    };
+  }
+}
+
+export interface LegacyEventScopeAuditItem {
+  id: string;
+  title: string;
+  event_date: string;
+  special_event_type: string | null;
+  event_scope: SpecialEventScope | null;
+  event_owner: string | null;
+  status: string;
+}
+
+export async function fetchSpecialEventsForScopeAuditAction(): Promise<{
+  success: boolean;
+  data?: LegacyEventScopeAuditItem[];
+  error?: string;
+}> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (profile.role !== "admin") {
+      return { success: false, error: "Admin access required." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("attendance_events")
+      .select(
+        "id, title, event_date, special_event_type, event_scope, event_owner, status"
+      )
+      .eq("event_type", "special_event")
+      .eq("is_active", true)
+      .eq("is_archived", false)
+      .order("event_date", { ascending: false })
+      .limit(200);
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return {
+      success: true,
+      data: (data ?? []) as LegacyEventScopeAuditItem[],
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to load special events for scope audit.",
+    };
+  }
+}
+
+export async function updateLegacyEventScopeAction(input: {
+  eventId: string;
+  eventScope: SpecialEventScope;
+  eventOwner: string | null;
+}): Promise<{
+  success: boolean;
+  data?: LegacyEventScopeAuditItem;
+  error?: string;
+}> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (profile.role !== "admin") {
+      return { success: false, error: "Admin access required." };
+    }
+
+    const trimmedOwner =
+      input.eventScope === "Church-wide"
+        ? "All Churches"
+        : input.eventOwner?.trim() || null;
+
+    if (input.eventScope !== "Church-wide" && !trimmedOwner) {
+      return {
+        success: false,
+        error: "Please assign an owner for this Event Scope.",
+      };
+    }
+
+    const ownerType =
+      input.eventScope === "Church"
+        ? "church"
+        : input.eventScope === "Cross Zone"
+          ? "cross_zone"
+          : input.eventScope === "Church Level"
+            ? "church_level"
+            : "church_wide";
+
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("attendance_events")
+      .update({
+        event_scope: input.eventScope,
+        event_owner: trimmedOwner,
+        owner_type: ownerType,
+        owner_id: trimmedOwner,
+      })
+      .eq("id", input.eventId)
+      .select(
+        "id, title, event_date, special_event_type, event_scope, event_owner, status"
+      )
+      .single();
+
+    if (error || !data) {
+      return {
+        success: false,
+        error: error?.message ?? "Failed to update event scope.",
+      };
+    }
+
+    updateTag(CACHE_TAGS.reportsAll);
+    revalidatePath("/attendance");
+    revalidatePath("/reports/builder");
+    for (const entry of Object.values(REPORT_REGISTRY)) {
+      revalidatePath(entry.href);
+    }
+
+    return {
+      success: true,
+      data: data as LegacyEventScopeAuditItem,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to update event scope.",
+    };
+  }
+}
+
+export async function fetchPersonProfileForDrilldownAction(
+  personId: string
+): Promise<{
+  success: boolean;
+  data?: Person | null;
+  error?: string;
+}> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewReports(profile.role)) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const person = await getPersonById(supabase, personId);
+    return { success: true, data: person };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load person profile.",
     };
   }
 }
