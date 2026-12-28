@@ -10,8 +10,6 @@ import {
   fetchAttendanceReportsAction,
 } from "@/app/(dashboard)/attendance/actions";
 import { fetchChurchesWithZonesAction } from "@/app/(dashboard)/cross-zones/actions";
-import { fetchMinistersAction } from "@/app/(dashboard)/ministers/actions";
-import { fetchReportBuilderConfigAction } from "@/app/(dashboard)/reports/builder-actions";
 import { IDB_CACHE_KEYS, idbSetCache } from "@/lib/offline/idb";
 import { queryKeys } from "@/lib/queries/keys";
 import {
@@ -79,12 +77,27 @@ export function DashboardCommandCenter({
     }
 
     const runPrefetches = () => {
+      // Respect mobile data-saver / slow 2G connections
+      const conn = (
+        navigator as Navigator & {
+          connection?: { saveData?: boolean; effectiveType?: string };
+        }
+      ).connection;
+      if (
+        conn?.saveData ||
+        conn?.effectiveType === "2g" ||
+        conn?.effectiveType === "slow-2g"
+      ) {
+        return;
+      }
+
       const now = new Date();
       const month = now.getMonth() + 1;
       const year = now.getFullYear();
 
       void queryClient.prefetchQuery({
         queryKey: queryKeys.attendance.events(),
+        staleTime: 3 * 60 * 1000,
         queryFn: async () => {
           const res = await fetchAttendanceEventsAction();
           if (res.success && res.data) {
@@ -96,22 +109,8 @@ export function DashboardCommandCenter({
       });
 
       void queryClient.prefetchQuery({
-        queryKey: queryKeys.reports.attendance(year, month),
-        queryFn: async () => {
-          const res = await fetchAttendanceReportsAction({ month, year });
-          if (res.success && res.data) {
-            await idbSetCache(
-              IDB_CACHE_KEYS.reportsAttendance(year, month),
-              res.data
-            );
-            return res.data;
-          }
-          return null;
-        },
-      });
-
-      void queryClient.prefetchQuery({
         queryKey: queryKeys.crossZones.churchesWithZones(),
+        staleTime: 3 * 60 * 1000,
         queryFn: async () => {
           const res = await fetchChurchesWithZonesAction();
           if (res.success && res.data) {
@@ -123,23 +122,15 @@ export function DashboardCommandCenter({
       });
 
       void queryClient.prefetchQuery({
-        queryKey: queryKeys.ministers.all,
+        queryKey: queryKeys.reports.attendance(year, month),
+        staleTime: 3 * 60 * 1000,
         queryFn: async () => {
-          const res = await fetchMinistersAction({});
+          const res = await fetchAttendanceReportsAction({ month, year });
           if (res.success && res.data) {
-            await idbSetCache(IDB_CACHE_KEYS.ministers, res.data);
-            return res.data;
-          }
-          return null;
-        },
-      });
-
-      void queryClient.prefetchQuery({
-        queryKey: queryKeys.configurations.reportBuilder(),
-        queryFn: async () => {
-          const res = await fetchReportBuilderConfigAction();
-          if (res.success && res.data) {
-            await idbSetCache(IDB_CACHE_KEYS.configurations, res.data);
+            await idbSetCache(
+              IDB_CACHE_KEYS.reportsAttendance(year, month),
+              res.data
+            );
             return res.data;
           }
           return null;

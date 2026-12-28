@@ -3,7 +3,8 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
   CheckCircle2,
@@ -36,6 +37,7 @@ import { AdminDebugOverlay } from "@/components/administration/admin-debug-overl
 import { RolePreviewBanner } from "@/components/settings/role-preview-banner";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
+import { idbClearAllCaches } from "@/lib/offline/idb";
 import type { RolePreviewState } from "@/lib/auth/preview";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 
@@ -63,6 +65,8 @@ function SidebarContent({
   onNavigate,
   onToggleCollapse,
 }: SidebarContentProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const { activeTourId } = useTutorial();
   const isTrainingLocked = Boolean(activeTourId);
   const isAdmin = profile?.role === "admin";
@@ -312,6 +316,12 @@ function SidebarContent({
             <Link
               key={item.href}
               href={isReportsItem ? "/reports/cross-zones" : item.href}
+              onMouseEnter={() =>
+                router.prefetch(isReportsItem ? "/reports/cross-zones" : item.href)
+              }
+              onFocus={() =>
+                router.prefetch(isReportsItem ? "/reports/cross-zones" : item.href)
+              }
               data-tour={
                 item.href === "/cross-zones"
                   ? "nav-cross-zones"
@@ -406,7 +416,13 @@ function SidebarContent({
         {collapsed ? (
           <>
             <ThemeToggle />
-            <form action={logoutAction}>
+            <form
+              action={logoutAction}
+              onSubmit={() => {
+                queryClient.clear();
+                void idbClearAllCaches();
+              }}
+            >
               <Button
                 type="submit"
                 variant="ghost"
@@ -420,7 +436,14 @@ function SidebarContent({
           </>
         ) : (
           <div className="flex items-center justify-between gap-2">
-            <form action={logoutAction} className="flex-1">
+            <form
+              action={logoutAction}
+              className="flex-1"
+              onSubmit={() => {
+                queryClient.clear();
+                void idbClearAllCaches();
+              }}
+            >
               <Button
                 type="submit"
                 variant="outline"

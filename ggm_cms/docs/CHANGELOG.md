@@ -5,6 +5,30 @@
 
 ---
 
+## 2026-12-28 — Scalable Report Builder Event Scope Filtering & Legacy Event Scope Audit
+- **Feature**: Multi-Select `eventScopes` Filter in Report Builder & Admin Event Scope Audit
+- **Affected Modules**: Report Builder (`custom-builder-types.ts`, `custom-report-builder.ts`, `custom-builder-actions.ts`, `CustomReportBuilderWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Added multi-select `eventScopes` filtering (`Church-wide`, `Satellite Church`, `Cross Zone`, `Church Level`) to `BuilderWidgetFilters`, enforced consistently across Builder Preview, live Report pages, and segment drill-downs. New Attendance widgets default to `Cross Zone` on Cross Zone Reports, `Church Level` on Church Level Reports, and `All Scopes` on Attendance Reports without mutating existing saved widgets or classifying Church Level events as `"No Cross Zone"`. Added an Admin-only **Event Scope Audit** modal in Report Builder to inspect and assign `event_scope`/`event_owner` on legacy events without modifying attendance records.
+- **Reason**: Prevent Church Level special events from leaking into Cross Zone-scoped reports while preserving genuine `"No Cross Zone"` attendee tracking.
+
+## 2026-12-28 — System-Wide Loading, Cache-First Navigation & Logout Cache Isolation
+- **Feature**: Smart Bandwidth-Aware Prefetching, Hover Route Warming & Sign-Out Cache Clearing
+- **Affected Modules**: Query Provider (`query-provider.tsx`), Offline Cache (`idb.ts`), Navigation (`sidebar.tsx`), Dashboard (`DashboardCommandCenter`), Church Levels (`GatheringsWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Configured TanStack Query defaults (`staleTime: 5m`, `refetchOnWindowFocus: false`) to prevent redundant window-focus refetches, added hover/focus route prefetching on sidebar links, guarded Dashboard background prefetches against `saveData`/2G connections with `3m` staleTime, prevented Church Levels from clearing visible rows on gathering switches before IndexedDB cache read completes, and added `idbClearAllCaches()` + `queryClient.clear()` on Sign Out for strict multi-account cache isolation.
+- **Reason**: Reduce full-page skeleton flashing during module navigation and guarantee cached data never leaks across account switches.
+
+## 2026-12-28 — Report Builder Chart Segment & Legend Drill-Down
+- **Feature**: Clickable Chart Segments & Legend Items with Lazy Drill-Down Drawer
+- **Affected Modules**: Reports (`BuilderWidgetRenderer`, `BuilderDrilldownDrawer`, `src/lib/supabase/custom-report-builder.ts`, `src/app/(dashboard)/reports/custom-builder-actions.ts`), Documentation (`CHANGELOG.md`)
+- **Summary**: Made every Report Builder chart segment and legend item clickable (Pie/Donut slices + legends, Bar, Line, Leaderboard, Matrix Table, Progress Bar, Metric Card), including `"No Cross Zone"` (`cross_zone IS NULL / empty`). Clicking fetches matching records on demand via `executeBuilderWidgetDrilldown()` (preserving all widget filters and role-based Satellite Church/Cross Zone scopes) and opens `BuilderDrilldownDrawer` (right-side drawer on desktop, bottom sheet on mobile) with Full Name, Personal Level, Status, Event Name, Attendance Date, Cross Zone, and clickable person profile inspection.
+- **Reason**: Allow leadership to drill straight from any Report Builder chart segment or legend item—including unassigned `"No Cross Zone"` entries—into the exact matching people and their profiles.
+
+## 2026-12-28 — Report Builder Visualization Sync Fix
+- **Feature**: Single-Source-of-Truth Visualization Mapping & Live Router Refresh
+- **Affected Modules**: Reports (`DynamicReportSections`, `CustomReportBuilderWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Fixed `DynamicReportSections` to convert `UnifiedReportWidgetConfig` (`chartType`) via `toBuilderWidgetConfig(widget)` before passing to `BuilderWidgetRenderer`, matching Report Builder previews across Metric Card, Bar Chart, Line Chart, Pie/Donut Chart, Leaderboard, Matrix Table, and Progress Bar. Added live widget result refresh and `router.refresh()` on save/reset in `CustomReportBuilderWorkspace` so Reports pages reflect saved changes immediately without a manual browser refresh.
+- **Reason**: Saved Report Builder visualization types (e.g., Donut/Pie Chart) were ignored on live Reports pages because `widget.visualization` was undefined when `chartType` was not mapped.
+
 ## 2026-12-16 — Cross Zones `fetchPeople` Caching & IndexedDB Acceleration
 - **Feature**: Server-Side `"use cache"` for `getPeoplePaginated()` & Fresh-Cache Skip in `CrossZonesWorkspace`
 - **Affected Modules**: Cross Zones (`src/lib/supabase/people.ts`, `CrossZonesWorkspace`), Documentation (`CHANGELOG.md`)

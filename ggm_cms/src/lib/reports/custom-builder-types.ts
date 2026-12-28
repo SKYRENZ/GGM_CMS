@@ -1,3 +1,5 @@
+import type { SpecialEventScope } from "@/types/attendance";
+
 export const BUILDER_DATA_SOURCES = [
   "Attendance",
   "Action Steps",
@@ -43,6 +45,7 @@ export interface BuilderWidgetFilters {
   church?: string; // "all" | church name
   level?: string; // "all" | level
   eventType?: string; // "all" | event type / special event type
+  eventScopes?: SpecialEventScope[]; // empty/undefined = All Scopes
   actionStepType?: string; // "all" | action step
 }
 

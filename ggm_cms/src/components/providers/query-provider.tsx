@@ -62,9 +62,9 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 2 * 60 * 1000,
+            staleTime: 5 * 60 * 1000,
             gcTime: 30 * 60 * 1000,
-            refetchOnWindowFocus: true,
+            refetchOnWindowFocus: false,
             networkMode: "offlineFirst",
             retry: 1,
           },
@@ -134,16 +134,17 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
   }, [markSyncedBriefly, queryClient, refreshQueueCount]);
 
   React.useEffect(() => {
-    const online = navigator.onLine;
-    setIsOnline(online);
-    if (!online) {
-      setState("offline");
-    }
-
-    void refreshQueueCount().then((cnt) => {
-      if (cnt > 0 && navigator.onLine) {
-        void syncNow();
+    queueMicrotask(() => {
+      const online = navigator.onLine;
+      setIsOnline(online);
+      if (!online) {
+        setState("offline");
       }
+      void refreshQueueCount().then((cnt) => {
+        if (cnt > 0 && navigator.onLine) {
+          void syncNow();
+        }
+      });
     });
 
     function handleOnline() {

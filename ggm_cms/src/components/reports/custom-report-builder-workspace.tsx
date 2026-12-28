@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
@@ -25,9 +26,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  fetchSpecialEventsForScopeAuditAction,
   resetReportPageToDefaultAction,
   runSingleBuilderWidgetAction,
+  runWidgetsForTargetAction,
   saveReportEngineConfigAction,
+  updateLegacyEventScopeAction,
+  type LegacyEventScopeAuditItem,
 } from "@/app/(dashboard)/reports/custom-builder-actions";
 import { BuilderWidgetRenderer } from "@/components/reports/builder-widget-renderer";
 import { DynamicReportSections } from "@/components/reports/dynamic-report-sections";
@@ -62,7 +67,6 @@ import {
   type BuilderDataSource,
   type BuilderGroupBy,
   type BuilderVisualization,
-  type BuilderWidgetConfig,
   type BuilderWidgetFilters,
   type BuilderWidgetResult,
 } from "@/lib/reports/custom-builder-types";
@@ -83,7 +87,9 @@ import type { UserRole } from "@/types/auth";
 import { cn } from "@/lib/utils";
 import {
   ATTENDANCE_GATHERING_LEVELS,
+  SPECIAL_EVENT_SCOPES,
   SPECIAL_EVENT_TYPES,
+  type SpecialEventScope,
 } from "@/types/attendance";
 import { ACTION_STEPS } from "@/types/people";
 
@@ -109,6 +115,23 @@ const MONTH_OPTIONS = [
   { value: "12", label: "December" },
 ];
 
+const EVENT_SCOPE_LABELS: Record<SpecialEventScope, string> = {
+  "Church-wide": "Church-wide",
+  Church: "Satellite Church",
+  "Cross Zone": "Cross Zone",
+  "Church Level": "Church Level",
+};
+
+function getDefaultEventScopesForReport(
+  reportId: string,
+  dataSource: BuilderDataSource
+): SpecialEventScope[] | undefined {
+  if (dataSource !== "Attendance") return undefined;
+  if (reportId === "cross-zones") return ["Cross Zone"];
+  if (reportId === "church-levels") return ["Church Level"];
+  return undefined;
+}
+
 const EVENT_TYPE_FILTER_OPTIONS = [
   "Sunday Service",
   "Gathering",
@@ -121,6 +144,7 @@ export function CustomReportBuilderWorkspace({
   churches,
   crossZones,
 }: CustomReportBuilderWorkspaceProps) {
+  const router = useRouter();
   const registeredReports = React.useMemo(
     () => Object.values(REPORT_REGISTRY),
     []
@@ -196,6 +220,78 @@ export function CustomReportBuilderWorkspace({
     "Leader",
   ]);
   const [wFilters, setWFilters] = React.useState<BuilderWidgetFilters>({});
+
+  // Admin-only Legacy / Special Event Scope Audit modal
+  const [isScopeAuditOpen, setIsScopeAuditOpen] = React.useState(false);
+  const [auditEvents, setAuditEvents] = React.useState<
+    LegacyEventScopeAuditItem[]
+  >([]);
+  const [isLoadingAudit, setIsLoadingAudit] = React.useState(false);
+  const [savingAuditEventId, setSavingAuditEventId] = React.useState<
+    string | null
+  >(null);
+  const [auditDrafts, setAuditDrafts] = React.useState<
+    Record<string, { scope: SpecialEventScope; owner: string }>
+  >({});
+
+  async function openScopeAuditModal() {
+    setIsScopeAuditOpen(true);
+    setIsLoadingAudit(true);
+    try {
+      const res = await fetchSpecialEventsForScopeAuditAction();
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to load special events.");
+        return;
+      }
+      setAuditEvents(res.data);
+      const drafts: Record<
+        string,
+        { scope: SpecialEventScope; owner: string }
+      > = {};
+      for (const ev of res.data) {
+        drafts[ev.id] = {
+          scope: ev.event_scope ?? "Church-wide",
+          owner: ev.event_owner ?? "",
+        };
+      }
+      setAuditDrafts(drafts);
+    } finally {
+      setIsLoadingAudit(false);
+    }
+  }
+
+  async function handleSaveAuditEvent(eventId: string) {
+    const draft = auditDrafts[eventId];
+    if (!draft) return;
+    setSavingAuditEventId(eventId);
+    try {
+      const res = await updateLegacyEventScopeAction({
+        eventId,
+        eventScope: draft.scope,
+        eventOwner: draft.scope === "Church-wide" ? "All Churches" : draft.owner,
+      });
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to update event scope.");
+        return;
+      }
+      setAuditEvents((prev) =>
+        prev.map((ev) => (ev.id === eventId ? res.data! : ev))
+      );
+      const customWidgets = activePage.widgets.filter(
+        (w) => !w.isSystem && w.visible
+      );
+      if (customWidgets.length > 0) {
+        const refreshed = await runWidgetsForTargetAction(customWidgets);
+        if (refreshed.success && refreshed.data) {
+          setResultsByWidgetId((prev) => ({ ...prev, ...refreshed.data }));
+        }
+      }
+      router.refresh();
+      toast.success(`Updated scope for "${res.data.title}".`);
+    } finally {
+      setSavingAuditEventId(null);
+    }
+  }
 
   const activeRegistry =
     REPORT_REGISTRY[activeReportId] ?? registeredReports[0]!;
@@ -329,7 +425,11 @@ export function CustomReportBuilderWorkspace({
     setWGroupBy("None");
     setWSpan(1);
     setWRoles(["Admin", "Pastor", "Head Leader", "Leader"]);
-    setWFilters({});
+    const defaultScopes = getDefaultEventScopesForReport(
+      activeReportId,
+      "Attendance"
+    );
+    setWFilters(defaultScopes ? { eventScopes: defaultScopes } : {});
     setIsWidgetModalOpen(true);
   }
 
@@ -379,6 +479,9 @@ export function CustomReportBuilderWorkspace({
         : {}),
       ...(wFilters.eventType && wFilters.eventType !== "all"
         ? { eventType: wFilters.eventType }
+        : {}),
+      ...(wFilters.eventScopes && wFilters.eventScopes.length > 0
+        ? { eventScopes: wFilters.eventScopes }
         : {}),
       ...(wFilters.actionStepType && wFilters.actionStepType !== "all"
         ? { actionStepType: wFilters.actionStepType }
@@ -462,7 +565,7 @@ export function CustomReportBuilderWorkspace({
   }
 
   function handleDuplicateWidget(widget: UnifiedReportWidgetConfig) {
-    const copyId = `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const copyId = `w-${crypto.randomUUID().slice(0, 8)}`;
     const clone: UnifiedReportWidgetConfig = {
       ...widget,
       id: copyId,
@@ -517,13 +620,26 @@ export function CustomReportBuilderWorkspace({
   async function handleSaveLayout() {
     setIsSaving(true);
     const res = await saveReportEngineConfigAction(config);
-    setIsSaving(false);
     if (!res.success || !res.data) {
+      setIsSaving(false);
       toast.error(res.error ?? "Failed to save Report Builder configuration.");
       return;
     }
     setConfig(res.data);
     setHasUnsavedChanges(false);
+
+    const savedPage = res.data.pages[activeReportId];
+    const customWidgets =
+      savedPage?.widgets.filter((w) => !w.isSystem && w.visible) ?? [];
+    if (customWidgets.length > 0) {
+      const refreshed = await runWidgetsForTargetAction(customWidgets);
+      if (refreshed.success && refreshed.data) {
+        setResultsByWidgetId((prev) => ({ ...prev, ...refreshed.data }));
+      }
+    }
+
+    setIsSaving(false);
+    router.refresh();
     toast.success("Report Builder saved. All report pages updated.");
   }
 
@@ -537,6 +653,7 @@ export function CustomReportBuilderWorkspace({
     }
     setConfig(res.data);
     setHasUnsavedChanges(false);
+    router.refresh();
     toast.success(`${activeRegistry.label} reset to default system layout.`);
   }
 
@@ -573,13 +690,13 @@ export function CustomReportBuilderWorkspace({
             ? "leader"
             : "member";
 
-  const previewResultsMap = React.useMemo(() => {
-    const map: Record<string, BuilderWidgetResult> = {};
-    for (const w of activePage.widgets) {
-      map[w.id] = resolveWidgetPreviewResult(w, resultsByWidgetId).result;
-    }
-    return map;
-  }, [activePage.widgets, resultsByWidgetId]);
+  const previewResultsMap: Record<string, BuilderWidgetResult> = {};
+  for (const w of activePage.widgets) {
+    previewResultsMap[w.id] = resolveWidgetPreviewResult(
+      w,
+      resultsByWidgetId
+    ).result;
+  }
 
   const renderPreviewSystemWidget = React.useCallback(
     (w: UnifiedReportWidgetConfig) => (
@@ -620,6 +737,16 @@ export function CustomReportBuilderWorkspace({
           >
             <Columns2 className="h-4 w-4" />
             {isPreviewLayoutMode ? "Exit Preview Layout" : "Preview Layout"}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void openScopeAuditModal()}
+          >
+            <ShieldAlert className="h-4 w-4" />
+            Event Scope Audit
           </Button>
 
           <Button
@@ -1675,6 +1802,62 @@ export function CustomReportBuilderWorkspace({
                     </Select>
                   </div>
                 </div>
+                {(wSource === "Attendance" || wSource === "Special Events") && (
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px]">
+                      Event Scope (Multi-select)
+                    </Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWFilters((f) => ({ ...f, eventScopes: undefined }))
+                        }
+                        className={cn(
+                          "rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
+                          !wFilters.eventScopes ||
+                            wFilters.eventScopes.length === 0
+                            ? "border-primary bg-primary/15 text-primary"
+                            : "border-border bg-card hover:bg-muted/50"
+                        )}
+                      >
+                        All Scopes
+                      </button>
+                      {SPECIAL_EVENT_SCOPES.map((sc) => {
+                        const selected = (wFilters.eventScopes ?? []).includes(
+                          sc
+                        );
+                        return (
+                          <button
+                            key={sc}
+                            type="button"
+                            onClick={() =>
+                              setWFilters((f) => {
+                                const current = f.eventScopes ?? [];
+                                const next = selected
+                                  ? current.filter((x) => x !== sc)
+                                  : [...current, sc];
+                                return {
+                                  ...f,
+                                  eventScopes:
+                                    next.length > 0 ? next : undefined,
+                                };
+                              })
+                            }
+                            className={cn(
+                              "rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer",
+                              selected
+                                ? "border-primary bg-primary/15 text-primary"
+                                : "border-border bg-card hover:bg-muted/50"
+                            )}
+                          >
+                            {EVENT_SCOPE_LABELS[sc]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 {wSource === "Action Steps" && (
                   <div className="space-y-1">
                     <Label className="text-[11px]">Action Step Type</Label>
@@ -1714,6 +1897,156 @@ export function CustomReportBuilderWorkspace({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Admin-Only Event Scope Audit Modal (Legacy & Unscoped Events) */}
+      <Dialog open={isScopeAuditOpen} onOpenChange={setIsScopeAuditOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldAlert className="h-5 w-5 text-primary" />
+              Special Event Scope Audit
+            </DialogTitle>
+            <DialogDescription>
+              Inspect Special Events and assign their correct Event Scope and
+              Owner without modifying or deleting any attendance records.
+            </DialogDescription>
+          </DialogHeader>
+
+          {isLoadingAudit ? (
+            <div className="flex items-center justify-center py-10 text-xs text-muted-foreground">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Loading special events...
+            </div>
+          ) : auditEvents.length === 0 ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">
+              No active special events found.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {auditEvents.map((ev) => {
+                const draft = auditDrafts[ev.id] ?? {
+                  scope: ev.event_scope ?? "Church-wide",
+                  owner: ev.event_owner ?? "",
+                };
+                const ownerOptions =
+                  draft.scope === "Church"
+                    ? churches
+                    : draft.scope === "Cross Zone"
+                      ? crossZones
+                      : draft.scope === "Church Level"
+                        ? [...ATTENDANCE_GATHERING_LEVELS]
+                        : ["All Churches"];
+                const isMissingScope = !ev.event_scope;
+
+                return (
+                  <div
+                    key={ev.id}
+                    className={cn(
+                      "space-y-2.5 rounded-lg border p-3 text-xs",
+                      isMissingScope
+                        ? "border-amber-500/50 bg-amber-500/5"
+                        : "border-border bg-card/50"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold">{ev.title}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {ev.event_date} &bull;{" "}
+                          {ev.special_event_type ?? "Special Event"} &bull;{" "}
+                          {ev.status}
+                        </p>
+                      </div>
+                      <Badge
+                        variant={isMissingScope ? "destructive" : "outline"}
+                        className="text-[10px]"
+                      >
+                        {ev.event_scope
+                          ? `${EVENT_SCOPE_LABELS[ev.event_scope]}${ev.event_owner ? `: ${ev.event_owner}` : ""}`
+                          : "Missing Scope"}
+                      </Badge>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-12 sm:items-center">
+                      <div className="sm:col-span-5">
+                        <Select
+                          value={draft.scope}
+                          onValueChange={(val) => {
+                            const nextScope = val as SpecialEventScope;
+                            const nextOwner =
+                              nextScope === "Church-wide"
+                                ? "All Churches"
+                                : nextScope === "Church"
+                                  ? churches[0] ?? ""
+                                  : nextScope === "Cross Zone"
+                                    ? crossZones[0] ?? ""
+                                    : ATTENDANCE_GATHERING_LEVELS[0];
+                            setAuditDrafts((prev) => ({
+                              ...prev,
+                              [ev.id]: { scope: nextScope, owner: nextOwner },
+                            }));
+                          }}
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SPECIAL_EVENT_SCOPES.map((sc) => (
+                              <SelectItem key={sc} value={sc}>
+                                {EVENT_SCOPE_LABELS[sc]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="sm:col-span-5">
+                        <Select
+                          value={draft.owner || ownerOptions[0] || ""}
+                          disabled={draft.scope === "Church-wide"}
+                          onValueChange={(val) =>
+                            setAuditDrafts((prev) => ({
+                              ...prev,
+                              [ev.id]: { ...draft, owner: val },
+                            }))
+                          }
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue placeholder="Select Owner" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {ownerOptions.map((opt) => (
+                              <SelectItem key={opt} value={opt}>
+                                {opt}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="sm:col-span-2 flex justify-end">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-8 w-full text-xs"
+                          disabled={savingAuditEventId === ev.id}
+                          onClick={() => void handleSaveAuditEvent(ev.id)}
+                        >
+                          {savingAuditEventId === ev.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            "Save"
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

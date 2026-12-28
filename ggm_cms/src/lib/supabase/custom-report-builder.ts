@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { canViewReports, getReportScope } from "@/lib/auth/permissions";
 import type {
   BuilderGroupBy,
   BuilderWidgetConfig,
@@ -7,7 +8,19 @@ import type {
 } from "@/lib/reports/custom-builder-types";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import { personalLevelToAttendanceBucket } from "@/types/attendance";
+import type { UserProfile } from "@/types/auth";
 import type { SatelliteChurchWithZones } from "@/types/people";
+
+export interface BuilderDrilldownRow {
+  id: string;
+  personId: string | null;
+  fullName: string;
+  personalLevel: string;
+  status: string;
+  eventName: string;
+  attendanceDate: string | null;
+  crossZone: string;
+}
 
 interface NormalizedRow {
   date: string | null;
@@ -15,6 +28,7 @@ interface NormalizedRow {
   church: string | null;
   level: string | null;
   eventType: string | null;
+  eventScope?: string | null;
 }
 
 function buildZoneToChurchMap(
@@ -95,6 +109,16 @@ function matchesCommonFilters(
     }
   }
 
+  if (filters.eventScopes && filters.eventScopes.length > 0) {
+    const scope = (row.eventScope ?? "").toLowerCase();
+    const matched = filters.eventScopes.some(
+      (s) => s.toLowerCase() === scope
+    );
+    if (!matched) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -152,6 +176,16 @@ function aggregateRows(
     total,
     rows: aggregated,
   };
+}
+
+function resolveEffectiveEventScope(
+  eventType: string | null | undefined,
+  eventScope: string | null | undefined
+): string | null {
+  if (eventScope?.trim()) return eventScope.trim();
+  if (eventType === "sunday_service") return "Church-wide";
+  if (eventType === "gathering") return "Church Level";
+  return null;
 }
 
 function formatEventTypeLabel(
@@ -246,6 +280,7 @@ export async function executeBuilderWidgetQuery(
         church: resolvedChurch,
         level: rec.level,
         eventType: evLabel,
+        eventScope: resolveEffectiveEventScope(ev.event_type, ev.event_scope),
       };
       if (
         matchesCommonFilters(row, { ...filters, eventType: "all" })
@@ -322,6 +357,7 @@ export async function executeBuilderWidgetQuery(
         church,
         level: lvl,
         eventType: ev.special_event_type ?? "Special Event",
+        eventScope: ev.event_scope ?? null,
       };
       if (matchesCommonFilters(row, filters)) {
         rows.push(row);
@@ -396,4 +432,414 @@ export async function executeCustomWidgetsQueries(
   );
 
   return Object.fromEntries(entries);
+}
+
+function getGroupBucketLabel(
+  row: NormalizedRow,
+  groupBy: BuilderGroupBy
+): string {
+  if (groupBy === "Cross Zone") {
+    return row.crossZone?.trim() || "No Cross Zone";
+  }
+  if (groupBy === "Church") {
+    return row.church?.trim() || "Unassigned Church";
+  }
+  if (groupBy === "Level") {
+    return (
+      personalLevelToAttendanceBucket(row.level) ??
+      row.level?.trim() ??
+      "No Level"
+    );
+  }
+  if (groupBy === "Event Type") {
+    return row.eventType?.trim() || "Unspecified Event";
+  }
+  if (groupBy === "Month") {
+    return formatMonthLabel(row.date);
+  }
+  return "Total";
+}
+
+export async function executeBuilderWidgetDrilldown(
+  supabase: SupabaseClient,
+  profile: UserProfile,
+  widget: Pick<
+    BuilderWidgetConfig,
+    "id" | "dataSource" | "filters" | "groupBy"
+  >,
+  segmentLabel: string | null
+): Promise<BuilderDrilldownRow[]> {
+  if (!canViewReports(profile.role)) {
+    throw new Error("You do not have permission to view Reports.");
+  }
+
+  const churches = await getSatelliteChurchesWithZones(supabase);
+  const zoneToChurch = buildZoneToChurchMap(churches);
+  const scope = getReportScope(profile);
+
+  // Enforce Satellite Church / Cross Zone scope
+  let allowedZones: Set<string> | null = null;
+  let allowedChurchName: string | null = null;
+  if (scope.lockedCrossZone) {
+    allowedZones = new Set([scope.lockedCrossZone]);
+    allowedChurchName =
+      zoneToChurch.get(scope.lockedCrossZone.toLowerCase()) ?? null;
+  } else if (profile.role === "level_pastor" || profile.role === "level_head") {
+    const matched =
+      (scope.lockedChurchId
+        ? churches.find((c) => c.id === scope.lockedChurchId)
+        : undefined) ??
+      churches.find((c) =>
+        c.cross_zones.some((z) => z.name === profile.assigned_cross_zone)
+      );
+    allowedZones = new Set(
+      (matched?.cross_zones ?? []).map((z) => z.name.toLowerCase())
+    );
+    allowedChurchName = matched?.name ?? null;
+  }
+
+  const isZoneAuthorized = (cz: string | null, church: string | null) => {
+    if (!allowedZones) return true;
+    if (cz && allowedZones.has(cz.toLowerCase())) return true;
+    if (
+      !cz &&
+      allowedChurchName &&
+      church &&
+      church.toLowerCase() === allowedChurchName.toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const { dataSource, filters, groupBy } = widget;
+  const matchesSegment = (norm: NormalizedRow) => {
+    if (!segmentLabel || groupBy === "None") return true;
+    return (
+      getGroupBucketLabel(norm, groupBy).toLowerCase() ===
+      segmentLabel.trim().toLowerCase()
+    );
+  };
+
+  const results: BuilderDrilldownRow[] = [];
+
+  if (dataSource === "Attendance") {
+    const [eventsRes, recordsRes] = await Promise.all([
+      supabase
+        .from("attendance_events")
+        .select(
+          "id, title, event_type, special_event_type, event_scope, event_owner, event_date, is_active, is_archived"
+        )
+        .eq("is_active", true)
+        .eq("is_archived", false),
+      supabase
+        .from("attendance_records")
+        .select(
+          "id, event_id, person_id, person_name, level, cross_zone, engagement_stage, checked_in_at"
+        )
+        .order("checked_in_at", { ascending: false }),
+    ]);
+
+    const eventById = new Map<
+      string,
+      {
+        title: string;
+        event_type: string;
+        special_event_type: string | null;
+        event_scope: string | null;
+        event_owner: string | null;
+        event_date: string;
+      }
+    >();
+    for (const ev of (eventsRes.data ?? []) as Array<{
+      id: string;
+      title: string;
+      event_type: string;
+      special_event_type: string | null;
+      event_scope: string | null;
+      event_owner: string | null;
+      event_date: string;
+    }>) {
+      eventById.set(ev.id, ev);
+    }
+
+    const matchedRecords: Array<{
+      rec: {
+        id: string;
+        event_id: string;
+        person_id: string | null;
+        person_name: string;
+        level: string | null;
+        cross_zone: string | null;
+        engagement_stage: string | null;
+        checked_in_at: string;
+      };
+      ev: {
+        title: string;
+        event_date: string;
+      };
+    }> = [];
+
+    for (const rec of (recordsRes.data ?? []) as Array<{
+      id: string;
+      event_id: string;
+      person_id: string | null;
+      person_name: string;
+      level: string | null;
+      cross_zone: string | null;
+      engagement_stage: string | null;
+      checked_in_at: string;
+    }>) {
+      const ev = eventById.get(rec.event_id);
+      if (!ev) continue;
+
+      const resolvedChurch =
+        (rec.cross_zone
+          ? zoneToChurch.get(rec.cross_zone.toLowerCase())
+          : null) ??
+        (ev.event_scope === "Church" ? ev.event_owner : null) ??
+        null;
+
+      const evLabel = formatEventTypeLabel(
+        ev.event_type,
+        ev.special_event_type
+      );
+
+      const matchesFilterType =
+        !filters.eventType ||
+        filters.eventType === "all" ||
+        ev.event_type.toLowerCase() === filters.eventType.toLowerCase() ||
+        (ev.special_event_type ?? "").toLowerCase() ===
+          filters.eventType.toLowerCase() ||
+        evLabel.toLowerCase() === filters.eventType.toLowerCase();
+
+      if (!matchesFilterType) continue;
+
+      const norm: NormalizedRow = {
+        date: ev.event_date || rec.checked_in_at,
+        crossZone: rec.cross_zone,
+        church: resolvedChurch,
+        level: rec.level,
+        eventType: evLabel,
+        eventScope: resolveEffectiveEventScope(ev.event_type, ev.event_scope),
+      };
+      if (!matchesCommonFilters(norm, { ...filters, eventType: "all" })) continue;
+      if (!isZoneAuthorized(rec.cross_zone, resolvedChurch)) continue;
+      if (!matchesSegment(norm)) continue;
+
+      matchedRecords.push({ rec, ev });
+    }
+
+    const personIds = Array.from(
+      new Set(
+        matchedRecords
+          .map((m) => m.rec.person_id)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    const personMap = new Map<
+      string,
+      { level: string | null; status: string | null }
+    >();
+    if (personIds.length > 0) {
+      const { data: peopleRows } = await supabase
+        .from("people")
+        .select("id, level, status")
+        .in("id", personIds);
+      for (const p of (peopleRows ?? []) as Array<{
+        id: string;
+        level: string | null;
+        status: string | null;
+      }>) {
+        personMap.set(p.id, { level: p.level, status: p.status });
+      }
+    }
+
+    for (const { rec, ev } of matchedRecords) {
+      const pInfo = rec.person_id ? personMap.get(rec.person_id) : undefined;
+      results.push({
+        id: rec.id,
+        personId: rec.person_id,
+        fullName: rec.person_name,
+        personalLevel: pInfo?.level ?? rec.level ?? "—",
+        status: pInfo?.status ?? rec.engagement_stage ?? "Attendee",
+        eventName: ev.title,
+        attendanceDate: ev.event_date || rec.checked_in_at.slice(0, 10),
+        crossZone: rec.cross_zone?.trim() || "No Cross Zone",
+      });
+    }
+    return results;
+  }
+
+  if (dataSource === "Action Steps") {
+    let query = supabase
+      .from("person_action_steps")
+      .select(
+        "id, action_step, action_date, created_at, people(id, full_name, cross_zone, level, status)"
+      )
+      .is("deleted_at", null)
+      .order("action_date", { ascending: false });
+
+    if (filters.actionStepType && filters.actionStepType !== "all") {
+      query = query.eq("action_step", filters.actionStepType);
+    }
+
+    const { data } = await query;
+    for (const item of (data ?? []) as Array<{
+      id: string;
+      action_step: string;
+      action_date: string | null;
+      created_at: string;
+      people:
+        | {
+            id?: string;
+            full_name?: string;
+            cross_zone?: string | null;
+            level?: string | null;
+            status?: string | null;
+          }
+        | Array<{
+            id?: string;
+            full_name?: string;
+            cross_zone?: string | null;
+            level?: string | null;
+            status?: string | null;
+          }>
+        | null;
+    }>) {
+      const rel = Array.isArray(item.people) ? item.people[0] : item.people;
+      if (!rel?.full_name) continue;
+      const cz = rel.cross_zone ?? null;
+      const church = cz ? (zoneToChurch.get(cz.toLowerCase()) ?? null) : null;
+      const norm: NormalizedRow = {
+        date: item.created_at,
+        crossZone: cz,
+        church,
+        level: rel.level ?? null,
+        eventType: item.action_step,
+      };
+      if (!matchesCommonFilters(norm, { ...filters, eventType: "all" })) continue;
+      if (!isZoneAuthorized(cz, church)) continue;
+      if (!matchesSegment(norm)) continue;
+
+      results.push({
+        id: item.id,
+        personId: rel.id ?? null,
+        fullName: rel.full_name,
+        personalLevel: rel.level ?? "—",
+        status: rel.status ?? "—",
+        eventName: item.action_step,
+        attendanceDate: item.action_date ?? item.created_at.slice(0, 10),
+        crossZone: cz?.trim() || "No Cross Zone",
+      });
+    }
+    return results;
+  }
+
+  if (dataSource === "Special Events") {
+    const { data } = await supabase
+      .from("attendance_events")
+      .select(
+        "id, title, event_type, special_event_type, event_scope, event_owner, event_date"
+      )
+      .eq("event_type", "special_event")
+      .eq("is_active", true)
+      .eq("is_archived", false)
+      .order("event_date", { ascending: false });
+
+    for (const ev of (data ?? []) as Array<{
+      id: string;
+      title: string;
+      event_type: string;
+      special_event_type: string | null;
+      event_scope: string | null;
+      event_owner: string | null;
+      event_date: string;
+    }>) {
+      const cz = ev.event_scope === "Cross Zone" ? ev.event_owner : null;
+      const church =
+        ev.event_scope === "Church"
+          ? ev.event_owner
+          : cz
+            ? (zoneToChurch.get(cz.toLowerCase()) ?? null)
+            : null;
+      const lvl = ev.event_scope === "Church Level" ? ev.event_owner : null;
+      const norm: NormalizedRow = {
+        date: ev.event_date,
+        crossZone: cz,
+        church,
+        level: lvl,
+        eventType: ev.special_event_type ?? "Special Event",
+        eventScope: ev.event_scope ?? null,
+      };
+      if (!matchesCommonFilters(norm, filters)) continue;
+      if (!isZoneAuthorized(cz, church)) continue;
+      if (!matchesSegment(norm)) continue;
+
+      results.push({
+        id: ev.id,
+        personId: null,
+        fullName: ev.title,
+        personalLevel: lvl ?? "All Levels",
+        status: ev.event_scope ?? "Special Event",
+        eventName: ev.special_event_type ?? "Special Event",
+        attendanceDate: ev.event_date,
+        crossZone: cz?.trim() || "No Cross Zone",
+      });
+    }
+    return results;
+  }
+
+  // People-based sources
+  let peopleQuery = supabase
+    .from("people")
+    .select("id, full_name, cross_zone, level, status, created_at")
+    .is("deleted_at", null)
+    .order("full_name", { ascending: true });
+
+  if (dataSource === "Members") {
+    peopleQuery = peopleQuery.eq("status", "Member");
+  } else if (dataSource === "Communities") {
+    peopleQuery = peopleQuery.eq("status", "Community");
+  } else if (dataSource === "Persons of Peace") {
+    peopleQuery = peopleQuery.eq("status", "Person of Peace");
+  }
+
+  const { data: peopleData } = await peopleQuery;
+  for (const p of (peopleData ?? []) as Array<{
+    id: string;
+    full_name: string;
+    cross_zone: string | null;
+    level: string | null;
+    status: string | null;
+    created_at: string;
+  }>) {
+    if (dataSource === "Cross Zones" && !p.cross_zone) continue;
+    const church = p.cross_zone
+      ? (zoneToChurch.get(p.cross_zone.toLowerCase()) ?? null)
+      : null;
+    const norm: NormalizedRow = {
+      date: p.created_at,
+      crossZone: p.cross_zone,
+      church,
+      level: p.level,
+      eventType: p.status,
+    };
+    if (!matchesCommonFilters(norm, { ...filters, eventType: "all" })) continue;
+    if (!isZoneAuthorized(p.cross_zone, church)) continue;
+    if (!matchesSegment(norm)) continue;
+
+    results.push({
+      id: p.id,
+      personId: p.id,
+      fullName: p.full_name,
+      personalLevel: p.level ?? "—",
+      status: p.status ?? "—",
+      eventName: dataSource,
+      attendanceDate: p.created_at.slice(0, 10),
+      crossZone: p.cross_zone?.trim() || "No Cross Zone",
+    });
+  }
+
+  return results;
 }

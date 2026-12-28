@@ -131,6 +131,21 @@ export async function idbDeleteCache(key: string): Promise<void> {
   }
 }
 
+export async function idbClearAllCaches(): Promise<void> {
+  try {
+    const db = await openOfflineDb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORES.CACHE, "readwrite");
+      tx.objectStore(IDB_STORES.CACHE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
 export async function idbGetCacheStats(): Promise<{
   entryCount: number;
   totalRecords: number;

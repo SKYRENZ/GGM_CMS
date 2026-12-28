@@ -328,7 +328,6 @@ export function GatheringsWorkspace({
 
   function handleSelectGathering(g: Gathering) {
     setSelectedGatheringId(g.id);
-    setPeople([]);
     setNotes([]);
     void loadWorkspace(g.id);
     if (activeTab === "notes") {
