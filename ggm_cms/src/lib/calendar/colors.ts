@@ -25,6 +25,7 @@ export interface CalendarColorStyle {
   id: CalendarColorId | "custom";
   label: string;
   hex: string;
+  splitHexes?: string[];
   swatch: string;
   pill: string;
   dot: string;
@@ -343,9 +344,49 @@ export function resolveCalendarEventColor(
 
   const levels = getEventAssignedLevels(ev);
 
-  // Multi-level events use a neutral multi-level indicator to avoid mixed colors
+  // Multi-level events split into equal color bands (half-half for 2 levels, etc.)
   if (levels.length > 1) {
-    return CALENDAR_COLOR_PALETTE.slate;
+    const hexes = levels.map((lvl) =>
+      lvl in config.churchLevels
+        ? resolveColorValueToHex(config.churchLevels[lvl as Level].color)
+        : PRESET_COLOR_HEX.slate
+    );
+    const n = hexes.length;
+    const pillStops = hexes
+      .map((hex, i) => {
+        const [r, g, b] = hexToRgbTuple(hex);
+        const start = `${(i * 100) / n}%`;
+        const end = `${((i + 1) * 100) / n}%`;
+        return `rgba(${r}, ${g}, ${b}, 0.22) ${start}, rgba(${r}, ${g}, ${b}, 0.22) ${end}`;
+      })
+      .join(", ");
+    const dotStops = hexes
+      .map((hex, i) => {
+        const start = `${(i * 100) / n}%`;
+        const end = `${((i + 1) * 100) / n}%`;
+        return `${hex} ${start}, ${hex} ${end}`;
+      })
+      .join(", ");
+
+    return {
+      id: "custom",
+      label: levels.join(" / "),
+      hex: hexes[0] ?? PRESET_COLOR_HEX.slate,
+      splitHexes: hexes,
+      swatch: "",
+      pill: "border-slate-400/40 text-foreground",
+      dot: "",
+      badge: "border-slate-400/45 text-foreground",
+      pillStyle: {
+        backgroundImage: `linear-gradient(90deg, ${pillStops})`,
+      },
+      dotStyle: {
+        backgroundImage: `linear-gradient(90deg, ${dotStops})`,
+      },
+      badgeStyle: {
+        backgroundImage: `linear-gradient(90deg, ${pillStops})`,
+      },
+    };
   }
 
   if (levels.length === 1) {

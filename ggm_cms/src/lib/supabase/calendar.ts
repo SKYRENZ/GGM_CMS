@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import {
   normalizeCalendarColorConfig,
   type CalendarColorConfig,
@@ -108,24 +109,38 @@ async function hydrateEventAssignments(
   }
 
   return events.map((ev) => {
+    const metaChurchIds = Array.isArray(ev.metadata?.church_ids)
+      ? (ev.metadata.church_ids as unknown[]).filter(
+          (id): id is string => typeof id === "string" && id.length > 0
+        )
+      : [];
     const linkedChurchIds = churchesByEvent.get(ev.id) ?? [];
     const churchIds =
       linkedChurchIds.length > 0
         ? linkedChurchIds
-        : ev.satellite_church_id
-          ? [ev.satellite_church_id]
-          : [];
+        : metaChurchIds.length > 0
+          ? metaChurchIds
+          : ev.satellite_church_id
+            ? [ev.satellite_church_id]
+            : [];
     const churchNames = churchIds
       .map((id) => churchNameById.get(id))
       .filter((n): n is string => Boolean(n));
 
+    const metaLevels = Array.isArray(ev.metadata?.ministry_levels)
+      ? (ev.metadata.ministry_levels as unknown[]).filter(
+          (lvl): lvl is string => typeof lvl === "string" && lvl.length > 0
+        )
+      : [];
     const linkedLevels = levelsByEvent.get(ev.id) ?? [];
     const ministryLevels =
       linkedLevels.length > 0
         ? linkedLevels
-        : ev.ministry_level
-          ? [ev.ministry_level]
-          : [];
+        : metaLevels.length > 0
+          ? metaLevels
+          : ev.ministry_level
+            ? [ev.ministry_level]
+            : [];
 
     return {
       ...ev,
@@ -295,13 +310,14 @@ async function syncEventAssignments(
   churchIds: string[],
   ministryLevels: string[]
 ) {
-  await supabase
+  const writer = createAdminSupabaseClient() ?? supabase;
+  await writer
     .from("calendar_event_churches")
     .delete()
     .eq("event_id", eventId);
 
   if (churchIds.length > 0) {
-    await supabase.from("calendar_event_churches").insert(
+    await writer.from("calendar_event_churches").insert(
       churchIds.map((cid) => ({
         event_id: eventId,
         satellite_church_id: cid,
@@ -309,13 +325,13 @@ async function syncEventAssignments(
     );
   }
 
-  await supabase
+  await writer
     .from("calendar_event_levels")
     .delete()
     .eq("event_id", eventId);
 
   if (ministryLevels.length > 0) {
-    await supabase.from("calendar_event_levels").insert(
+    await writer.from("calendar_event_levels").insert(
       ministryLevels.map((lvl) => ({
         event_id: eventId,
         ministry_level: lvl,
@@ -385,6 +401,10 @@ export async function createCalendarEvent(
     cross_zone_name:
       input.scope === "Cross Zone" ? input.crossZoneName ?? resolvedOwnerId : null,
     ministry_level: primaryLevel,
+    metadata: {
+      church_ids: churchIds,
+      ministry_levels: ministryLevels,
+    },
     created_by: createdBy,
   };
 
@@ -508,6 +528,10 @@ export async function updateCalendarEvent(
     cross_zone_name:
       input.scope === "Cross Zone" ? input.crossZoneName ?? resolvedOwnerId : null,
     ministry_level: primaryLevel,
+    metadata: {
+      church_ids: churchIds,
+      ministry_levels: ministryLevels,
+    },
   };
 
   const validProgramId =
