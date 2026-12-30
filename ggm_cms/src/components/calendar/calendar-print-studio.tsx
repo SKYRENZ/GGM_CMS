@@ -16,6 +16,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { fetchCalendarEventsRangeAction } from "@/app/(dashboard)/calendar/actions";
+import {
+  CALENDAR_SORT_LABELS,
+  countActiveCalendarFilters,
+  DEFAULT_CALENDAR_FILTER_SORT,
+  matchesCalendarFilterSort,
+  sortCalendarDayEvents,
+  type CalendarFilterSortState,
+} from "@/components/calendar/calendar-filter-sort";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -111,6 +119,8 @@ interface CalendarPrintStudioProps {
   currentMonth: number;
   colorConfig: CalendarColorConfig;
   churches: SatelliteChurchWithZones[];
+  activeFilterSort?: CalendarFilterSortState;
+  onClearCalendarFilters?: () => void;
 }
 
 export function CalendarPrintStudio({
@@ -120,6 +130,8 @@ export function CalendarPrintStudio({
   currentMonth,
   colorConfig,
   churches,
+  activeFilterSort = DEFAULT_CALENDAR_FILTER_SORT,
+  onClearCalendarFilters,
 }: CalendarPrintStudioProps) {
   const [mobileTab, setMobileTab] = React.useState<"settings" | "preview">(
     "settings"
@@ -206,8 +218,19 @@ export function CalendarPrintStudio({
     [churches]
   );
 
+  const [ignoreCalendarFilters, setIgnoreCalendarFilters] =
+    React.useState(false);
+
+  const calendarFilterCount = countActiveCalendarFilters(activeFilterSort);
+  const effectiveCalendarFilterSort = ignoreCalendarFilters
+    ? DEFAULT_CALENDAR_FILTER_SORT
+    : activeFilterSort;
+
   const filteredEvents = React.useMemo(() => {
     return rangeEvents.filter((ev) => {
+      if (!matchesCalendarFilterSort(ev, effectiveCalendarFilterSort)) {
+        return false;
+      }
       if (
         settings.filterEventType !== "all" &&
         normalizeCalendarEventType(ev.event_type) !== settings.filterEventType
@@ -240,7 +263,7 @@ export function CalendarPrintStudio({
       }
       return true;
     });
-  }, [rangeEvents, settings, churchByZone]);
+  }, [rangeEvents, settings, churchByZone, effectiveCalendarFilterSort]);
 
   const eventsByDate = React.useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -250,8 +273,16 @@ export function CalendarPrintStudio({
       list.push(ev);
       map.set(key, list);
     }
+    if (effectiveCalendarFilterSort.sort !== "time_asc") {
+      for (const [key, list] of map.entries()) {
+        map.set(
+          key,
+          sortCalendarDayEvents(list, effectiveCalendarFilterSort.sort)
+        );
+      }
+    }
     return map;
-  }, [filteredEvents]);
+  }, [filteredEvents, effectiveCalendarFilterSort.sort]);
 
   async function handleExportPdf(mode: "download" | "print") {
     setIsGenerating(true);
@@ -602,9 +633,33 @@ export function CalendarPrintStudio({
 
       {/* Optional Event Filters */}
       <div className="space-y-2 border-t border-border pt-3">
-        <p className="font-semibold uppercase tracking-wider text-muted-foreground text-[10px]">
-          Event Filters
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold uppercase tracking-wider text-muted-foreground text-[10px]">
+            Event Filters
+          </p>
+          {calendarFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setIgnoreCalendarFilters(true);
+                onClearCalendarFilters?.();
+              }}
+              className="text-[10px] font-medium text-primary hover:underline cursor-pointer"
+            >
+              Clear Calendar Filters
+            </button>
+          )}
+        </div>
+        {calendarFilterCount > 0 && !ignoreCalendarFilters && (
+          <div className="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-[11px] text-primary">
+            Applying {calendarFilterCount} active Calendar filter/sort rule(s).
+            {effectiveCalendarFilterSort.sort !== "time_asc" && (
+              <span className="block text-[10px] opacity-85">
+                Sort: {CALENDAR_SORT_LABELS[effectiveCalendarFilterSort.sort]}
+              </span>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <Select
             value={settings.filterEventType}
@@ -912,7 +967,7 @@ export function CalendarPrintStudio({
                               : cStyle.pillStyle
                           }
                         >
-                          {settings.showEventTimes && (
+                          {settings.showEventTimes && !ev.is_all_day && (
                             <span className="mr-0.5 opacity-80">
                               {formatTimeShort(ev.start_at)}
                             </span>

@@ -37,6 +37,14 @@ import {
   ResponsiveTimePicker,
 } from "@/components/calendar/calendar-date-time-pickers";
 import { CalendarColorPicker } from "@/components/calendar/calendar-color-picker";
+import {
+  CalendarFilterSort,
+  countActiveCalendarFilters,
+  DEFAULT_CALENDAR_FILTER_SORT,
+  matchesCalendarFilterSort,
+  sortCalendarDayEvents,
+  type CalendarFilterSortState,
+} from "@/components/calendar/calendar-filter-sort";
 import { CalendarMultiSelect } from "@/components/calendar/calendar-multi-select";
 import { CalendarPrintStudio } from "@/components/calendar/calendar-print-studio";
 import { MainChurchBadge } from "@/components/churches/main-church-badge";
@@ -191,6 +199,8 @@ export function CalendarWorkspace({
     React.useState<Level | null>(null);
   const [activeBagongSilangFilter, setActiveBagongSilangFilter] =
     React.useState(false);
+  const [filterSortState, setFilterSortState] =
+    React.useState<CalendarFilterSortState>(DEFAULT_CALENDAR_FILTER_SORT);
 
   // Modals & Drawers
   const [selectedDateKey, setSelectedDateKey] = React.useState<string | null>(
@@ -233,8 +243,9 @@ export function CalendarWorkspace({
   const [fVenue, setFVenue] = React.useState("");
   const [fDescription, setFDescription] = React.useState("");
   const [fDate, setFDate] = React.useState("");
-  const [fStartTime, setFStartTime] = React.useState("09:00");
-  const [fEndTime, setFEndTime] = React.useState("11:00");
+  const [fIsAllDay, setFIsAllDay] = React.useState(true);
+  const [fStartTime, setFStartTime] = React.useState("");
+  const [fEndTime, setFEndTime] = React.useState("");
   const allowedScopes = React.useMemo(
     () => getAllowedCalendarScopes(profile),
     [profile]
@@ -316,9 +327,18 @@ export function CalendarWorkspace({
         const assignedLevels = getEventAssignedLevels(ev);
         if (!assignedLevels.includes(activeLevelFilter)) return false;
       }
+      if (!matchesCalendarFilterSort(ev, filterSortState)) {
+        return false;
+      }
       return true;
     });
-  }, [events, activeTypeFilter, activeBagongSilangFilter, activeLevelFilter]);
+  }, [
+    events,
+    activeTypeFilter,
+    activeBagongSilangFilter,
+    activeLevelFilter,
+    filterSortState,
+  ]);
 
   const eventsByDate = React.useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -328,8 +348,13 @@ export function CalendarWorkspace({
       list.push(ev);
       map.set(key, list);
     }
+    if (filterSortState.sort !== "time_asc") {
+      for (const [key, list] of map.entries()) {
+        map.set(key, sortCalendarDayEvents(list, filterSortState.sort));
+      }
+    }
     return map;
-  }, [filteredEvents]);
+  }, [filteredEvents, filterSortState.sort]);
 
   const gridDays = React.useMemo(
     () => getMonthGridDays(viewYear, viewMonth),
@@ -483,8 +508,9 @@ export function CalendarWorkspace({
     setFVenue("");
     setFDescription("");
     setFDate(defaultDate);
-    setFStartTime("09:00");
-    setFEndTime("11:00");
+    setFIsAllDay(true);
+    setFStartTime("");
+    setFEndTime("");
     setFType(initialType);
     setFProgramId(initialProg?.id ?? "");
     setFProgramName(initialProg?.name ?? "");
@@ -532,8 +558,10 @@ export function CalendarWorkspace({
     setFVenue(ev.venue ?? "");
     setFDescription(ev.description ?? "");
     setFDate(toDateKey(new Date(ev.start_at)));
-    setFStartTime(toTimeInputValue(ev.start_at));
-    setFEndTime(toTimeInputValue(ev.end_at));
+    const allDay = Boolean(ev.is_all_day);
+    setFIsAllDay(allDay);
+    setFStartTime(allDay ? "" : toTimeInputValue(ev.start_at));
+    setFEndTime(allDay ? "" : toTimeInputValue(ev.end_at));
     setFType(normalizedType);
     setFProgramId(ev.program_id ?? "");
     setFProgramName(ev.program_name ?? "");
@@ -580,7 +608,16 @@ export function CalendarWorkspace({
       toast.error("Event title is required.");
       return;
     }
-    if (fEndTime <= fStartTime) {
+    const trimmedStart = fStartTime.trim();
+    const trimmedEnd = fEndTime.trim();
+    const isUntimed = fIsAllDay || (!trimmedStart && !trimmedEnd);
+    if (!isUntimed && (!trimmedStart || !trimmedEnd)) {
+      toast.error(
+        "Please provide both Start Time and End Time, or enable Time not specified."
+      );
+      return;
+    }
+    if (!isUntimed && trimmedEnd <= trimmedStart) {
       toast.error("End time must be after start time.");
       return;
     }
@@ -600,8 +637,9 @@ export function CalendarWorkspace({
       description: fDescription.trim() || null,
       venue: fVenue.trim() || null,
       date: fDate,
-      startTime: fStartTime,
-      endTime: fEndTime,
+      startTime: isUntimed ? null : trimmedStart,
+      endTime: isUntimed ? null : trimmedEnd,
+      isAllDay: isUntimed,
       eventType: fType,
       programId: fProgramId || null,
       programName: fProgramName || null,
@@ -623,8 +661,12 @@ export function CalendarWorkspace({
     };
 
     const prevEvents = queryClient.getQueryData<CalendarEvent[]>(queryKey) ?? [];
-    const startIso = new Date(`${fDate}T${fStartTime}:00`).toISOString();
-    const endIso = new Date(`${fDate}T${fEndTime}:00`).toISOString();
+    const startIso = isUntimed
+      ? new Date(`${fDate}T00:00:00`).toISOString()
+      : new Date(`${fDate}T${trimmedStart}:00`).toISOString();
+    const endIso = isUntimed
+      ? new Date(`${fDate}T23:59:59`).toISOString()
+      : new Date(`${fDate}T${trimmedEnd}:00`).toISOString();
 
     setIsSubmitting(true);
     setIsFormOpen(false);
@@ -637,6 +679,7 @@ export function CalendarWorkspace({
         venue: input.venue ?? null,
         start_at: startIso,
         end_at: endIso,
+        is_all_day: isUntimed,
         event_type: input.eventType,
         program_id: input.programId ?? null,
         program_name: input.programName ?? null,
@@ -684,6 +727,7 @@ export function CalendarWorkspace({
         venue: input.venue ?? null,
         start_at: startIso,
         end_at: endIso,
+        is_all_day: isUntimed,
         event_type: input.eventType,
         program_id: input.programId ?? null,
         program_name: input.programName ?? null,
@@ -851,7 +895,10 @@ export function CalendarWorkspace({
   }
 
   const hasActiveFilter = Boolean(
-    activeTypeFilter || activeLevelFilter || activeBagongSilangFilter
+    activeTypeFilter ||
+      activeLevelFilter ||
+      activeBagongSilangFilter ||
+      countActiveCalendarFilters(filterSortState) > 0
   );
   const selectedDateEvents = selectedDateKey
     ? (eventsByDate.get(selectedDateKey) ?? [])
@@ -905,6 +952,14 @@ export function CalendarWorkspace({
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
+
+          <CalendarFilterSort
+            value={filterSortState}
+            onChange={setFilterSortState}
+            churches={churches}
+            programs={programs}
+            colorConfig={colorConfig}
+          />
 
           <Button
             type="button"
@@ -1017,6 +1072,7 @@ export function CalendarWorkspace({
                 setActiveTypeFilter(null);
                 setActiveLevelFilter(null);
                 setActiveBagongSilangFilter(false);
+                setFilterSortState(DEFAULT_CALENDAR_FILTER_SORT);
               }}
             >
               <RotateCcw className="mr-1 h-3 w-3" />
@@ -1038,6 +1094,26 @@ export function CalendarWorkspace({
           </Button>
         )}
       </div>
+
+      {hasActiveFilter && filteredEvents.length === 0 && (
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-card/70 px-3.5 py-2 text-xs text-muted-foreground">
+          <span>No calendar events match the active filters for {monthLabel}.</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-xs text-primary"
+            onClick={() => {
+              setActiveTypeFilter(null);
+              setActiveLevelFilter(null);
+              setActiveBagongSilangFilter(false);
+              setFilterSortState(DEFAULT_CALENDAR_FILTER_SORT);
+            }}
+          >
+            Clear All
+          </Button>
+        </div>
+      )}
 
       {/* Viewport-Fitted Monthly Calendar Grid */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
@@ -1253,8 +1329,9 @@ export function CalendarWorkspace({
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3 w-3" />
-                          {formatTimeShort(ev.start_at)} –{" "}
-                          {formatTimeShort(ev.end_at)}
+                          {ev.is_all_day
+                            ? "Time not specified"
+                            : `${formatTimeShort(ev.start_at)} – ${formatTimeShort(ev.end_at)}`}
                         </span>
                         <span>&bull;</span>
                         <span>
@@ -1274,7 +1351,15 @@ export function CalendarWorkspace({
               )}
             </div>
 
-            <Button
+            <CalendarFilterSort
+            value={filterSortState}
+            onChange={setFilterSortState}
+            churches={churches}
+            programs={programs}
+            colorConfig={colorConfig}
+          />
+
+          <Button
             type="button"
             variant="outline"
             size="sm"
@@ -1352,8 +1437,9 @@ export function CalendarWorkspace({
                 <div className="flex items-center gap-2 text-muted-foreground">
                   <Clock className="h-4 w-4 shrink-0" />
                   <span>
-                    {formatTimeShort(viewingEvent.start_at)} –{" "}
-                    {formatTimeShort(viewingEvent.end_at)}
+                    {viewingEvent.is_all_day
+                      ? "Time not specified"
+                      : `${formatTimeShort(viewingEvent.start_at)} – ${formatTimeShort(viewingEvent.end_at)}`}
                   </span>
                 </div>
                 {viewingEvent.venue && (
@@ -1786,31 +1872,61 @@ export function CalendarWorkspace({
                       />
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="cal-date">Date</Label>
-                        <ResponsiveDatePicker
-                          id="cal-date"
-                          value={fDate}
-                          onChange={setFDate}
-                        />
+                    <div className="space-y-2.5">
+                      <div
+                        className={cn(
+                          "grid gap-3",
+                          fIsAllDay ? "grid-cols-1" : "sm:grid-cols-3"
+                        )}
+                      >
+                        <div className="space-y-1.5">
+                          <Label htmlFor="cal-date">Date</Label>
+                          <ResponsiveDatePicker
+                            id="cal-date"
+                            value={fDate}
+                            onChange={setFDate}
+                          />
+                        </div>
+                        {!fIsAllDay && (
+                          <>
+                            <div className="space-y-1.5">
+                              <Label htmlFor="cal-start">Start Time</Label>
+                              <ResponsiveTimePicker
+                                id="cal-start"
+                                value={fStartTime}
+                                onChange={setFStartTime}
+                                placeholder="Start time..."
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor="cal-end">End Time</Label>
+                              <ResponsiveTimePicker
+                                id="cal-end"
+                                value={fEndTime}
+                                onChange={setFEndTime}
+                                placeholder="End time..."
+                              />
+                            </div>
+                          </>
+                        )}
                       </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="cal-start">Start Time</Label>
-                        <ResponsiveTimePicker
-                          id="cal-start"
-                          value={fStartTime}
-                          onChange={setFStartTime}
+
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={fIsAllDay}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setFIsAllDay(checked);
+                            if (checked) {
+                              setFStartTime("");
+                              setFEndTime("");
+                            }
+                          }}
+                          className="h-3.5 w-3.5 rounded border-border accent-primary"
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="cal-end">End Time</Label>
-                        <ResponsiveTimePicker
-                          id="cal-end"
-                          value={fEndTime}
-                          onChange={setFEndTime}
-                        />
-                      </div>
+                        <span>All-day / Time not specified</span>
+                      </label>
                     </div>
 
                     <div className="space-y-1.5">
@@ -2066,6 +2182,10 @@ export function CalendarWorkspace({
         currentMonth={viewMonth}
         colorConfig={colorConfig}
         churches={churches}
+        activeFilterSort={filterSortState}
+        onClearCalendarFilters={() =>
+          setFilterSortState(DEFAULT_CALENDAR_FILTER_SORT)
+        }
       />
 
       {/* Delete Confirmation */}

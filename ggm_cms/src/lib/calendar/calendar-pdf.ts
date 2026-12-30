@@ -430,9 +430,10 @@ export async function generateCalendarPdf(options: {
           doc.setDrawColor(...rgb.border);
           doc.roundedRect(x + 1.2, ey, colW - 2.4, pillH, 0.8, 0.8, "FD");
 
-          const label = settings.showEventTimes
-            ? `${formatTime12hShort(ev.start_at)} ${ev.title}`
-            : ev.title;
+          const label =
+            settings.showEventTimes && !ev.is_all_day
+              ? `${formatTime12hShort(ev.start_at)} ${ev.title}`
+              : ev.title;
           doc.setTextColor(...rgb.text);
           doc.text(
             truncateTextToWidth(doc, label, colW - 4.2),
@@ -507,7 +508,10 @@ export async function generateCalendarPdf(options: {
                   .join(", ")}`
               : `${ev.scope}${ev.owner_id ? `: ${ev.owner_id}` : ""}`;
         const venueLabel = ev.venue ? ` · Venue: ${ev.venue}` : "";
-        const line = `• ${formatTime12hShort(ev.start_at)}–${formatTime12hShort(ev.end_at)} | ${ev.title} (${ev.event_type} · ${scopeLabel}${venueLabel})`;
+        const timePrefix = ev.is_all_day
+          ? "Time not specified"
+          : `${formatTime12hShort(ev.start_at)}–${formatTime12hShort(ev.end_at)}`;
+        const line = `• ${timePrefix} | ${ev.title} (${ev.event_type} · ${scopeLabel}${venueLabel})`;
         doc.text(
           truncateTextToWidth(doc, line, widthMm - margin * 2 - 4),
           margin + 2,
