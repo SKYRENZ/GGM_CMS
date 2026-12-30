@@ -21,6 +21,7 @@ import {
   createCalendarEvent,
   createCalendarProgram,
   deleteCalendarEvent,
+  getCalendarColorConfig,
   getCalendarEventById,
   getCalendarEventsForMonth,
   getCalendarEventsForRange,
@@ -242,16 +243,10 @@ export async function updateCalendarEventAction(
       return { success: false, error: "Event title is required." };
     }
 
-    if (eventId.startsWith("temp-")) {
-      return { success: true };
-    }
-
     const supabase = await createServerSupabaseClient();
     const existing = await getCalendarEventById(supabase, eventId);
     if (!existing) {
-      // Event was already removed in DB; treat delete as idempotent so stale UI clears cleanly
-      revalidatePath("/calendar");
-      return { success: true };
+      return { success: false, error: "Calendar event not found." };
     }
 
     const existingOwner =
@@ -321,16 +316,10 @@ export async function deleteCalendarEventAction(
       };
     }
 
-    if (eventId.startsWith("temp-")) {
-      return { success: true };
-    }
-
     const supabase = await createServerSupabaseClient();
     const existing = await getCalendarEventById(supabase, eventId);
     if (!existing) {
-      // Event was already removed in DB; treat delete as idempotent so stale UI clears cleanly
-      revalidatePath("/calendar");
-      return { success: true };
+      return { success: false, error: "Calendar event not found." };
     }
 
     const existingOwner =
@@ -355,6 +344,30 @@ export async function deleteCalendarEventAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to delete calendar event.",
+    };
+  }
+}
+
+export async function fetchCalendarColorsAction(): Promise<
+  CalendarActionResult<CalendarColorConfig>
+> {
+  try {
+    const profile = await getCurrentUserProfile();
+    if (
+      !profile ||
+      profile.approval_status !== "approved" ||
+      profile.status === "Inactive"
+    ) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const config = await getCalendarColorConfig(supabase);
+    return { success: true, data: config };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load calendar colors.",
     };
   }
 }
