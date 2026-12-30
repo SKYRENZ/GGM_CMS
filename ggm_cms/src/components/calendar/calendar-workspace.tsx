@@ -223,14 +223,18 @@ export function CalendarWorkspace({
   const [isDeleting, setIsDeleting] = React.useState(false);
 
   const authorizedLevels = React.useMemo<Level[]>(() => {
-    if (profile.role === "admin" || profile.role === "pastor") {
+    if (
+      canCreateCalendarEvent(profile) ||
+      profile.role === "admin" ||
+      profile.role === "pastor"
+    ) {
       return [...LEVELS];
     }
     const mapped = assignedMinistryToLevels(
       profile.assigned_ministry ?? profile.assigned_level
     );
     return mapped.length > 0 ? mapped : [...LEVELS];
-  }, [profile.role, profile.assigned_ministry, profile.assigned_level]);
+  }, [profile]);
 
   // Customize Colors Modal
   const [isColorsOpen, setIsColorsOpen] = React.useState(false);
