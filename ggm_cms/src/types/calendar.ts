@@ -77,6 +77,8 @@ export interface CalendarEventInput {
   date: string; // YYYY-MM-DD
   startTime?: string | null; // HH:mm
   endTime?: string | null; // HH:mm
+  startAtIso?: string | null;
+  endAtIso?: string | null;
   isAllDay?: boolean;
   eventType: CalendarEventType;
   programId?: string | null;

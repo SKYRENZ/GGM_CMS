@@ -249,7 +249,9 @@ function buildTimestamps(
   date: string,
   startTime?: string | null,
   endTime?: string | null,
-  isAllDay?: boolean
+  isAllDay?: boolean,
+  startAtIso?: string | null,
+  endAtIso?: string | null
 ) {
   const s = (startTime ?? "").trim();
   const e = (endTime ?? "").trim();
@@ -261,12 +263,18 @@ function buildTimestamps(
     );
   }
 
-  const startAt = untimed
-    ? new Date(`${date}T00:00:00`)
-    : new Date(`${date}T${s}:00`);
-  const endAt = untimed
-    ? new Date(`${date}T23:59:59`)
-    : new Date(`${date}T${e}:00`);
+  const startAt =
+    startAtIso && !Number.isNaN(new Date(startAtIso).getTime())
+      ? new Date(startAtIso)
+      : untimed
+        ? new Date(`${date}T00:00:00`)
+        : new Date(`${date}T${s}:00`);
+  const endAt =
+    endAtIso && !Number.isNaN(new Date(endAtIso).getTime())
+      ? new Date(endAtIso)
+      : untimed
+        ? new Date(`${date}T23:59:59`)
+        : new Date(`${date}T${e}:00`);
 
   if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
     throw new Error("Invalid event date or time.");
@@ -325,7 +333,9 @@ export async function createCalendarEvent(
     input.date,
     input.startTime,
     input.endTime,
-    input.isAllDay
+    input.isAllDay,
+    input.startAtIso,
+    input.endAtIso
   );
   const ownerType = calendarScopeToOwnerType(input.scope);
 
@@ -446,7 +456,9 @@ export async function updateCalendarEvent(
     input.date,
     input.startTime,
     input.endTime,
-    input.isAllDay
+    input.isAllDay,
+    input.startAtIso,
+    input.endAtIso
   );
   const ownerType = calendarScopeToOwnerType(input.scope);
 

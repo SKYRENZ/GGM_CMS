@@ -711,6 +711,13 @@ export function CalendarWorkspace({
       return;
     }
 
+    const startIso = isUntimed
+      ? new Date(`${fDate}T00:00:00`).toISOString()
+      : new Date(`${fDate}T${trimmedStart}:00`).toISOString();
+    const endIso = isUntimed
+      ? new Date(`${fDate}T23:59:59`).toISOString()
+      : new Date(`${fDate}T${trimmedEnd}:00`).toISOString();
+
     const selectedChurches = churches.filter((c) => fChurchIds.includes(c.id));
     const selectedChurchNames = selectedChurches.map((c) => c.name);
     const input: CalendarEventInput = {
@@ -720,6 +727,8 @@ export function CalendarWorkspace({
       date: fDate,
       startTime: isUntimed ? null : trimmedStart,
       endTime: isUntimed ? null : trimmedEnd,
+      startAtIso: startIso,
+      endAtIso: endIso,
       isAllDay: isUntimed,
       eventType: fType,
       programId: fProgramId || null,
@@ -742,12 +751,6 @@ export function CalendarWorkspace({
     };
 
     const prevEvents = queryClient.getQueryData<CalendarEvent[]>(queryKey) ?? [];
-    const startIso = isUntimed
-      ? new Date(`${fDate}T00:00:00`).toISOString()
-      : new Date(`${fDate}T${trimmedStart}:00`).toISOString();
-    const endIso = isUntimed
-      ? new Date(`${fDate}T23:59:59`).toISOString()
-      : new Date(`${fDate}T${trimmedEnd}:00`).toISOString();
 
     setIsSubmitting(true);
     setIsFormOpen(false);
@@ -793,9 +796,8 @@ export function CalendarWorkspace({
       }
       queryClient.setQueryData<CalendarEvent[]>(
         queryKey,
-        prevEvents.map((item) =>
-          item.id === editingEvent.id ? res.data! : item
-        )
+        (curr = prevEvents) =>
+          curr.map((item) => (item.id === editingEvent.id ? res.data! : item))
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
       toast.success("Calendar event updated.");

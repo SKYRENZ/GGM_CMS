@@ -243,16 +243,10 @@ export async function updateCalendarEventAction(
       return { success: false, error: "Event title is required." };
     }
 
-    if (eventId.startsWith("temp-")) {
-      return { success: true };
-    }
-
     const supabase = await createServerSupabaseClient();
     const existing = await getCalendarEventById(supabase, eventId);
     if (!existing) {
-      // Event was already removed in DB; treat delete as idempotent so stale UI clears cleanly
-      revalidatePath("/calendar");
-      return { success: true };
+      return { success: false, error: "Calendar event not found." };
     }
 
     const existingOwner =
@@ -322,16 +316,10 @@ export async function deleteCalendarEventAction(
       };
     }
 
-    if (eventId.startsWith("temp-")) {
-      return { success: true };
-    }
-
     const supabase = await createServerSupabaseClient();
     const existing = await getCalendarEventById(supabase, eventId);
     if (!existing) {
-      // Event was already removed in DB; treat delete as idempotent so stale UI clears cleanly
-      revalidatePath("/calendar");
-      return { success: true };
+      return { success: false, error: "Calendar event not found." };
     }
 
     const existingOwner =

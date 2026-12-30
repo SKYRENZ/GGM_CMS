@@ -37,14 +37,14 @@ interface DropdownPosition {
 
 function subscribeMobileQuery(cb: () => void) {
   if (typeof window === "undefined") return () => {};
-  const mq = window.matchMedia("(max-width: 767px)");
+  const mq = window.matchMedia("(max-width: 1023px), (pointer: coarse)");
   mq.addEventListener("change", cb);
   return () => mq.removeEventListener("change", cb);
 }
 
 function getMobileSnapshot() {
   if (typeof window === "undefined") return false;
-  return window.matchMedia("(max-width: 767px)").matches;
+  return window.matchMedia("(max-width: 1023px), (pointer: coarse)").matches;
 }
 
 export function CalendarMultiSelect({
@@ -85,15 +85,18 @@ export function CalendarMultiSelect({
     const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
     const availableSpace = openUpward ? spaceAbove : spaceBelow;
     const listMaxHeight = Math.max(
-      120,
-      Math.min(260, availableSpace - headerReserve)
+      180,
+      Math.min(280, availableSpace - headerReserve)
     );
+
+    const unclampedTop = openUpward ? undefined : rect.bottom + 4;
+    const unclampedBottom = openUpward ? window.innerHeight - rect.top + 4 : undefined;
 
     setDropdownPos({
       left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)),
       width: Math.min(rect.width, window.innerWidth - 16),
-      top: openUpward ? undefined : rect.bottom + 4,
-      bottom: openUpward ? window.innerHeight - rect.top + 4 : undefined,
+      top: unclampedTop !== undefined ? Math.min(unclampedTop, window.innerHeight - 280) : undefined,
+      bottom: unclampedBottom,
       listMaxHeight,
     });
   }, []);
