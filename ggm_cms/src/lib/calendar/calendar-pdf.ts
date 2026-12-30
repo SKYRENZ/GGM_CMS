@@ -398,27 +398,53 @@ export async function generateCalendarPdf(options: {
           const ev = dayEvents[i]!;
           const ey = y + dateHeaderOffset + i * (pillH + pillGap);
           const colorStyle = resolveCalendarEventColor(ev, colorConfig);
-          const rgb =
-            settings.colorMode === "bw"
-              ? BW_RGB
-              : colorStyle.id === "custom"
-                ? resolvePdfRgb(colorStyle.hex as `#${string}`)
-                : COLOR_RGB[colorStyle.id] ?? COLOR_RGB.slate;
-
-          doc.setFillColor(...rgb.fill);
-          doc.setDrawColor(...rgb.border);
-          doc.roundedRect(x + 1.2, ey, colW - 2.4, pillH, 0.8, 0.8, "FD");
-
+          const pillW = colW - 2.4;
           const label =
             settings.showEventTimes && !ev.is_all_day
               ? `${formatTime12hShort(ev.start_at)} ${ev.title}`
               : ev.title;
-          doc.setTextColor(...rgb.text);
-          doc.text(
-            truncateTextToWidth(doc, label, colW - 4.2),
-            x + 2.0,
-            ey + pillH - 1.1
-          );
+
+          if (
+            settings.colorMode !== "bw" &&
+            colorStyle.splitHexes &&
+            colorStyle.splitHexes.length > 1
+          ) {
+            const segCount = colorStyle.splitHexes.length;
+            const segW = pillW / segCount;
+            for (let sIdx = 0; sIdx < segCount; sIdx += 1) {
+              const segRgb = resolvePdfRgb(
+                colorStyle.splitHexes[sIdx] as `#${string}`
+              );
+              doc.setFillColor(...segRgb.fill);
+              doc.rect(x + 1.2 + sIdx * segW, ey, segW, pillH, "F");
+            }
+            doc.setDrawColor(148, 163, 184);
+            doc.roundedRect(x + 1.2, ey, pillW, pillH, 0.8, 0.8, "D");
+            doc.setTextColor(15, 23, 42);
+            doc.text(
+              truncateTextToWidth(doc, label, colW - 4.2),
+              x + 2.0,
+              ey + pillH - 1.1
+            );
+          } else {
+            const rgb =
+              settings.colorMode === "bw"
+                ? BW_RGB
+                : colorStyle.id === "custom"
+                  ? resolvePdfRgb(colorStyle.hex as `#${string}`)
+                  : COLOR_RGB[colorStyle.id] ?? COLOR_RGB.slate;
+
+            doc.setFillColor(...rgb.fill);
+            doc.setDrawColor(...rgb.border);
+            doc.roundedRect(x + 1.2, ey, pillW, pillH, 0.8, 0.8, "FD");
+
+            doc.setTextColor(...rgb.text);
+            doc.text(
+              truncateTextToWidth(doc, label, colW - 4.2),
+              x + 2.0,
+              ey + pillH - 1.1
+            );
+          }
         }
 
         if (hasOverflow) {
