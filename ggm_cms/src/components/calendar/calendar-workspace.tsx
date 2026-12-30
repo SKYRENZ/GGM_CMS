@@ -1377,26 +1377,7 @@ export function CalendarWorkspace({
               )}
             </div>
 
-            <CalendarFilterSort
-            value={filterSortState}
-            onChange={setFilterSortState}
-            churches={churches}
-            programs={programs}
-            colorConfig={colorConfig}
-          />
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8"
-            onClick={() => setIsPrintStudioOpen(true)}
-          >
-            <Printer className="mr-1.5 h-3.5 w-3.5" />
-            Print Calendar
-          </Button>
-
-          {canCreate && (
+            {canCreate && (
               <div className="border-t border-border px-5 py-3">
                 <Button
                   type="button"

@@ -210,15 +210,29 @@ export async function getCalendarEventById(
     .maybeSingle();
 
   if (error) {
-    if (error.message.includes("venue")) {
+    if (
+      error.message.includes("venue") ||
+      error.message.includes("program_id") ||
+      error.message.includes("program_name") ||
+      error.message.includes("is_all_day")
+    ) {
       const legacy = await supabase
         .from("calendar_events")
         .select(LEGACY_CALENDAR_COLUMNS)
         .eq("id", id)
         .maybeSingle();
-      if (legacy.error || !legacy.data) return null;
+      if (legacy.error) {
+        throw new Error(`Failed to load calendar event: ${legacy.error.message}`);
+      }
+      if (!legacy.data) return null;
       const hydrated = await hydrateEventAssignments(supabase, [
-        { ...(legacy.data as Omit<CalendarEvent, "venue">), venue: null },
+        {
+          ...(legacy.data as Omit<CalendarEvent, "venue">),
+          venue: null,
+          program_id: null,
+          program_name: null,
+          is_all_day: false,
+        },
       ]);
       return hydrated[0] ?? null;
     }
