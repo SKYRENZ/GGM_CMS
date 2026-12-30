@@ -41,7 +41,7 @@ export const queryKeys = {
   },
   calendar: {
     all: ["calendar"] as const,
-    month: (year: number, month: number) =>
-      ["calendar", "month", year, month] as const,
+    month: (year: number, month: number, scopeKey = "default") =>
+      ["calendar", "month", scopeKey, year, month] as const,
   },
 } as const;

@@ -7,19 +7,32 @@ import { requireApprovedProfile } from "@/lib/auth/session";
 import { getAuditLogs } from "@/lib/supabase/audit";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
-async function SettingsContent() {
+async function SettingsContent({
+  searchParams,
+}: {
+  searchParams: Promise<{ section?: string; tab?: string }>;
+}) {
   await connection();
-  const profile = await requireApprovedProfile();
+  const [profile, resolvedSearch] = await Promise.all([
+    requireApprovedProfile(),
+    searchParams,
+  ]);
   const hasAdminAccess = canAccessAdministration(profile.role);
+  const isAdministrationSection =
+    hasAdminAccess && resolvedSearch?.section === "administration";
 
-  if (!hasAdminAccess) {
+  if (!isAdministrationSection) {
     return <SettingsWorkspace profile={profile} />;
   }
 
+  const activeTab = resolvedSearch?.tab ?? (profile.role === "admin" ? "users" : "churches");
+  const shouldFetchAuditLogs = activeTab === "audit-logs";
+  const shouldFetchPendingCount = profile.role === "admin";
+
   const supabase = await createServerSupabaseClient();
   const [initialLogs, pendingRes] = await Promise.all([
-    getAuditLogs(supabase),
-    profile.role === "admin"
+    shouldFetchAuditLogs ? getAuditLogs(supabase) : Promise.resolve([]),
+    shouldFetchPendingCount
       ? supabase
           .from("profiles")
           .select("id", { count: "exact", head: true })
@@ -36,7 +49,11 @@ async function SettingsContent() {
   );
 }
 
-export default function SettingsPage() {
+export default function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ section?: string; tab?: string }>;
+}) {
   return (
     <Suspense
       fallback={
@@ -47,7 +64,7 @@ export default function SettingsPage() {
         </div>
       }
     >
-      <SettingsContent />
+      <SettingsContent searchParams={searchParams} />
     </Suspense>
   );
 }

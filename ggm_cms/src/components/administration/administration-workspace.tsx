@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
@@ -15,15 +16,66 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { UsersManagement } from "@/components/users/users-management";
-import { ChurchManagementContent } from "@/components/cross-zones/church-management-modal";
-import { BulkImportWizard } from "@/components/bulk-import/bulk-import-wizard";
-import { AuditLogsWorkspace } from "@/components/audit-logs/audit-logs-workspace";
-import { PerformanceMonitor } from "@/components/administration/performance-monitor";
-import { QrManagement } from "@/components/administration/qr-management";
-import { ReportBuilder } from "@/components/administration/report-builder";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { AuditLog, UserRole } from "@/types/auth";
+
+const TabLoader = () => (
+  <div className="space-y-3 py-4">
+    <Skeleton className="h-8 w-48" />
+    <Skeleton className="h-44 w-full" />
+  </div>
+);
+
+const UsersManagement = dynamic(
+  () =>
+    import("@/components/users/users-management").then(
+      (m) => m.UsersManagement
+    ),
+  { ssr: false, loading: TabLoader }
+);
+const ChurchManagementContent = dynamic(
+  () =>
+    import("@/components/cross-zones/church-management-modal").then(
+      (m) => m.ChurchManagementContent
+    ),
+  { ssr: false, loading: TabLoader }
+);
+const BulkImportWizard = dynamic(
+  () =>
+    import("@/components/bulk-import/bulk-import-wizard").then(
+      (m) => m.BulkImportWizard
+    ),
+  { ssr: false, loading: TabLoader }
+);
+const AuditLogsWorkspace = dynamic(
+  () =>
+    import("@/components/audit-logs/audit-logs-workspace").then(
+      (m) => m.AuditLogsWorkspace
+    ),
+  { ssr: false, loading: TabLoader }
+);
+const PerformanceMonitor = dynamic(
+  () =>
+    import("@/components/administration/performance-monitor").then(
+      (m) => m.PerformanceMonitor
+    ),
+  { ssr: false, loading: TabLoader }
+);
+const QrManagement = dynamic(
+  () =>
+    import("@/components/administration/qr-management").then(
+      (m) => m.QrManagement
+    ),
+  { ssr: false, loading: TabLoader }
+);
+const ReportBuilder = dynamic(
+  () =>
+    import("@/components/administration/report-builder").then(
+      (m) => m.ReportBuilder
+    ),
+  { ssr: false, loading: TabLoader }
+);
 
 export type AdminSectionId =
   | "users"

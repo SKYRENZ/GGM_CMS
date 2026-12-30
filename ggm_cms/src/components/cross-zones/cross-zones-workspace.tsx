@@ -268,6 +268,14 @@ export function CrossZonesWorkspace({
     if (isSandboxMode) return;
     if (!hasSkippedInitialFetch.current) {
       hasSkippedInitialFetch.current = true;
+      const initialCacheKey = IDB_CACHE_KEYS.people(
+        `${initialZone}:${debouncedSearch}:${levelFilter}:${statusFilter}:${actionStepFilter}:${effectiveLimit}:${effectiveOffset}`
+      );
+      void idbSetCache(initialCacheKey, {
+        people: initialPeople,
+        totalCount: initialTotalCount,
+        counts: initialCounts,
+      });
       return;
     }
 
@@ -292,7 +300,7 @@ export function CrossZonesWorkspace({
         setCounts(cached.data.counts);
         setIsLoading(false);
         const ageMs = Date.now() - cached.updatedAt;
-        if (ageMs < 60_000) {
+        if (ageMs < 5 * 60_000) {
           return;
         }
       } else {

@@ -849,69 +849,45 @@ export function CalendarPrintStudio({
             </div>
 
             {settings.showLegend && (
-              <div className="hidden flex-col items-end gap-0.5 sm:flex">
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {CALENDAR_EVENT_TYPES.map((t) => {
-                    const cId = colorConfig.eventTypes[t] ?? "slate";
-                    const style = CALENDAR_COLOR_PALETTE[cId];
-                    return (
-                      <span
-                        key={t}
-                        className="inline-flex items-center gap-1 text-[8px] text-slate-600"
-                      >
-                        <span
-                          className={cn(
-                            "h-1.5 w-1.5 rounded-full",
-                            settings.colorMode === "bw"
-                              ? "bg-slate-600"
-                              : style.dot
-                          )}
-                        />
-                        {t}
-                      </span>
-                    );
-                  })}
-                  <span className="inline-flex items-center gap-1 text-[8px] text-slate-600">
+              <div className="hidden flex-wrap items-center justify-end gap-2 sm:flex">
+                <span className="inline-flex items-center gap-1 text-[8px] text-slate-600">
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full",
+                      settings.colorMode === "bw"
+                        ? "bg-slate-600"
+                        : CALENDAR_COLOR_PALETTE.red.dot
+                    )}
+                  />
+                  GGM Bagong Silang (MAIN)
+                </span>
+                {LEVELS.map((lvl) => {
+                  const style = getCalendarColorStyle(
+                    colorConfig.churchLevels[lvl]?.color ?? "blue"
+                  );
+                  const lbl = getLevelDisplayLabel(lvl, colorConfig);
+                  return (
                     <span
-                      className={cn(
-                        "h-1.5 w-1.5 rounded-full",
-                        settings.colorMode === "bw"
-                          ? "bg-slate-600"
-                          : CALENDAR_COLOR_PALETTE.red.dot
-                      )}
-                    />
-                    GGM Bagong Silang
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {LEVELS.map((lvl) => {
-                    const style = getCalendarColorStyle(
-                      colorConfig.churchLevels[lvl]?.color ?? "blue"
-                    );
-                    const lbl = getLevelDisplayLabel(lvl, colorConfig);
-                    return (
+                      key={lvl}
+                      className="inline-flex items-center gap-1 text-[8px] text-slate-600"
+                    >
                       <span
-                        key={lvl}
-                        className="inline-flex items-center gap-1 text-[8px] text-slate-600"
-                      >
-                        <span
-                          className={cn(
-                            "h-1.5 w-1.5 rounded-full",
-                            settings.colorMode === "bw"
-                              ? "bg-slate-600"
-                              : style.dot
-                          )}
-                          style={
-                            settings.colorMode === "bw"
-                              ? undefined
-                              : style.dotStyle
-                          }
-                        />
-                        {lbl}
-                      </span>
-                    );
-                  })}
-                </div>
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full",
+                          settings.colorMode === "bw"
+                            ? "bg-slate-600"
+                            : style.dot
+                        )}
+                        style={
+                          settings.colorMode === "bw"
+                            ? undefined
+                            : style.dotStyle
+                        }
+                      />
+                      {lbl}
+                    </span>
+                  );
+                })}
               </div>
             )}
           </div>

@@ -52,6 +52,10 @@ export interface PagePerfStat {
   route: string;
   label: string;
   loadTimeMs: number;
+  loadMode: "cold" | "warm";
+  navigationMs: number;
+  skeletonMs: number;
+  backgroundRefreshMs: number;
   cacheStatus: "hit" | "miss" | "ssr";
   queryCount: number;
   supabaseCalls: number;
@@ -494,16 +498,52 @@ export function recordPagePerformance(input: {
   label: string;
   loadTimeMs: number;
   cacheStatus: "hit" | "miss" | "ssr";
+  loadMode?: "cold" | "warm";
+  navigationMs?: number;
+  skeletonMs?: number;
+  backgroundRefreshMs?: number;
   queryCount?: number;
   supabaseCalls?: number;
 }): void {
+  const prev = state.pageMap.get(input.route);
+  const loadMode: "cold" | "warm" =
+    input.loadMode ??
+    (prev || input.cacheStatus === "hit" ? "warm" : "cold");
+
   state.pageMap.set(input.route, {
     route: input.route,
     label: input.label,
     loadTimeMs: Number(input.loadTimeMs.toFixed(2)),
+    loadMode,
+    navigationMs: Number((input.navigationMs ?? prev?.navigationMs ?? 0).toFixed(2)),
+    skeletonMs: Number((input.skeletonMs ?? (loadMode === "cold" ? input.loadTimeMs : 0)).toFixed(2)),
+    backgroundRefreshMs: Number((input.backgroundRefreshMs ?? prev?.backgroundRefreshMs ?? 0).toFixed(2)),
     cacheStatus: input.cacheStatus,
     queryCount: input.queryCount ?? state.queryCount,
     supabaseCalls: input.supabaseCalls ?? state.supabaseCalls,
+    updatedAt: Date.now(),
+  });
+  emitChange();
+}
+
+export function recordNavigationTiming(input: {
+  route: string;
+  label: string;
+  navigationMs: number;
+  isWarm: boolean;
+}): void {
+  const prev = state.pageMap.get(input.route);
+  state.pageMap.set(input.route, {
+    route: input.route,
+    label: input.label,
+    loadTimeMs: prev?.loadTimeMs ?? Number(input.navigationMs.toFixed(2)),
+    loadMode: input.isWarm ? "warm" : "cold",
+    navigationMs: Number(input.navigationMs.toFixed(2)),
+    skeletonMs: prev?.skeletonMs ?? (input.isWarm ? 0 : Number(input.navigationMs.toFixed(2))),
+    backgroundRefreshMs: prev?.backgroundRefreshMs ?? 0,
+    cacheStatus: input.isWarm ? "hit" : prev?.cacheStatus ?? "ssr",
+    queryCount: prev?.queryCount ?? 0,
+    supabaseCalls: prev?.supabaseCalls ?? 0,
     updatedAt: Date.now(),
   });
   emitChange();
@@ -759,7 +799,7 @@ export function formatDiagnosticsReport(
     ...(summary.pageMetrics.length > 0
       ? summary.pageMetrics.map(
           (p) =>
-            `- ${p.label} (${p.route}): ${p.loadTimeMs}ms | cache=${p.cacheStatus} | queries=${p.queryCount}`
+            `- ${p.label} (${p.route}): ${p.loadTimeMs}ms [${p.loadMode}] | nav=${p.navigationMs}ms | skeleton=${p.skeletonMs}ms | bgRefresh=${p.backgroundRefreshMs}ms | cache=${p.cacheStatus} | queries=${p.queryCount}`
         )
       : ["- No page navigations recorded yet in this session."]),
     "",

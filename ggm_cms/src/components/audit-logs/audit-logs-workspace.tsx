@@ -143,13 +143,32 @@ export function AuditLogsWorkspace({ initialLogs }: AuditLogsWorkspaceProps) {
   }, [debouncedSearch, actionFilter]);
 
   const isFirstRender = React.useRef(true);
+  const initialCountRef = React.useRef(initialLogs.length);
   React.useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
-      return;
+      if (initialCountRef.current > 0) {
+        return;
+      }
     }
-    loadLogs();
-  }, [loadLogs]);
+
+    let cancelled = false;
+    void fetchAuditLogsAction({
+      search: debouncedSearch,
+      action: actionFilter,
+    }).then((res) => {
+      if (cancelled) return;
+      if (!res.success || !res.data) {
+        toast.error(res.error ?? "Failed to load audit logs.");
+        return;
+      }
+      setLogs(res.data);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedSearch, actionFilter]);
 
   const slice = useListSlice(logs, `${debouncedSearch}|${actionFilter}`);
 
