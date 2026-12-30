@@ -489,6 +489,24 @@ export function CalendarWorkspace({
     return allowedScopes[0] ?? "Church-wide";
   }
 
+  function applyDefaultTimeForProgram(programName: string) {
+    if (editingEvent) return;
+    const isSundayService =
+      programName.trim().toLowerCase() === "sunday service";
+    if (isSundayService) {
+      setFIsAllDay(false);
+      setFStartTime("08:00");
+      setFEndTime("10:00");
+    } else if (
+      fIsAllDay ||
+      (fStartTime === "08:00" && fEndTime === "10:00")
+    ) {
+      setFIsAllDay(true);
+      setFStartTime("");
+      setFEndTime("");
+    }
+  }
+
   function handleSelectEventType(nextType: CalendarEventType) {
     setFType(nextType);
     setFScope(resolveDefaultScopeForType(nextType));
@@ -502,9 +520,11 @@ export function CalendarWorkspace({
       }
       setFProgramId(first.id);
       setFProgramName(first.name);
+      applyDefaultTimeForProgram(first.name);
     } else {
       setFProgramId("");
       setFProgramName("");
+      applyDefaultTimeForProgram("");
     }
   }
 
@@ -514,6 +534,7 @@ export function CalendarWorkspace({
     }
     setFProgramId(prog.id);
     setFProgramName(prog.name);
+    applyDefaultTimeForProgram(prog.name);
   }
 
   async function refreshProgramsList(includeArchived = isManagingPrograms) {
@@ -592,10 +613,12 @@ export function CalendarWorkspace({
     setEditingEvent(null);
     setFVenue("");
     setFDescription("");
+    const isSundayService =
+      (initialProg?.name ?? "").trim().toLowerCase() === "sunday service";
     setFDate(defaultDate);
-    setFIsAllDay(true);
-    setFStartTime("");
-    setFEndTime("");
+    setFIsAllDay(!isSundayService);
+    setFStartTime(isSundayService ? "08:00" : "");
+    setFEndTime(isSundayService ? "10:00" : "");
     setFType(initialType);
     setFProgramId(initialProg?.id ?? "");
     setFProgramName(initialProg?.name ?? "");
@@ -990,9 +1013,23 @@ export function CalendarWorkspace({
   const selectedDateEvents = selectedDateKey
     ? (eventsByDate.get(selectedDateKey) ?? [])
     : [];
+  const hasDayWithMoreThanTwo = React.useMemo(
+    () =>
+      gridDays.some(
+        (dateObj) => (eventsByDate.get(toDateKey(dateObj))?.length ?? 0) > 2
+      ),
+    [gridDays, eventsByDate]
+  );
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-2.5 md:h-[calc(100dvh-5.5rem)] md:overflow-hidden">
+    <div
+      className={cn(
+        "mx-auto flex max-w-7xl flex-col gap-2.5",
+        hasDayWithMoreThanTwo
+          ? "md:min-h-[calc(100dvh-5.5rem)]"
+          : "md:h-[calc(100dvh-5.5rem)] md:overflow-hidden"
+      )}
+    >
       {/* Compact Header */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
@@ -1205,7 +1242,9 @@ export function CalendarWorkspace({
         <div
           className="grid min-h-0 flex-1 grid-cols-7 divide-x divide-y divide-border"
           style={{
-            gridTemplateRows: `repeat(${weekCount}, minmax(0, 1fr))`,
+            gridTemplateRows: hasDayWithMoreThanTwo
+              ? `repeat(${weekCount}, minmax(104px, auto))`
+              : `repeat(${weekCount}, minmax(0, 1fr))`,
           }}
         >
           {gridDays.map((dateObj) => {
@@ -1213,8 +1252,9 @@ export function CalendarWorkspace({
             const inCurrentMonth = dateObj.getMonth() + 1 === viewMonth;
             const isToday = key === todayKey;
             const dayEvents = eventsByDate.get(key) ?? [];
-            const maxVisible = weekCount >= 6 ? 2 : 3;
-            const visibleEvents = dayEvents.slice(0, maxVisible);
+            const visibleEvents = hasDayWithMoreThanTwo
+              ? dayEvents
+              : dayEvents.slice(0, weekCount >= 6 ? 2 : 3);
             const overflowCount = dayEvents.length - visibleEvents.length;
 
             return (
@@ -1230,7 +1270,8 @@ export function CalendarWorkspace({
                   }
                 }}
                 className={cn(
-                  "flex min-h-[60px] flex-col overflow-hidden p-1 text-left transition-colors hover:bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary sm:p-1.5 md:min-h-0 cursor-pointer",
+                  "flex min-h-[60px] flex-col p-1 text-left transition-colors hover:bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary sm:p-1.5 md:min-h-0 cursor-pointer",
+                  !hasDayWithMoreThanTwo && "overflow-hidden",
                   !inCurrentMonth && "bg-muted/20 text-muted-foreground/60"
                 )}
               >
@@ -1270,8 +1311,13 @@ export function CalendarWorkspace({
                   </div>
                 )}
 
-                {/* Tablet & Desktop: Compact colored event labels (no row expansion) */}
-                <div className="mt-1 hidden min-h-0 flex-1 space-y-0.5 overflow-hidden sm:block">
+                {/* Tablet & Desktop: Compact colored event labels */}
+                <div
+                  className={cn(
+                    "mt-1 hidden min-h-0 flex-1 space-y-0.5 sm:block",
+                    !hasDayWithMoreThanTwo && "overflow-hidden"
+                  )}
+                >
                   {visibleEvents.map((ev) => {
                     const style = resolveCalendarEventColor(ev, colorConfig);
                     return (
