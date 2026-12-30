@@ -27,12 +27,14 @@ import {
   createCalendarEventAction,
   createCalendarProgramAction,
   deleteCalendarEventAction,
+  fetchCalendarColorsAction,
   fetchCalendarEventsAction,
   fetchCalendarProgramsAction,
   saveCalendarColorsAction,
   updateCalendarEventAction,
   updateCalendarProgramAction,
 } from "@/app/(dashboard)/calendar/actions";
+import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import {
   ResponsiveDatePicker,
   ResponsiveTimePicker,
@@ -321,8 +323,38 @@ export function CalendarWorkspace({
     },
     initialData: isInitialMonth ? initialEvents : undefined,
     placeholderData: keepPreviousData,
-    staleTime: 3 * 60 * 1000,
+    staleTime: 60 * 1000,
     gcTime: 15 * 60 * 1000,
+    refetchInterval: 60 * 1000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
+
+  const syncCalendarMetadata = React.useCallback(async () => {
+    const [progRes, colorRes] = await Promise.all([
+      fetchCalendarProgramsAction(isManagingPrograms),
+      fetchCalendarColorsAction(),
+    ]);
+    if (progRes.success && progRes.data) {
+      setPrograms(progRes.data);
+    }
+    if (colorRes.success && colorRes.data) {
+      setColorConfig(colorRes.data);
+    }
+  }, [isManagingPrograms]);
+
+  const { recentUpdateLabel } = useRealtimeTableSync({
+    channelName: "calendar-workspace-realtime",
+    tables: [
+      "calendar_events",
+      "calendar_event_churches",
+      "calendar_event_levels",
+      "calendar_programs",
+      "app_settings",
+    ],
+    invalidateQueryKeys: [queryKeys.calendar.all],
+    onSync: syncCalendarMetadata,
+    statusMessage: "Calendar Updated",
   });
 
   // Quietly prefetch adjacent prev/next months on normal connections
@@ -964,6 +996,14 @@ export function CalendarWorkspace({
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
             {monthLabel}
           </h1>
+          {recentUpdateLabel && (
+            <Badge
+              variant="secondary"
+              className="border-emerald-500/30 bg-emerald-500/10 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+            >
+              {recentUpdateLabel}
+            </Badge>
+          )}
           {isFetching && (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
           )}

@@ -21,6 +21,7 @@ import {
   createCalendarEvent,
   createCalendarProgram,
   deleteCalendarEvent,
+  getCalendarColorConfig,
   getCalendarEventById,
   getCalendarEventsForMonth,
   getCalendarEventsForRange,
@@ -355,6 +356,30 @@ export async function deleteCalendarEventAction(
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to delete calendar event.",
+    };
+  }
+}
+
+export async function fetchCalendarColorsAction(): Promise<
+  CalendarActionResult<CalendarColorConfig>
+> {
+  try {
+    const profile = await getCurrentUserProfile();
+    if (
+      !profile ||
+      profile.approval_status !== "approved" ||
+      profile.status === "Inactive"
+    ) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const config = await getCalendarColorConfig(supabase);
+    return { success: true, data: config };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to load calendar colors.",
     };
   }
 }
