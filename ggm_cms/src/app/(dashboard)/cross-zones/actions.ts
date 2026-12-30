@@ -12,6 +12,7 @@ import {
   canManageChurches,
   canModifyActionStep,
   canModifyRecords,
+  canSetMainChurch,
 } from "@/lib/auth/permissions";
 import {
   assignCrossZoneLeader,
@@ -22,6 +23,7 @@ import {
   getCrossZoneImpactSummary,
   getCrossZoneLeaderCandidates,
   getSatelliteChurchesWithZones,
+  setMainSatelliteChurch,
   transferCrossZone,
   updateCrossZone,
   updateSatelliteChurch,
@@ -997,6 +999,43 @@ export async function archiveChurchAction(
         err instanceof Error
           ? err.message
           : "Failed to update church archive status.",
+    };
+  }
+}
+
+export async function setMainChurchAction(
+  id: string
+): Promise<ActionResult<SatelliteChurch>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canSetMainChurch(profile.role)) {
+      return {
+        success: false,
+        error: "Only Admins can change the main church designation.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const updated = await setMainSatelliteChurch(supabase, id);
+    await recordAuditLog(supabase, {
+      performedBy: profile.id,
+      performedByUsername: profile.username,
+      action: "Church Updated",
+      targetUsername: updated.name,
+      details: { church_id: updated.id, is_main: true },
+    });
+    revalidatePath("/");
+    revalidatePath("/cross-zones");
+    revalidatePath("/calendar");
+    revalidatePath("/reports");
+    revalidatePath("/settings");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to set main church designation.",
     };
   }
 }

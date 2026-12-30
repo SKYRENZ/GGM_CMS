@@ -51,6 +51,7 @@ export interface DashboardMapChurchSummary {
   id: string;
   name: string;
   location: string;
+  isMain: boolean;
   lat: number;
   lng: number;
   map_x: number | null;
@@ -276,6 +277,7 @@ export async function getDashboardMinistryMapData(
         id: ch.id,
         name: ch.name,
         location: ch.location,
+        isMain: Boolean(ch.is_main),
         lat: coords.lat,
         lng: coords.lng,
         map_x: ch.map_x ?? null,

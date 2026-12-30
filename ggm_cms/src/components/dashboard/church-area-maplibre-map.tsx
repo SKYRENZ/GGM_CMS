@@ -5,6 +5,7 @@ import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useTheme } from "next-themes";
 import { ArrowLeft, Check, Loader2, MapPin, Pencil, RotateCcw, Search, X } from "lucide-react";
+import { MainChurchBadge } from "@/components/churches/main-church-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -632,7 +633,10 @@ export function ChurchAreaMapLibreMap({
             Philippines
           </Button>
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold">{church.name}</p>
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-xs font-semibold">{church.name}</p>
+              {church.isMain && <MainChurchBadge />}
+            </div>
             {church.location && (
               <p className="truncate text-[10px] text-muted-foreground">
                 {church.location}

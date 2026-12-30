@@ -5,6 +5,7 @@ export const GGM_ROLE_PREVIEW_COOKIE = "ggm_role_preview";
 
 export const PREVIEWABLE_ROLES = [
   "pastor",
+  "secretary",
   "level_pastor",
   "level_head",
   "cross_zone_leader",
@@ -40,7 +41,9 @@ export interface PreviewableUserOption {
 
 export const ROLE_PREVIEW_DESCRIPTIONS: Record<PreviewableRole, string> = {
   pastor:
-    "Church-wide pastoral oversight across all Cross Zones, Church Levels, Attendance, and Reports—without Admin-only account management.",
+    "Church-wide pastoral oversight across all Cross Zones, Church Levels, Attendance, and Reports—with view/print Calendar access and without Admin-only account management.",
+  secretary:
+    "Calendar administrator with full access to create, edit, and delete Calendar events, manage Calendar programs, customize Calendar legend colors, and print calendars—without Admin-only permissions.",
   level_pastor:
     "Pastoral oversight scoped to an assigned Church Level ministry for management, with full read-only reporting visibility across their assigned Satellite Church.",
   level_head:
@@ -65,6 +68,14 @@ export function getDemoScopeForRole(role: PreviewableRole): {
       assignedMinistry: null,
       assignedLevel: null,
       scopeSummary: "Demo Scope: All Churches & Cross Zones",
+    };
+  }
+  if (role === "secretary") {
+    return {
+      assignedCrossZone: "Bethel",
+      assignedMinistry: null,
+      assignedLevel: null,
+      scopeSummary: "Demo Scope: Full Calendar Management & Printing",
     };
   }
   if (role === "level_pastor" || role === "level_head") {

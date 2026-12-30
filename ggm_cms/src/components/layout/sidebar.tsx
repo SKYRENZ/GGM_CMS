@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -74,6 +75,7 @@ function SidebarContent({
   const showCrossZones = !isUsher;
   const showGatherings = profile?.role !== "member" && !isUsher;
   const showAttendance = profile?.role !== "member";
+  const showCalendar = profile?.role !== "member";
   const showMinisters = !isUsher;
   const showReports = profile?.role !== "member" && !isUsher;
   const isReportsRoute = pathname.startsWith("/reports");
@@ -115,6 +117,16 @@ function SidebarContent({
             label: "Attendance",
             href: "/attendance",
             icon: ClipboardCheck,
+            badge: 0,
+          },
+        ]
+      : []),
+    ...(showCalendar
+      ? [
+          {
+            label: "Calendar",
+            href: "/calendar",
+            icon: CalendarDays,
             badge: 0,
           },
         ]

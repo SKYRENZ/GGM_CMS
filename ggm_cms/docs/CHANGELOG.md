@@ -5,6 +5,96 @@
 
 ---
 
+## 2026-12-30 — Multi-Role `fk_profiles_role` Fix & Normalized `profile_roles`
+- **Feature**: Seed `secretary` in `roles` Lookup & Atomic `profile_roles` Sync
+- **Affected Modules**: Auth & RBAC (`049_roles_seed_secretary_and_profile_roles.sql`, `src/app/(dashboard)/ministers/actions.ts`), Documentation (`ROLES_AND_PERMISSIONS.md`, `CHANGELOG.md`)
+- **Summary**: Seeded `secretary` (and all active system roles) into `public.roles` to satisfy `fk_profiles_role` when `Secretary` is the primary role (e.g., `Secretary + Leader`). Added normalized `public.profile_roles` (`profile_id`, `role_id`) with RLS, backfilled existing role assignments, and added an atomic `AFTER INSERT OR UPDATE` trigger (`sync_profile_roles_from_profile`) to keep `profile_roles` in sync with `profiles.role`/`profiles.roles`. Added friendly role-constraint error messages in `ministers/actions.ts`.
+- **Reason**: Fix `insert or update on table "profiles" violates foreign key constraint "fk_profiles_role"` when saving `Secretary + Leader` or `Secretary` accounts.
+
+## 2026-12-30 — Multi-Role `profiles_roles_check` & Secretary Permission Resolution Fix
+- **Feature**: `profiles_roles_check` Migration & Multi-Role Permission Resolution (`Secretary + Leader`, `Pastor + Secretary`)
+- **Affected Modules**: Auth & RBAC (`048_profiles_roles_check_secretary.sql`, `src/lib/auth/permissions.ts`), Calendar (`src/app/(dashboard)/calendar/actions.ts`, `CalendarWorkspace`), Documentation (`ROLES_AND_PERMISSIONS.md`, `CHANGELOG.md`)
+- **Summary**: Updated `profiles_roles_check` on `profiles.roles` (`text[]`) to allow `'secretary'`, and updated `public.can_manage_calendar_event()` and `calendar_programs` RLS policies to check `'admin' = ANY(p.roles) OR 'secretary' = ANY(p.roles)`. Updated `canModifyRecords`, `canViewReports`, `canViewCalendar`, `canCreateCalendarEvent`, `getAllowedCalendarScopes`, `canManageCalendarEvent`, `canManageCalendarPrograms`, and `canCustomizeCalendarColors` in `permissions.ts` to resolve permissions across `getUserRoles(profile)` so combined roles like `Secretary + Leader` retain both Calendar administration and Leader discipleship/reporting access without granting Admin privileges.
+- **Reason**: Fix `new row for relation "profiles" violates check constraint "profiles_roles_check"` when assigning `Secretary` alongside another role.
+
+## 2026-12-30 — Ministers & Workers Search Performance Fix
+- **Feature**: Cache-First Local Search, 300ms Debounced Server Fallback & Trigram DB Indexes
+- **Affected Modules**: Ministers (`047_ministers_search_indexes.sql`, `MinistersWorkspace`), Documentation (`CHANGELOG.md`)
+- **Summary**: Replaced per-keystroke `fetchMinistersAction` calls in `MinistersWorkspace` with TanStack Query (`queryKeys.ministers.list("base")`, 5m `staleTime`, `keepPreviousData`) + instant local filtering across `searchInput`, Cross Zone, Ministry, Role, and Status filters (`0` Supabase calls when cached). Added a 300ms debounced server-side search fallback with monotonic request-ID cancellation for large datasets (`>= 500` records) and a compact inline spinner instead of full-page skeletons. Added `pg_trgm` GIN trigram and composite filter indexes on `profiles` (migration `047`), plus `ministers:search` Performance Monitor tracking.
+- **Reason**: Eliminate ~300–1200ms network roundtrips on every keystroke/filter change in Ministers & Workers.
+
+## 2026-12-30 — Secretary Role & Calendar Permissions
+- **Feature**: `Secretary` Role & Admin/Secretary-Only Calendar Management
+- **Affected Modules**: Auth & RBAC (`046_secretary_role_and_calendar_permissions.sql`, `src/types/auth.ts`, `src/lib/auth/permissions.ts`, `src/lib/auth/preview.ts`), Calendar (`src/app/(dashboard)/calendar/actions.ts`, `CalendarWorkspace`), Documentation (`ROLES_AND_PERMISSIONS.md`, `MODULE_REFERENCE.md`, `AI_CONTEXT.md`, `ANTIGRAVITY_INSTRUCTIONS.md`, `CHANGELOG.md`)
+- **Summary**: Added the `secretary` role (`Secretary`) to `profiles_role_check`, `USER_ROLES`, `ACCOUNT_ROLES`, `ROLE_LABELS`, and `PREVIEWABLE_ROLES`. Restricted Calendar event creation/editing/deletion, Calendar program management, and Calendar legend customization strictly to `admin` and `secretary` across UI, Server Actions, and Supabase RLS (`can_manage_calendar_event`, `calendar_programs`). Kept all other authenticated roles (`pastor`, `level_pastor`, `level_head`, `cross_zone_leader`, `leader`, `usher`) as View & Print only. Restricted assigning/removing `secretary` to `admin` only via `CREATABLE_ROLES_MAP`, and ensured `secretary` does not inherit Admin or ministry-database permissions.
+- **Reason**: Delegate Calendar administration to a dedicated Secretary role without granting Admin privileges or allowing non-Calendar roles to modify church-wide schedules.
+
+## 2026-12-30 — Calendar Legend Color Picker `NEXT_REDIRECT` Fix
+- **Feature**: Safe Session Check & `unstable_rethrow` in `saveCalendarColorsAction`
+- **Affected Modules**: Calendar (`src/app/(dashboard)/calendar/actions.ts`), Documentation (`CHANGELOG.md`)
+- **Summary**: Replaced `requireApprovedProfile()` (which throws `NEXT_REDIRECT`) with `getCurrentUserProfile()` in `saveCalendarColorsAction()` and added `unstable_rethrow(err)` in the catch block so modal color saves return structured `{ success, error }` responses instead of swallowing `NEXT_REDIRECT`.
+- **Reason**: Fix `NEXT_REDIRECT` toast errors when saving Church Level legend labels and colors.
+
+## 2026-12-30 — Calendar Modal Scroll & Portaled Multi-Select Fix
+- **Feature**: Portaled `CalendarMultiSelect`, Single Modal Scroll Container & Themed Scrollbars
+- **Affected Modules**: Global Styles (`globals.css`), Calendar (`CalendarMultiSelect`, `CalendarWorkspace`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Portaled `CalendarMultiSelect` desktop dropdowns and mobile bottom sheets to `document.body` with viewport collision detection (opening upward/downward dynamically), clamped `max-height`, independent wheel/touch scrolling, and `ArrowUp`/`ArrowDown`/`Enter`/`Escape` keyboard navigation. Fixed competing nested scrollbars in the Add/Edit Calendar Event modal by applying `overflow-hidden` on `DialogContent` so only the inner form body scrolls while header and footer remain fixed. Added slim, rounded Light/Dark themed scrollbars in `globals.css` with `--primary` hover/active states.
+- **Reason**: Prevent Church Levels and Satellite Churches dropdowns from clipping inside the modal scroll container or rendering behind the sticky footer, and align all scrollbars with the GGM CMS theme.
+
+## 2026-12-30 — Calendar Event Form 2-Step Wizard
+- **Feature**: 2-Step Add/Edit Calendar Event Wizard (`Step 1 of 2` / `Step 2 of 2`)
+- **Affected Modules**: Calendar (`CalendarWorkspace`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Split the Add/Edit Calendar Event dialog into a 2-step wizard with a `Step 1 of 2` / `Step 2 of 2` progress header and sticky footer (`Cancel` / `Next` on Step 1; `Back` / `Create Event` or `Save Changes` on Step 2). Step 1 covers Event Type, Program (with Add/Manage), and Scope/Assignment with required-field validation before advancing; Step 2 covers Event Title (prefilled from the selected program when creating), Date, Start/End Time, optional Venue, and optional Description while preserving all entered values when navigating Back/Next.
+- **Reason**: Reduce vertical clutter and scrolling in the Add/Edit Event modal on both desktop and mobile.
+
+## 2026-12-30 — Calendar UI Refinement (Main Church Label & Advanced Color Picker)
+- **Feature**: `is_main` Event Labels & Full-Spectrum Legend Color Picker
+- **Affected Modules**: Calendar (`src/lib/calendar/colors.ts`, `CalendarColorPicker`, `CalendarWorkspace`, `CalendarPrintStudio`, `calendar-pdf.ts`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Updated Calendar Event Details and Day Panel to label single `is_main` church events as `Main Church` / `Assigned Church`, single non-main satellite church events as `Satellite Church` / `Assigned Satellite Church`, and multi-church events as `Assigned Churches` without hardcoding church names. Replaced the preset-only legend swatch grid with `CalendarColorPicker` featuring a 2D saturation/brightness spectrum, hue slider, HEX & RGB inputs, quick presets, per-level reset, and a mobile bottom sheet, with full Print Preview and PDF color support.
+- **Reason**: Clearly distinguish Main Church events from Satellite Church events in details and let authorized leaders pick exact HEX/RGB colors for Church Level legends.
+
+## 2026-12-30 — Calendar Event Flow Restructure
+- **Feature**: Guided 4-Step Event Flow (`Event Type → Program → Assignment → Details`), Configurable Programs & GGM Bagong Silang Red Rule
+- **Affected Modules**: Calendar (`045_calendar_programs_and_event_types.sql`, `src/types/calendar.ts`, `src/lib/calendar/colors.ts`, `src/lib/supabase/calendar.ts`, `src/app/(dashboard)/calendar/actions.ts`, `src/app/(dashboard)/calendar/page.tsx`, `CalendarWorkspace`, `CalendarPrintStudio`, `calendar-pdf.ts`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Added `calendar_programs` lookup table and `program_id`/`program_name` on `calendar_events` (migration `045`), safely migrating legacy event types into `Church Program`, `Level Program`, and `Special Event`. Rebuilt Add/Edit Event into a progressive 4-step flow (`1. Event Type → 2. Program → 3. Scope/Assignment → 4. Event Details`) with inline program creation/renaming/archiving (`createCalendarProgramAction`, `updateCalendarProgramAction`). Enforced fixed `red` styling for `GGM Bagong Silang` church-scoped events across Calendar, Legend, Event Details, Print Preview, and PDF export.
+- **Reason**: Simplify event creation for ministry workers, support database-driven custom programs, and align calendar colors with ministry levels and GGM Bagong Silang's main-church designation.
+
+## 2026-12-30 — Calendar `venue` Column Fallback Fix
+- **Feature**: Graceful `venue` Fallback on Calendar Event Create & Update
+- **Affected Modules**: Calendar (`src/lib/supabase/calendar.ts`), Documentation (`CHANGELOG.md`)
+- **Summary**: Added a graceful fallback to `LEGACY_CALENDAR_COLUMNS` (omitting `venue`) in `createCalendarEvent()` and `updateCalendarEvent()` when `calendar_events.venue` has not yet been added in Supabase, matching `getCalendarEventsForRange()` and `getCalendarEventById()`. Empty venue values continue to save as `null`.
+- **Reason**: Prevent create/edit failures when migration `043_calendar_event_assignments.sql` has not yet been executed on the target Supabase instance.
+
+## 2026-12-30 — Main Church Designation & Badge
+- **Feature**: Main Church (`MAIN`) Badge & Admin-Only Designation Control
+- **Affected Modules**: Churches (`044_main_church_designation.sql`, `src/types/people.ts`, `src/lib/supabase/churches.ts`, `src/lib/auth/permissions.ts`, `src/app/(dashboard)/cross-zones/actions.ts`, `MainChurchBadge`), Dashboard Map (`DashboardMapWorkspace`, `PhilippinesMinistryMap`, `ChurchAreaLeafletMap`, `ChurchAreaMaplibreMap`), Cross Zones (`CrossZoneNav`, `ChurchManagementModal`), Calendar (`CalendarMultiSelect`, `CalendarWorkspace`, `CalendarPrintStudio`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Added `is_main` boolean (default `false`) to `satellite_churches` with a partial unique index (`idx_satellite_churches_single_main`) enforcing at most one main church at a time and designating **GGM Bagong Silang** as `MAIN`. Added `canSetMainChurch` (`admin` only) and `setMainChurchAction()` with audit logging (`Main Church Designated`). Displayed a compact gold `MAIN` badge (`MainChurchBadge`) consistently across Satellite Church lists, Church Management, Calendar church selection & event details, and the Dashboard Ministry Map.
+- **Reason**: Clearly distinguish GGM Bagong Silang as the Main Church across all modules while keeping it a designation rather than a separate church type.
+
+## 2026-12-30 — Calendar UX & Event Management Refinement
+- **Feature**: Multi-Church & Multi-Level Assignments, Optional Venue, Title-Only Month Cells & Church Level Legend Customization
+- **Affected Modules**: Calendar (`043_calendar_event_assignments.sql`, `src/types/calendar.ts`, `src/lib/calendar/colors.ts`, `src/lib/supabase/calendar.ts`, `src/app/(dashboard)/calendar/actions.ts`, `CalendarMultiSelect`, `CalendarWorkspace`, `CalendarPrintStudio`, `calendar-pdf.ts`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Added relational join tables `calendar_event_churches` and `calendar_event_levels` plus optional `venue` on `calendar_events` (migration `043_calendar_event_assignments.sql`); replaced single Church and Church Level dropdowns with responsive searchable `CalendarMultiSelect` (desktop popover + mobile bottom sheet with sticky Apply button) scoped to authorized churches/levels; removed time prefixes from desktop/tablet month grid cells (keeping times in Event Details, Edit Event, and Print Studio when `Show Event Times` is enabled); restricted Legend Customization to the 6 Church Levels (`Adult`, `Young Adult`, `Singles`, `Youth`, `Bridging`, `Kids`) with customizable display aliases (`IAM`, `JGEN`, `MOVE`, `KIDSTORY`) and colors while keeping standard event types fixed; styled multi-level events with a neutral `slate` indicator in cells and full level badges in details; and updated Print Studio & PDF export for multi-assignments, custom level aliases, and optional venue in overflow details.
+- **Reason**: Support multi-church and multi-level ministry events cleanly without comma-separated hacks, declutter month cells, and allow ministry-specific level branding without renaming database levels.
+
+## 2026-12-30 — Calendar Print Studio
+- **Feature**: Calendar Print Studio (Live Preview, Multi-Page Bulk PDF & Browser Print)
+- **Affected Modules**: Calendar (`src/lib/calendar/calendar-pdf.ts`, `CalendarPrintStudio`, `CalendarWorkspace`, `calendar.ts`, `calendar/actions.ts`), Documentation (`CHANGELOG.md`)
+- **Summary**: Added **Print Calendar** beside `+ Add Event`, opening the Calendar Print Studio (large dialog on desktop, full-screen tabbed view on mobile). Supports `A4`, `Letter`, `Legal`, `A3`, and `Custom` (mm) paper sizes in `Landscape` or `Portrait`; `Current Month`, `Select Month`, `Month Range`, and `Full Year` (12 pages) with strictly 1 month per page; customization toggles (Church Logo, Church Name, Event Times, Legend, Color/B&W, Compact/Comfortable, Overflow Appendix); Event Type/Church/Cross Zone/Church Level filters; live scaled preview with page navigation & zoom; and multi-page `jsPDF` generation with progress reporting.
+- **Reason**: Let pastors and leaders preview, print, or download single-month or full-year ministry calendars with accurate physical dimensions and configured colors.
+
+## 2026-12-30 — Calendar UX Refinement (Viewport Fit, Date/Time Pickers, Custom Legend Colors)
+- **Feature**: Viewport-Fitted Grid, Responsive Date/12h Time Pickers & Configurable Legend Colors
+- **Affected Modules**: Calendar (`src/lib/calendar/colors.ts`, `calendar-date-time-pickers.tsx`, `CalendarWorkspace`, `calendar/actions.ts`, `calendar/page.tsx`), Permissions (`canCustomizeCalendarColors`), Documentation (`CHANGELOG.md`)
+- **Summary**: Fitted the desktop monthly Calendar grid dynamically to `100dvh` across 4, 5, or 6 week rows without page-level vertical scrolling; replaced native date/time inputs with custom responsive Popover/Bottom-Sheet Date and 12-hour Time pickers (supporting direct typing and `End Time > Start Time` validation); added clickable Event Type & Church Level legend filtering with `Reset Filters`; and added persistent customizable legend colors (`app_settings.calendar_color_settings`) for Admin/Pastor (all categories) and Level Pastor/Level Head (assigned Church Level).
+- **Reason**: Deliver a crisp, zero-scroll desktop calendar experience, touch-friendly mobile pickers, and customizable ministry color coding.
+
+## 2026-12-30 — Calendar Module
+- **Feature**: Responsive Monthly Calendar Module (`/calendar`)
+- **Affected Modules**: Calendar (`src/types/calendar.ts`, `src/lib/supabase/calendar.ts`, `src/app/(dashboard)/calendar/actions.ts`, `src/app/(dashboard)/calendar/page.tsx`, `CalendarWorkspace`), Permissions (`canViewCalendar`, `canCreateCalendarEvent`, `getAllowedCalendarScopes`, `canManageCalendarEvent`), Query Keys (`queryKeys.calendar`), Navigation (`sidebar.tsx`), SQL Migration (`042_calendar_events.sql`), Documentation (`AI_CONTEXT.md`, `MODULE_REFERENCE.md`, `ROLES_AND_PERMISSIONS.md`, `CHANGELOG.md`)
+- **Summary**: Added a responsive Sunday–Saturday monthly Calendar module with colored event labels (`Sunday Service`, `Church Level Gathering`, `Cross Zone Activity`, `Special Event`, `Other`), floating date panel / mobile bottom sheet, Add/Edit/Delete with confirmation, month-range fetching via TanStack Query with optimistic updates and rollback, and RLS-enforced scope permissions (`Church-wide`, `Satellite Church`, `Cross Zone`, `Church Level`). Includes `recurrence_rule` and `metadata` columns for future recurring events, reminders, push notifications, and attendance integration.
+- **Reason**: Give GGM leadership and workers a unified, permission-scoped monthly ministry schedule across all satellites, Cross Zones, and Church Levels.
+
 ## 2026-12-28 — Scalable Report Builder Event Scope Filtering & Legacy Event Scope Audit
 - **Feature**: Multi-Select `eventScopes` Filter in Report Builder & Admin Event Scope Audit
 - **Affected Modules**: Report Builder (`custom-builder-types.ts`, `custom-report-builder.ts`, `custom-builder-actions.ts`, `CustomReportBuilderWorkspace`), Documentation (`CHANGELOG.md`)

@@ -39,4 +39,9 @@ export const queryKeys = {
     all: ["configurations"] as const,
     reportBuilder: () => ["configurations", "reportBuilder"] as const,
   },
+  calendar: {
+    all: ["calendar"] as const,
+    month: (year: number, month: number) =>
+      ["calendar", "month", year, month] as const,
+  },
 } as const;

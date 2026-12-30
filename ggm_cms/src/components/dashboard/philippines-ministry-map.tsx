@@ -215,9 +215,13 @@ export function PhilippinesMinistryMap({
 
         {projectedChurches.map(({ church, pinX, pinY, labelX, labelY }) => {
           const shortName = church.name;
+          const mainSuffix = church.isMain ? " [MAIN]" : "";
           const countStr = String(church.totalPeople);
           const pillW = Math.max(
-            (shortName.length * 5.6 + countStr.length * 5.8 + 20) * scaleInv,
+            ((shortName.length + mainSuffix.length) * 5.6 +
+              countStr.length * 5.8 +
+              20) *
+              scaleInv,
             66 * scaleInv
           );
           const pillH = 20 * scaleInv;
@@ -261,7 +265,8 @@ export function PhilippinesMinistryMap({
                   style={{ fontSize: `${9.2 * scaleInv}px` }}
                   className="pointer-events-none fill-white font-semibold"
                 >
-                  {shortName} · {countStr}
+                  {shortName}
+                  {mainSuffix} · {countStr}
                 </text>
               </g>
             </g>

@@ -1,5 +1,6 @@
 import type { SpecialEventScope } from "@/types/attendance";
-import type { UserProfile, UserRole } from "@/types/auth";
+import type { CalendarScope } from "@/types/calendar";
+import { getUserRoles, type UserProfile, type UserRole } from "@/types/auth";
 import {
   isActionStepWithinEditWindow,
   type CrossZone,
@@ -13,6 +14,7 @@ const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
   admin: [
     "admin",
     "pastor",
+    "secretary",
     "level_pastor",
     "level_head",
     "cross_zone_leader",
@@ -26,6 +28,7 @@ const CREATABLE_ROLES_MAP: Record<UserRole, readonly UserRole[]> = {
     "leader",
     "usher",
   ],
+  secretary: [],
   level_pastor: ["leader"],
   level_head: ["leader"],
   cross_zone_leader: ["leader"],
@@ -52,12 +55,27 @@ export function canCreateAccountWithRole(
   return CREATABLE_ROLES_MAP[actorRole].includes(targetRole);
 }
 
+function resolveRolesInput(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): UserRole[] {
+  if (typeof roleOrProfile === "string") {
+    return [roleOrProfile];
+  }
+  return getUserRoles(roleOrProfile);
+}
+
 /**
- * Only Admin, Pastor, Level Pastor, Level Head, and Leader can create/edit/delete Cross Zone people.
- * Member has read-only access.
+ * Only Admin, Pastor, Level Pastor, Level Head, Cross Zone Leader, and Leader
+ * can create/edit/delete Cross Zone people.
+ * Member, Usher, and Secretary-only accounts cannot modify people records.
  */
-export function canModifyRecords(role: UserRole): boolean {
-  return role !== "member" && role !== "usher";
+export function canModifyRecords(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some(
+    (r) => r !== "member" && r !== "usher" && r !== "secretary"
+  );
 }
 
 export function isFullAccessRole(role: UserRole): boolean {
@@ -65,13 +83,16 @@ export function isFullAccessRole(role: UserRole): boolean {
 }
 
 export function canEditPeopleRecord(
-  profile: Pick<UserProfile, "role" | "assigned_cross_zone" | "assigned_level">,
+  profile: Pick<
+    UserProfile,
+    "role" | "roles" | "assigned_cross_zone" | "assigned_level"
+  >,
   _targetZone: CrossZone | null | undefined,
   _targetLevel: Level
 ): boolean {
   void _targetZone;
   void _targetLevel;
-  return profile.role !== "member" && profile.role !== "usher";
+  return canModifyRecords(profile);
 }
 
 export function canManageAccount(
@@ -109,6 +130,10 @@ export function canViewAuditLogs(role: UserRole): boolean {
 
 export function canManageChurches(role: UserRole): boolean {
   return role === "admin" || role === "pastor";
+}
+
+export function canSetMainChurch(role: UserRole): boolean {
+  return role === "admin";
 }
 
 export function canAssignCrossZoneLeader(role: UserRole): boolean {
@@ -237,8 +262,13 @@ export function canModifyActionStep(
   return isActionStepWithinEditWindow(step.created_at);
 }
 
-export function canViewReports(role: UserRole): boolean {
-  return role !== "member" && role !== "usher";
+export function canViewReports(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some(
+    (r) => r !== "member" && r !== "usher" && r !== "secretary"
+  );
 }
 
 /**
@@ -264,6 +294,48 @@ export function canCustomExport(role: UserRole): boolean {
     role === "level_pastor" ||
     role === "level_head"
   );
+}
+
+export function canViewCalendar(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some((r) => r !== "member");
+}
+
+export function canCreateCalendarEvent(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some((r) => r === "admin" || r === "secretary");
+}
+
+export function getAllowedCalendarScopes(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): CalendarScope[] {
+  if (canCreateCalendarEvent(roleOrProfile)) {
+    return ["Church-wide", "Satellite Church", "Cross Zone", "Church Level"];
+  }
+  return [];
+}
+
+export function canManageCalendarEvent(
+  profile: Pick<
+    UserProfile,
+    "role" | "roles" | "assigned_cross_zone" | "assigned_level"
+  > & { assigned_ministry?: UserProfile["assigned_ministry"] },
+  _scope: CalendarScope,
+  _ownerValue: string | null | undefined
+): boolean {
+  void _scope;
+  void _ownerValue;
+  return canCreateCalendarEvent(profile);
+}
+
+export function canManageCalendarPrograms(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  return canCreateCalendarEvent(roleOrProfile);
 }
 
 export function getReportScope(
@@ -316,4 +388,10 @@ export function getReportScope(
     lockedLevel: profile.assigned_level ?? null,
     scopeLabel: "Restricted",
   };
+}
+
+export function canCustomizeCalendarColors(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  return canCreateCalendarEvent(roleOrProfile);
 }

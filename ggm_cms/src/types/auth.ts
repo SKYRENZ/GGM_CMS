@@ -3,6 +3,7 @@ import type { CrossZone, Level } from "@/types/people";
 export const USER_ROLES = [
   "admin",
   "pastor",
+  "secretary",
   "level_pastor",
   "level_head",
   "cross_zone_leader",
@@ -19,6 +20,7 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const ACCOUNT_ROLES = [
   "admin",
   "pastor",
+  "secretary",
   "level_pastor",
   "level_head",
   "cross_zone_leader",
@@ -30,6 +32,7 @@ export type AccountRole = (typeof ACCOUNT_ROLES)[number];
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: "Admin",
   pastor: "Pastor",
+  secretary: "Secretary",
   level_pastor: "Level Pastor",
   level_head: "Level Head",
   cross_zone_leader: "Cross Zone Leader",
@@ -107,6 +110,7 @@ export interface UserProfile {
 const ROLE_PRIORITY: readonly UserRole[] = [
   "admin",
   "pastor",
+  "secretary",
   "level_pastor",
   "level_head",
   "cross_zone_leader",

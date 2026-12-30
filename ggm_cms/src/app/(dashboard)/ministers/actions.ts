@@ -169,9 +169,17 @@ export async function createMinisterAccountAction(
       .single();
 
     if (profileError || !profile) {
+      const msg = profileError?.message ?? "";
+      if (msg.includes("fk_profiles_role") || msg.includes("profiles_roles_check")) {
+        return {
+          success: false,
+          error:
+            "One or more selected roles are not yet registered in the database. Please apply the latest role migration (049) and retry.",
+        };
+      }
       return {
         success: false,
-        error: profileError?.message ?? "Failed to create profile record.",
+        error: msg || "Failed to create profile record.",
       };
     }
 
@@ -289,9 +297,17 @@ export async function updateMinisterAccountAction(
       .single();
 
     if (error || !updated) {
+      const msg = error?.message ?? "";
+      if (msg.includes("fk_profiles_role") || msg.includes("profiles_roles_check")) {
+        return {
+          success: false,
+          error:
+            "One or more selected roles are not yet registered in the database. Please apply the latest role migration (049) and retry.",
+        };
+      }
       return {
         success: false,
-        error: error?.message ?? "Failed to update account.",
+        error: msg || "Failed to update account.",
       };
     }
 

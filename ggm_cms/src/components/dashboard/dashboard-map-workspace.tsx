@@ -4,6 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { updateCrossZoneMapPositionAction } from "@/app/(dashboard)/cross-zones/actions";
 import { PhilippinesMinistryMap } from "@/components/dashboard/philippines-ministry-map";
+import { MainChurchBadge } from "@/components/churches/main-church-badge";
 import { Badge } from "@/components/ui/badge";
 import {
   ArrowLeft,
@@ -340,11 +341,12 @@ export function DashboardMapWorkspace({
                   All Churches
                 </Button>
                 <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                    <MapPin className="h-4 w-4 text-primary" />
-                    {selectedChurch.name}
+                  <CardTitle className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+                    <MapPin className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="truncate">{selectedChurch.name}</span>
+                    {selectedChurch.isMain && <MainChurchBadge />}
                   </CardTitle>
-                  <Badge variant="outline" className="text-[11px] tabular-nums">
+                  <Badge variant="outline" className="shrink-0 text-[11px] tabular-nums">
                     {selectedChurch.crossZoneCount} Zones
                   </Badge>
                 </div>
@@ -425,7 +427,10 @@ export function DashboardMapWorkspace({
                   className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-white px-3 py-2.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-150 hover:-translate-y-[1px] hover:border-blue-500/50 hover:shadow-[0_4px_12px_rgba(37,99,235,0.10)] dark:bg-muted/20 dark:shadow-none dark:hover:bg-muted/40"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{ch.name}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate text-sm font-semibold">{ch.name}</p>
+                      {ch.isMain && <MainChurchBadge />}
+                    </div>
                     <p className="text-[11px] text-muted-foreground">
                       {ch.crossZoneCount} Cross Zone
                       {ch.crossZoneCount === 1 ? "" : "s"}
@@ -460,8 +465,10 @@ export function DashboardMapWorkspace({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <Badge variant="secondary" className="text-[11px]">
-                      {selectedZone.churchName}
+                    <Badge variant="secondary" className="inline-flex items-center gap-1.5 text-[11px]">
+                      <span>{selectedZone.churchName}</span>
+                      {churchesState.find((c) => c.id === selectedZone.churchId)
+                        ?.isMain && <MainChurchBadge />}
                     </Badge>
                   </div>
                   <h2 className="mt-1.5 truncate text-lg font-bold">
