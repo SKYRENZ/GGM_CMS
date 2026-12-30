@@ -1879,29 +1879,73 @@ export function CalendarWorkspace({
               )}
 
               {fScope === "Church Level" && (
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="cal-levels"
-                    className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-                  >
-                    3. Church Levels
-                  </Label>
-                  <CalendarMultiSelect
-                    id="cal-levels"
-                    label="Church Levels"
-                    placeholder="Select one or more Church Levels..."
-                    options={authorizedLevels.map((lvl) => {
+                <div className="space-y-2 rounded-lg border border-border/80 bg-muted/20 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      3. Church Levels ({fLevels.length} selected)
+                    </Label>
+                    {authorizedLevels.length > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFLevels([...authorizedLevels])}
+                          className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                        >
+                          Select All
+                        </button>
+                        {fLevels.length > 0 && (
+                          <>
+                            <span className="text-border">|</span>
+                            <button
+                              type="button"
+                              onClick={() => setFLevels([])}
+                              className="text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {authorizedLevels.map((lvl) => {
+                      const selected = fLevels.includes(lvl);
                       const alias = getLevelDisplayLabel(lvl, colorConfig);
-                      return {
-                        id: lvl,
-                        label: alias,
-                        sublabel: alias !== lvl ? lvl : undefined,
-                      };
+                      const style = getCalendarColorStyle(
+                        colorConfig.churchLevels[lvl]?.color ?? "blue"
+                      );
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() =>
+                            setFLevels((prev) =>
+                              prev.includes(lvl)
+                                ? prev.filter((item) => item !== lvl)
+                                : [...prev, lvl]
+                            )
+                          }
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
+                            selected
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background text-foreground hover:bg-muted/60"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-2 w-2 rounded-full",
+                              selected ? "bg-primary-foreground" : style.dot
+                            )}
+                            style={selected ? undefined : style.dotStyle}
+                          />
+                          <span>{alias}</span>
+                        </button>
+                      );
                     })}
-                    selectedIds={fLevels}
-                    onChange={setFLevels}
-                    allowSelectAll={authorizedLevels.length > 1}
-                  />
+                  </div>
                 </div>
               )}
             </div>
