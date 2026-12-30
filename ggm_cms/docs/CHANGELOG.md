@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-30 — Calendar Filter & Sort
+- **Feature**: Compact `Filter & Sort` Popover / Bottom Sheet & Print Studio Sync
+- **Affected Modules**: Calendar (`CalendarFilterSort`, `CalendarWorkspace`, `CalendarPrintStudio`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Added `Filter & Sort` beside the month navigation (desktop popover, mobile bottom sheet with Apply/Clear All) supporting multi-select Churches, multi-select Church Levels, Program Types, dynamic Program Subtypes, and per-day sorting (`Earliest First`, `Latest First`, `Title A–Z`, `Title Z–A`, `Program Type`). Filters combine with `AND` across categories and `OR` within multi-selects over cached monthly events with zero extra Supabase requests, persist across month changes, show an empty-state banner when no events match, and sync with `CalendarPrintStudio`.
+- **Reason**: Let ministry leaders and secretaries quickly narrow and order dense monthly schedules on both screen and print without adding permanent filter rows.
+
+## 2026-12-30 — Optional Calendar Event Time (`is_all_day`)
+- **Feature**: All-Day / Time Not Specified Calendar Events
+- **Affected Modules**: Calendar (`050_calendar_optional_time.sql`, `src/types/calendar.ts`, `src/lib/supabase/calendar.ts`, `ResponsiveTimePicker`, `CalendarWorkspace`, `CalendarPrintStudio`, `calendar-pdf.ts`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
+- **Summary**: Added `is_all_day boolean NOT NULL DEFAULT false` on `calendar_events` (migration `050`). Defaulted new events in the Add/Edit wizard to `All-day / Time not specified` (hiding time fields), allowed optional Start/End Time when disabled (requiring both if either is provided and validating `End > Start` without auto-filling `9:00 AM`), and rendered `"Time not specified"` in Event Details/Day Panel while omitting placeholder times in Print Preview and PDF export.
+- **Reason**: Allow ministry leaders and secretaries to schedule events whose exact times are not yet finalized.
+
 ## 2026-12-30 — Multi-Role `fk_profiles_role` Fix & Normalized `profile_roles`
 - **Feature**: Seed `secretary` in `roles` Lookup & Atomic `profile_roles` Sync
 - **Affected Modules**: Auth & RBAC (`049_roles_seed_secretary_and_profile_roles.sql`, `src/app/(dashboard)/ministers/actions.ts`), Documentation (`ROLES_AND_PERMISSIONS.md`, `CHANGELOG.md`)

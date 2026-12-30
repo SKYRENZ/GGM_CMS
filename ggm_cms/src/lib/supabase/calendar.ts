@@ -15,7 +15,7 @@ import {
 const CALENDAR_COLORS_KEY = "calendar_color_settings";
 
 const CALENDAR_COLUMNS =
-  "id, title, description, venue, program_id, program_name, start_at, end_at, event_type, scope, owner_type, owner_id, satellite_church_id, cross_zone_name, ministry_level, recurrence_rule, metadata, created_by, created_at, updated_at";
+  "id, title, description, venue, program_id, program_name, start_at, end_at, is_all_day, event_type, scope, owner_type, owner_id, satellite_church_id, cross_zone_name, ministry_level, recurrence_rule, metadata, created_by, created_at, updated_at";
 
 const LEGACY_CALENDAR_COLUMNS =
   "id, title, description, start_at, end_at, event_type, scope, owner_type, owner_id, satellite_church_id, cross_zone_name, ministry_level, recurrence_rule, metadata, created_by, created_at, updated_at";
@@ -130,6 +130,7 @@ async function hydrateEventAssignments(
     return {
       ...ev,
       event_type: normalizeCalendarEventType(ev.event_type),
+      is_all_day: Boolean(ev.is_all_day),
       venue: ev.venue ?? null,
       program_id: ev.program_id ?? null,
       program_name: ev.program_name ?? null,
@@ -169,7 +170,8 @@ export async function getCalendarEventsForRange(
     if (
       error.message.includes("venue") ||
       error.message.includes("program_id") ||
-      error.message.includes("program_name")
+      error.message.includes("program_name") ||
+      error.message.includes("is_all_day")
     ) {
       const legacy = await supabase
         .from("calendar_events")
@@ -229,20 +231,39 @@ export async function getCalendarEventById(
   return hydrated[0] ?? null;
 }
 
-function buildTimestamps(date: string, startTime: string, endTime: string) {
-  const safeStart = startTime || "09:00";
-  const safeEnd = endTime || safeStart;
-  const startAt = new Date(`${date}T${safeStart}:00`);
-  const endAt = new Date(`${date}T${safeEnd}:00`);
+function buildTimestamps(
+  date: string,
+  startTime?: string | null,
+  endTime?: string | null,
+  isAllDay?: boolean
+) {
+  const s = (startTime ?? "").trim();
+  const e = (endTime ?? "").trim();
+  const untimed = Boolean(isAllDay) || (!s && !e);
+
+  if (!untimed && (!s || !e)) {
+    throw new Error(
+      "Please provide both Start Time and End Time, or enable Time not specified."
+    );
+  }
+
+  const startAt = untimed
+    ? new Date(`${date}T00:00:00`)
+    : new Date(`${date}T${s}:00`);
+  const endAt = untimed
+    ? new Date(`${date}T23:59:59`)
+    : new Date(`${date}T${e}:00`);
+
   if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime())) {
     throw new Error("Invalid event date or time.");
   }
-  if (endAt.getTime() < startAt.getTime()) {
+  if (!untimed && endAt.getTime() <= startAt.getTime()) {
     throw new Error("End time must be after start time.");
   }
   return {
     start_at: startAt.toISOString(),
     end_at: endAt.toISOString(),
+    is_all_day: untimed,
   };
 }
 
@@ -286,7 +307,12 @@ export async function createCalendarEvent(
   input: CalendarEventInput,
   createdBy: string
 ): Promise<CalendarEvent> {
-  const timestamps = buildTimestamps(input.date, input.startTime, input.endTime);
+  const timestamps = buildTimestamps(
+    input.date,
+    input.startTime,
+    input.endTime,
+    input.isAllDay
+  );
   const ownerType = calendarScopeToOwnerType(input.scope);
 
   const churchIds = Array.from(
@@ -347,6 +373,7 @@ export async function createCalendarEvent(
     .from("calendar_events")
     .insert({
       ...baseInsertPayload,
+      is_all_day: timestamps.is_all_day,
       venue: input.venue?.trim() || null,
       program_id: validProgramId,
       program_name: input.programName?.trim() || null,
@@ -357,7 +384,8 @@ export async function createCalendarEvent(
   if (
     error &&
     (error.message.toLowerCase().includes("venue") ||
-      error.message.toLowerCase().includes("program_"))
+      error.message.toLowerCase().includes("program_") ||
+      error.message.toLowerCase().includes("is_all_day"))
   ) {
     const legacyEventType =
       input.eventType === "Church Program"
@@ -400,7 +428,12 @@ export async function updateCalendarEvent(
   eventId: string,
   input: CalendarEventInput
 ): Promise<CalendarEvent> {
-  const timestamps = buildTimestamps(input.date, input.startTime, input.endTime);
+  const timestamps = buildTimestamps(
+    input.date,
+    input.startTime,
+    input.endTime,
+    input.isAllDay
+  );
   const ownerType = calendarScopeToOwnerType(input.scope);
 
   const churchIds = Array.from(
@@ -460,6 +493,7 @@ export async function updateCalendarEvent(
     .from("calendar_events")
     .update({
       ...baseUpdatePayload,
+      is_all_day: timestamps.is_all_day,
       venue: input.venue?.trim() || null,
       program_id: validProgramId,
       program_name: input.programName?.trim() || null,
@@ -471,7 +505,8 @@ export async function updateCalendarEvent(
   if (
     error &&
     (error.message.toLowerCase().includes("venue") ||
-      error.message.toLowerCase().includes("program_"))
+      error.message.toLowerCase().includes("program_") ||
+      error.message.toLowerCase().includes("is_all_day"))
   ) {
     const legacyEventType =
       input.eventType === "Church Program"

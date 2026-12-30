@@ -308,14 +308,16 @@ export function ResponsiveDatePicker({
 
 interface ResponsiveTimePickerProps {
   id?: string;
-  value: string; // HH:mm (24h)
+  value: string; // HH:mm (24h) or ""
   onChange: (nextTime: string) => void;
+  placeholder?: string;
 }
 
 export function ResponsiveTimePicker({
   id,
   value,
   onChange,
+  placeholder = "Select time...",
 }: ResponsiveTimePickerProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = React.useState(false);
@@ -342,7 +344,7 @@ export function ResponsiveTimePicker({
   }, [open, isMobile]);
 
   function openPicker() {
-    setTypedInput(formatTime12h(value));
+    setTypedInput(value.trim() ? formatTime12h(value) : "");
     setOpen(true);
   }
 
@@ -481,7 +483,14 @@ export function ResponsiveTimePicker({
         className="h-9 w-full justify-start gap-2 px-3 text-xs font-normal"
       >
         <Clock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate tabular-nums">{formatTime12h(value)}</span>
+        <span
+          className={cn(
+            "truncate tabular-nums",
+            !value.trim() && "text-muted-foreground"
+          )}
+        >
+          {value.trim() ? formatTime12h(value) : placeholder}
+        </span>
       </Button>
 
       {open && !isMobile && (

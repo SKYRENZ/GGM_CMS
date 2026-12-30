@@ -50,6 +50,7 @@ export interface CalendarEvent {
   venue: string | null;
   start_at: string;
   end_at: string;
+  is_all_day?: boolean;
   event_type: CalendarEventType;
   program_id?: string | null;
   program_name?: string | null;
@@ -74,8 +75,9 @@ export interface CalendarEventInput {
   description?: string | null;
   venue?: string | null;
   date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
+  startTime?: string | null; // HH:mm
+  endTime?: string | null; // HH:mm
+  isAllDay?: boolean;
   eventType: CalendarEventType;
   programId?: string | null;
   programName?: string | null;
