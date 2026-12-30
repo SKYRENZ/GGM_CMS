@@ -8,11 +8,7 @@ import {
   type CalendarColorId,
   type CalendarColorValue,
 } from "@/lib/calendar/colors";
-import {
-  CALENDAR_EVENT_TYPES,
-  type CalendarEvent,
-  type CalendarEventType,
-} from "@/types/calendar";
+import type { CalendarEvent } from "@/types/calendar";
 import { LEVELS } from "@/types/people";
 
 export type PrintPaperPreset = "A4" | "Letter" | "Legal" | "A3" | "Custom";
@@ -295,37 +291,11 @@ export async function generateCalendarPdf(options: {
       settings.showChurchName ? cursorY + 9.5 : cursorY + 7
     );
 
-    // Optional Legend on the right (Event Types + GGM Bagong Silang on row 1, Church Levels on row 2)
+    // Optional Legend on the right (GGM Bagong Silang MAIN + Church Levels)
     if (settings.showLegend) {
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(7);
-      let lx1 = widthMm - margin;
-      const bsLabel = "GGM Bagong Silang";
-      const bsRgb = settings.colorMode === "bw" ? BW_RGB : COLOR_RGB.red;
-      lx1 -= doc.getTextWidth(bsLabel);
-      doc.setTextColor(51, 65, 85);
-      doc.text(bsLabel, lx1, cursorY + 4);
-      lx1 -= 2.8;
-      doc.setFillColor(...bsRgb.dot);
-      doc.circle(lx1, cursorY + 3.2, 1.0, "F");
-      lx1 -= 4.0;
-
-      for (let i = CALENDAR_EVENT_TYPES.length - 1; i >= 0; i -= 1) {
-        const type = CALENDAR_EVENT_TYPES[i] as CalendarEventType;
-        const cId = colorConfig.eventTypes[type] ?? "slate";
-        const rgb =
-          settings.colorMode === "bw" ? BW_RGB : COLOR_RGB[cId] ?? COLOR_RGB.slate;
-        const tw = doc.getTextWidth(type);
-        lx1 -= tw;
-        doc.setTextColor(51, 65, 85);
-        doc.text(type, lx1, cursorY + 4);
-        lx1 -= 2.8;
-        doc.setFillColor(...rgb.dot);
-        doc.circle(lx1, cursorY + 3.2, 1.0, "F");
-        lx1 -= 4.0;
-      }
-
-      let lx2 = widthMm - margin;
+      doc.setFontSize(7.2);
+      let lx = widthMm - margin;
       for (let i = LEVELS.length - 1; i >= 0; i -= 1) {
         const lvl = LEVELS[i]!;
         const cVal = colorConfig.churchLevels[lvl]?.color ?? "blue";
@@ -333,14 +303,23 @@ export async function generateCalendarPdf(options: {
         const rgb =
           settings.colorMode === "bw" ? BW_RGB : resolvePdfRgb(cVal);
         const tw = doc.getTextWidth(lbl);
-        lx2 -= tw;
+        lx -= tw;
         doc.setTextColor(51, 65, 85);
-        doc.text(lbl, lx2, cursorY + 8.5);
-        lx2 -= 2.8;
+        doc.text(lbl, lx, cursorY + 7.5);
+        lx -= 2.8;
         doc.setFillColor(...rgb.dot);
-        doc.circle(lx2, cursorY + 7.7, 1.0, "F");
-        lx2 -= 4.0;
+        doc.circle(lx, cursorY + 6.7, 1.0, "F");
+        lx -= 4.0;
       }
+
+      const bsLabel = "GGM Bagong Silang (MAIN)";
+      const bsRgb = settings.colorMode === "bw" ? BW_RGB : COLOR_RGB.red;
+      lx -= doc.getTextWidth(bsLabel);
+      doc.setTextColor(51, 65, 85);
+      doc.text(bsLabel, lx, cursorY + 7.5);
+      lx -= 2.8;
+      doc.setFillColor(...bsRgb.dot);
+      doc.circle(lx, cursorY + 6.7, 1.0, "F");
     }
 
     cursorY += headerH;

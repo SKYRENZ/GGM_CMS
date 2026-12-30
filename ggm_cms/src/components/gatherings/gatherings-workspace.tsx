@@ -210,7 +210,7 @@ export function GatheringsWorkspace({
         }
         setIsLoading(false);
         const ageMs = Date.now() - cached.updatedAt;
-        if (!forceRefresh && ageMs < 60_000) {
+        if (!forceRefresh && ageMs < 5 * 60_000) {
           return;
         }
       } else {
@@ -286,12 +286,24 @@ export function GatheringsWorkspace({
         setIsLoading(false);
       } else {
         setPeople(initialPeople);
+        if (initialGatheringId) {
+          void idbSetCache(
+            IDB_CACHE_KEYS.gatherings(initialGatheringId, initialDate),
+            { people: initialPeople }
+          );
+        }
       }
     });
     return () => {
       active = false;
     };
-  }, [isSandboxMode, sandboxGatheringPeople, initialPeople]);
+  }, [
+    isSandboxMode,
+    sandboxGatheringPeople,
+    initialPeople,
+    initialGatheringId,
+    initialDate,
+  ]);
 
   const loadNotes = React.useCallback(async (gId: string) => {
     setIsLoadingNotes(true);

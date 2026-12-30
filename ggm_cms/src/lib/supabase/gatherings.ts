@@ -1019,12 +1019,20 @@ async function computeGatheringReportsData(
         : peopleQuery.eq("cross_zone", "__none__");
   }
 
+  let attendanceQuery = supabase
+    .from("gathering_attendance")
+    .select("gathering_id, person_id, gathering_date, is_first_time");
+
+  if (filters.year !== "all") {
+    attendanceQuery = attendanceQuery
+      .gte("gathering_date", `${filters.year}-01-01`)
+      .lte("gathering_date", `${filters.year}-12-31`);
+  }
+
   const [gatherings, peopleRes, attendanceRes] = await Promise.all([
     getGatherings(supabase),
     peopleQuery,
-    supabase
-      .from("gathering_attendance")
-      .select("gathering_id, person_id, gathering_date, is_first_time"),
+    attendanceQuery,
   ]);
 
   const peopleList = peopleRes.data ?? [];

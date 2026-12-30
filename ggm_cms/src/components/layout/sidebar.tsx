@@ -39,6 +39,7 @@ import { RolePreviewBanner } from "@/components/settings/role-preview-banner";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
 import { idbClearAllCaches } from "@/lib/offline/idb";
+import { recordNavigationTiming } from "@/lib/perf/logger";
 import type { RolePreviewState } from "@/lib/auth/preview";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 
@@ -554,6 +555,24 @@ export function DashboardShell({
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
+  const visitedRoutesRef = React.useRef<Set<string>>(new Set([pathname]));
+  const lastNavTimestampRef = React.useRef<number>(0);
+
+  React.useEffect(() => {
+    const now = performance.now();
+    const prevNav = lastNavTimestampRef.current;
+    const isWarm = visitedRoutesRef.current.has(pathname);
+    visitedRoutesRef.current.add(pathname);
+    if (prevNav > 0) {
+      recordNavigationTiming({
+        route: pathname,
+        label: pathname === "/" ? "Dashboard" : pathname,
+        navigationMs: Math.max(1, now - prevNav),
+        isWarm,
+      });
+    }
+    lastNavTimestampRef.current = now;
+  }, [pathname]);
 
   return (
     <TutorialProvider userId={profile?.id ?? "guest"} userRole={profile?.role}>

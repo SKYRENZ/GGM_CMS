@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import {
   keepPreviousData,
   useQuery,
@@ -46,8 +47,15 @@ import {
   type CalendarFilterSortState,
 } from "@/components/calendar/calendar-filter-sort";
 import { CalendarMultiSelect } from "@/components/calendar/calendar-multi-select";
-import { CalendarPrintStudio } from "@/components/calendar/calendar-print-studio";
 import { MainChurchBadge } from "@/components/churches/main-church-badge";
+
+const CalendarPrintStudio = dynamic(
+  () =>
+    import("@/components/calendar/calendar-print-studio").then(
+      (m) => m.CalendarPrintStudio
+    ),
+  { ssr: false }
+);
 import {
   AlertDialog,
   AlertDialogAction,
@@ -101,7 +109,6 @@ import {
   type UserProfile,
 } from "@/types/auth";
 import {
-  CALENDAR_EVENT_TYPES,
   calendarScopeToOwnerType,
   normalizeCalendarEventType,
   type CalendarEvent,
@@ -295,7 +302,12 @@ export function CalendarWorkspace({
     [churches]
   );
 
-  const queryKey = queryKeys.calendar.month(viewYear, viewMonth);
+  const calendarScopeKey = `${profile.id}:${profile.role}`;
+  const queryKey = queryKeys.calendar.month(
+    viewYear,
+    viewMonth,
+    calendarScopeKey
+  );
   const isInitialMonth = viewYear === initialYear && viewMonth === initialMonth;
 
   const { data: events = [], isFetching } = useQuery<CalendarEvent[]>({
@@ -309,8 +321,45 @@ export function CalendarWorkspace({
     },
     initialData: isInitialMonth ? initialEvents : undefined,
     placeholderData: keepPreviousData,
-    staleTime: 2 * 60 * 1000,
+    staleTime: 3 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
   });
+
+  // Quietly prefetch adjacent prev/next months on normal connections
+  React.useEffect(() => {
+    const conn = (
+      navigator as unknown as {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+    if (conn?.saveData || conn?.effectiveType === "2g") return;
+
+    const prevYear = viewMonth === 1 ? viewYear - 1 : viewYear;
+    const prevMonth = viewMonth === 1 ? 12 : viewMonth - 1;
+    const nextYear = viewMonth === 12 ? viewYear + 1 : viewYear;
+    const nextMonth = viewMonth === 12 ? 1 : viewMonth + 1;
+
+    const timer = setTimeout(() => {
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.calendar.month(prevYear, prevMonth, calendarScopeKey),
+        queryFn: async () => {
+          const res = await fetchCalendarEventsAction(prevYear, prevMonth);
+          return res.success && res.data ? res.data : [];
+        },
+        staleTime: 3 * 60 * 1000,
+      });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.calendar.month(nextYear, nextMonth, calendarScopeKey),
+        queryFn: async () => {
+          const res = await fetchCalendarEventsAction(nextYear, nextMonth);
+          return res.success && res.data ? res.data : [];
+        },
+        staleTime: 3 * 60 * 1000,
+      });
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [viewYear, viewMonth, calendarScopeKey, queryClient]);
 
   const filteredEvents = React.useMemo(() => {
     return events.filter((ev) => {
@@ -989,30 +1038,6 @@ export function CalendarWorkspace({
       {/* Interactive Legend Filter Bar + Customize Colors */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          {CALENDAR_EVENT_TYPES.map((type) => {
-            const style =
-              CALENDAR_COLOR_PALETTE[colorConfig.eventTypes[type] ?? "slate"];
-            const active = activeTypeFilter === type;
-            return (
-              <button
-                key={type}
-                type="button"
-                onClick={() =>
-                  setActiveTypeFilter((prev) => (prev === type ? null : type))
-                }
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all cursor-pointer",
-                  active
-                    ? "border-primary bg-primary/15 text-primary ring-1 ring-primary/40"
-                    : "border-border bg-card text-foreground hover:bg-muted/60"
-                )}
-              >
-                <span className={cn("h-2 w-2 rounded-full", style.dot)} />
-                <span>{type}</span>
-              </button>
-            );
-          })}
-
           <button
             type="button"
             onClick={() => setActiveBagongSilangFilter((prev) => !prev)}
@@ -1030,6 +1055,7 @@ export function CalendarWorkspace({
               )}
             />
             <span>GGM Bagong Silang</span>
+            <MainChurchBadge />
           </button>
 
           <span className="mx-0.5 hidden h-3.5 w-px bg-border sm:inline-block" />

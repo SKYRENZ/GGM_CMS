@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-30 — Diagnostics-Driven Cross Zones, Church Levels & Reports Optimization
+- **Feature**: SSR-to-IDB Cache Seeding, 5-Minute Freshness Window & Year-Scoped Gathering Attendance
+- **Affected Modules**: Cross Zones (`CrossZonesWorkspace`), Church Levels (`GatheringsWorkspace`), Reports (`src/lib/supabase/gatherings.ts`), Documentation (`CHANGELOG.md`)
+- **Summary**: Seeded IndexedDB cache on initial SSR mount in `CrossZonesWorkspace` and `GatheringsWorkspace` and extended the fresh-cache window from `1m` to `5m` so returning to initial views hits local cache instead of re-fetching. Scoped `gathering_attendance` in `computeGatheringReportsData()` to the selected `filters.year` instead of scanning all historical years.
+- **Reason**: Address `cross-zones:fetchPeople` (`1.6s–3.5s`), `gatherings:fetchWorkspace` (`1.8s–2.1s`), and `/reports/church-levels` (`23.7s` cold SSR) bottlenecks identified in Performance Diagnostics.
+
+## 2026-12-30 — Platform-Wide Performance Optimization & Diagnostics
+- **Feature**: Lazy-Loaded Admin/Print Bundles, Scoped Settings Queries, Calendar Prefetching & Extended Perf Diagnostics
+- **Affected Modules**: Settings (`settings/page.tsx`, `AdministrationWorkspace`, `AuditLogsWorkspace`), Calendar (`CalendarWorkspace`, `queryKeys.calendar`), Performance Monitor (`logger.ts`, `sidebar.tsx`), Documentation (`CHANGELOG.md`)
+- **Summary**: Lazy-loaded all 8 Administration sub-modules (`UsersManagement`, `ChurchManagementContent`, `BulkImportWizard`, `AuditLogsWorkspace`, `PerformanceMonitor`, `QrManagement`, `ReportBuilder`) and `CalendarPrintStudio` (`jspdf`) via `next/dynamic` to shrink initial route bundles. Scoped `settings/page.tsx` server queries so `getAuditLogs` only runs when `?section=administration&tab=audit-logs` is active (with on-demand client fallback in `AuditLogsWorkspace`). Scoped `queryKeys.calendar.month` by `userId:role` and added quiet adjacent-month prefetching on normal connections. Extended `PagePerfStat` and `formatDiagnosticsReport()` with `cold`/`warm` load mode, `navigationMs`, `skeletonMs`, and `backgroundRefreshMs`.
+- **Reason**: Reduce initial JS payload, eliminate unnecessary server queries on `/settings`, speed up Calendar month transitions, and surface cold vs. warm navigation timings in Performance Monitor.
+
 ## 2026-12-30 — Calendar Filter & Sort
 - **Feature**: Compact `Filter & Sort` Popover / Bottom Sheet & Print Studio Sync
 - **Affected Modules**: Calendar (`CalendarFilterSort`, `CalendarWorkspace`, `CalendarPrintStudio`), Documentation (`MODULE_REFERENCE.md`, `CHANGELOG.md`)
