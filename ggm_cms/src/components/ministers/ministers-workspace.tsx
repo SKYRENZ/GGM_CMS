@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  Loader2,
   Lock,
   Plus,
   RotateCcw,
@@ -48,11 +50,18 @@ import {
 } from "@/types/auth";
 import type { MinisterSummaryStats } from "@/lib/supabase/ministers";
 import { canManageAccount, getCreatableRoles } from "@/lib/auth/permissions";
+import { getUserRoles } from "@/types/auth";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import { fetchMinistersAction } from "@/app/(dashboard)/ministers/actions";
 import { IDB_CACHE_KEYS, idbGetCache, idbSetCache } from "@/lib/offline/idb";
-import { recordCacheAccess, trackClientQuery } from "@/lib/perf/logger";
+import {
+  recordCacheAccess,
+  recordDetailedApiPerf,
+  trackClientQuery,
+} from "@/lib/perf/logger";
 import { queryKeys } from "@/lib/queries/keys";
+
+const LARGE_MINISTER_DATASET_THRESHOLD = 500;
 
 interface MinistersWorkspaceProps {
   actorProfile: Pick<
@@ -94,12 +103,49 @@ export function MinistersWorkspace({
     "all"
   );
 
-  const [ministers, setMinisters] =
-    React.useState<UserProfile[]>(initialMinisters);
-  const [stats, setStats] = React.useState<MinisterSummaryStats>(initialStats);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const hasSkippedInitialFetch = React.useRef(false);
+  const queryClient = useQueryClient();
+  const baseQueryKey = queryKeys.ministers.list("base");
+
+  const { data: baseData, isFetching: isBaseFetching } = useQuery<{
+    ministers: UserProfile[];
+    stats: MinisterSummaryStats;
+  }>({
+    queryKey: baseQueryKey,
+    queryFn: async () => {
+      const cached = await idbGetCache<{
+        ministers: UserProfile[];
+        stats: MinisterSummaryStats;
+      }>(IDB_CACHE_KEYS.ministers);
+      const res = await trackClientQuery(
+        "ministers:fetch",
+        () => fetchMinistersAction({}),
+        { supabaseCalls: 2 }
+      );
+      if (!res.success || !res.data) {
+        if (cached?.data) return cached.data;
+        throw new Error(res.error ?? "Failed to fetch ministers.");
+      }
+      void idbSetCache(IDB_CACHE_KEYS.ministers, res.data);
+      return res.data;
+    },
+    initialData: { ministers: initialMinisters, stats: initialStats },
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const baseMinisters = React.useMemo(
+    () => baseData?.ministers ?? initialMinisters,
+    [baseData?.ministers, initialMinisters]
+  );
+  const stats = baseData?.stats ?? initialStats;
+  const isLargeDataset = baseMinisters.length >= LARGE_MINISTER_DATASET_THRESHOLD;
+
+  const [serverSearchResults, setServerSearchResults] = React.useState<
+    UserProfile[] | null
+  >(null);
+  const [isSearchingServer, setIsSearchingServer] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const searchRequestIdRef = React.useRef(0);
 
   const [isFormOpen, setIsFormOpen] = React.useState(false);
   const [editingMinister, setEditingMinister] =
@@ -109,67 +155,106 @@ export function MinistersWorkspace({
   const [statusMinister, setStatusMinister] =
     React.useState<UserProfile | null>(null);
 
+  // 300ms debounce for server-side search fallback on large datasets
   React.useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput);
-    }, 250);
+    }, 300);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const loadMinisters = React.useCallback(async () => {
-    const cacheKey = `${IDB_CACHE_KEYS.ministers}:${debouncedSearch}:${zoneFilter}:${ministryFilter}:${roleFilter}:${statusFilter}`;
-    const cached = await idbGetCache<{
-      ministers: UserProfile[];
-      stats: MinisterSummaryStats;
-    }>(cacheKey);
-    if (cached?.data) {
-      recordCacheAccess(true, "ministers:list");
-      setMinisters(cached.data.ministers);
-      setStats(cached.data.stats);
-      setIsLoading(false);
-    } else {
-      recordCacheAccess(false, "ministers:list");
-      setIsLoading(true);
-    }
-
-    const result = await trackClientQuery(
-      "ministers:fetch",
-      () =>
-        fetchMinistersAction({
-          search: debouncedSearch,
-          cross_zone: zoneFilter,
-          ministry: ministryFilter,
-          role: roleFilter,
-          status: statusFilter,
-        }),
-      { supabaseCalls: 2 }
-    );
-
-    if (!result.success || !result.data) {
-      const msg = result.error ?? "Failed to fetch ministers.";
-      setErrorMessage(msg);
-      toast.error(msg);
-      setIsLoading(false);
-      return;
-    }
-
-    setErrorMessage(null);
-    setMinisters(result.data.ministers);
-    setStats(result.data.stats);
-    setIsLoading(false);
-    void idbSetCache(cacheKey, result.data);
-  }, [debouncedSearch, zoneFilter, ministryFilter, roleFilter, statusFilter]);
+  // Cache-first instant local filtering when the authorized list is cached
+  const locallyFilteredMinisters = React.useMemo(() => {
+    const term = searchInput.trim().toLowerCase();
+    return baseMinisters.filter((m) => {
+      if (zoneFilter !== "all" && m.assigned_cross_zone !== zoneFilter) {
+        return false;
+      }
+      if (ministryFilter !== "all" && m.assigned_ministry !== ministryFilter) {
+        return false;
+      }
+      if (roleFilter !== "all" && !getUserRoles(m).includes(roleFilter)) {
+        return false;
+      }
+      if (statusFilter !== "all" && m.status !== statusFilter) {
+        return false;
+      }
+      if (term) {
+        const haystack = [
+          m.full_name,
+          m.username,
+          m.mobile_number,
+          m.position_title,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(term)) return false;
+      }
+      return true;
+    });
+  }, [
+    baseMinisters,
+    searchInput,
+    zoneFilter,
+    ministryFilter,
+    roleFilter,
+    statusFilter,
+  ]);
 
   React.useEffect(() => {
-    if (!hasSkippedInitialFetch.current) {
-      hasSkippedInitialFetch.current = true;
+    if (isLargeDataset) return;
+    const hasFilter =
+      searchInput.trim().length > 0 ||
+      zoneFilter !== "all" ||
+      ministryFilter !== "all" ||
+      roleFilter !== "all" ||
+      statusFilter !== "all";
+    if (!hasFilter) return;
+
+    recordCacheAccess(true, "ministers:search");
+    recordDetailedApiPerf({
+      name: "ministers:search",
+      kind: "query",
+      durationMs: 0.2,
+      supabaseCalls: 0,
+      supabaseTimeMs: 0,
+      appProcessingMs: 0.2,
+      stepDetails: [
+        {
+          name: "Local Cache Filter",
+          durationMs: 0.2,
+          rowsReturned: locallyFilteredMinisters.length,
+          rowsProcessed: baseMinisters.length,
+          cacheStatus: "hit",
+        },
+      ],
+    });
+  }, [
+    isLargeDataset,
+    searchInput,
+    zoneFilter,
+    ministryFilter,
+    roleFilter,
+    statusFilter,
+    locallyFilteredMinisters.length,
+    baseMinisters.length,
+  ]);
+
+  // Server-side search fallback only for large datasets (>= 500 records)
+  React.useEffect(() => {
+    if (!isLargeDataset) {
       return;
     }
 
+    const reqId = ++searchRequestIdRef.current;
     let cancelled = false;
 
-    async function run() {
-      const result = await fetchMinistersAction({
+    async function runServerSearch() {
+      const started = performance.now();
+      setIsSearchingServer(true);
+      recordCacheAccess(false, "ministers:search");
+      const res = await fetchMinistersAction({
         search: debouncedSearch,
         cross_zone: zoneFilter,
         ministry: ministryFilter,
@@ -177,27 +262,60 @@ export function MinistersWorkspace({
         status: statusFilter,
       });
 
-      if (cancelled) return;
+      if (cancelled || reqId !== searchRequestIdRef.current) return;
+      setIsSearchingServer(false);
 
-      if (!result.success || !result.data) {
-        const msg = result.error ?? "Failed to fetch ministers.";
+      if (!res.success || !res.data) {
+        const msg = res.error ?? "Failed to fetch ministers.";
         setErrorMessage(msg);
         toast.error(msg);
-        setIsLoading(false);
         return;
       }
 
       setErrorMessage(null);
-      setMinisters(result.data.ministers);
-      setStats(result.data.stats);
-      setIsLoading(false);
+      setServerSearchResults(res.data.ministers);
+      const totalMs = performance.now() - started;
+      recordDetailedApiPerf({
+        name: "ministers:search",
+        kind: "query",
+        durationMs: totalMs,
+        supabaseCalls: 2,
+        supabaseTimeMs: totalMs,
+        appProcessingMs: 0,
+        stepDetails: [
+          {
+            name: "Supabase Search Query",
+            durationMs: totalMs,
+            rowsReturned: res.data.ministers.length,
+            rowsProcessed: res.data.ministers.length,
+            cacheStatus: "miss",
+          },
+        ],
+      });
     }
 
-    run();
+    void runServerSearch();
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, zoneFilter, ministryFilter, roleFilter, statusFilter]);
+  }, [
+    isLargeDataset,
+    debouncedSearch,
+    zoneFilter,
+    ministryFilter,
+    roleFilter,
+    statusFilter,
+  ]);
+
+  const ministers =
+    isLargeDataset && serverSearchResults !== null
+      ? serverSearchResults
+      : locallyFilteredMinisters;
+  const isLoading = isSearchingServer || (isBaseFetching && ministers.length === 0);
+
+  const loadMinisters = React.useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.ministers.all });
+  }, [queryClient]);
 
   const canCreateAny = getCreatableRoles(actorProfile.role).length > 0;
   const canEditMinister = React.useCallback(
@@ -394,8 +512,11 @@ export function MinistersWorkspace({
             placeholder="Search by name, username, mobile, or title..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            className="pl-9"
+            className="pl-9 pr-8"
           />
+          {isSearchingServer && (
+            <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-muted-foreground" />
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

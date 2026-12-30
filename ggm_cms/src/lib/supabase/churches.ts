@@ -8,8 +8,10 @@ import type {
 
 const CHURCH_COLUMNS_LEGACY =
   "id, name, location, is_active, created_at, updated_at";
-const CHURCH_COLUMNS =
+const CHURCH_COLUMNS_NO_MAIN =
   "id, name, location, map_x, map_y, theme_color, is_active, created_at, updated_at";
+const CHURCH_COLUMNS =
+  "id, name, location, map_x, map_y, theme_color, is_main, is_active, created_at, updated_at";
 const ZONE_COLUMNS_LEGACY =
   "id, name, satellite_church_id, sort_order, is_active, created_at, updated_at";
 const ZONE_COLUMNS_NO_MAP =
@@ -22,6 +24,7 @@ const FALLBACK_CHURCH_STRUCTURE: SatelliteChurchWithZones[] = [
     id: "fallback-bagong-silang",
     name: "GGM Bagong Silang",
     location: "Bagong Silang, Caloocan",
+    is_main: true,
     is_active: true,
     created_at: "",
     updated_at: "",
@@ -140,16 +143,30 @@ export async function getSatelliteChurchesWithZones(
 
   let churches = primaryChurchesRes.data as SatelliteChurch[] | null;
   let cErr = primaryChurchesRes.error;
-  if (cErr && (cErr.message.includes("map_x") || cErr.message.includes("theme_color"))) {
+  if (
+    cErr &&
+    (cErr.message.includes("is_main") ||
+      cErr.message.includes("map_x") ||
+      cErr.message.includes("theme_color"))
+  ) {
+    const fallbackCols = cErr.message.includes("is_main") &&
+      !cErr.message.includes("map_x") &&
+      !cErr.message.includes("theme_color")
+      ? CHURCH_COLUMNS_NO_MAIN
+      : CHURCH_COLUMNS_LEGACY;
     let legacyChurchesQuery = supabase
       .from("satellite_churches")
-      .select(CHURCH_COLUMNS_LEGACY)
+      .select(fallbackCols)
       .order("name", { ascending: true });
     if (!options.includeArchived) {
       legacyChurchesQuery = legacyChurchesQuery.eq("is_active", true);
     }
     const legacyChRes = await legacyChurchesQuery;
-    churches = legacyChRes.data as SatelliteChurch[] | null;
+    churches = (legacyChRes.data as SatelliteChurch[] | null)?.map((c) => ({
+      ...c,
+      is_main:
+        c.is_main ?? c.name.trim().toLowerCase() === "ggm bagong silang",
+    })) ?? null;
     cErr = legacyChRes.error;
   }
 
@@ -308,6 +325,36 @@ export async function updateSatelliteChurch(
 
   if (error) {
     throw new Error(`Failed to update satellite church: ${error.message}`);
+  }
+  return data as SatelliteChurch;
+}
+
+export async function setMainSatelliteChurch(
+  supabase: SupabaseClient,
+  id: string
+): Promise<SatelliteChurch> {
+  // Clear existing main church designation first so unique index is satisfied
+  const { error: clearError } = await supabase
+    .from("satellite_churches")
+    .update({ is_main: false })
+    .eq("is_main", true)
+    .neq("id", id);
+
+  if (clearError) {
+    throw new Error(
+      `Failed to update previous main church designation: ${clearError.message}`
+    );
+  }
+
+  const { data, error } = await supabase
+    .from("satellite_churches")
+    .update({ is_main: true })
+    .eq("id", id)
+    .select(CHURCH_COLUMNS)
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to set main church: ${error.message}`);
   }
   return data as SatelliteChurch;
 }

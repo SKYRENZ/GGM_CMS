@@ -79,6 +79,10 @@
 
 ---
 
+- **Calendar Events (`calendar_events` & `calendar_programs`)**:
+  - Monthly range queries (`getCalendarEventsForRange`) using `start_at` / `end_at` indexes.
+  - Calendar CRUD, Calendar Programs management, and Calendar Legend customization are restricted to **`admin` and `secretary` only** in both Server Actions (`canCreateCalendarEvent`, `canManageCalendarEvent`, `canManageCalendarPrograms`, `canCustomizeCalendarColors`) and Supabase RLS (`public.can_manage_calendar_event`); all other authenticated roles (`pastor`, `level_pastor`, `level_head`, `cross_zone_leader`, `leader`, `usher`) are **View & Print only**. Only `admin` may assign or remove the `secretary` role, and `secretary` does not inherit Admin permissions.
+
 ## 6. Notification Rules
 
 - Support **PWA Push Notifications** and the in-app **Notification Center**.

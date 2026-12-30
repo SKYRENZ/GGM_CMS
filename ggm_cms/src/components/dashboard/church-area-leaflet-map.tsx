@@ -5,6 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useTheme } from "next-themes";
 import { ArrowLeft, Check, Pencil, RotateCcw, X } from "lucide-react";
+import { MainChurchBadge } from "@/components/churches/main-church-badge";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -355,9 +356,12 @@ export function ChurchAreaLeafletMap({
             Philippines
           </Button>
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-white">
-              {church.name}
-            </p>
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-xs font-semibold text-white">
+                {church.name}
+              </p>
+              {church.isMain && <MainChurchBadge />}
+            </div>
             {church.location && (
               <p className="truncate text-[10px] text-slate-400">
                 {church.location}

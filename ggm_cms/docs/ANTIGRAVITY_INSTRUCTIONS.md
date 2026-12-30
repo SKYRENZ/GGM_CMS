@@ -18,7 +18,8 @@
 - **Prioritize Business Rules Over Code Assumptions**:
   - Never assume a `Member` needs a login account. Member creation must **only** create a `people` row.
   - Never auto-enroll someone into a **Church Level** (`gatherings`) based on their `level` (`Youth`, `Kids`, etc.). `Personal Level ≠ Church Level Membership`.
-  - Never expose `Edit Pins`, `Users / Accounts & Roles`, or `Reopen Closed Event` to unauthorized roles.
+  - Never expose `Edit Pins`, `Users / Accounts & Roles`, `Secretary` role assignment, or `Reopen Closed Event` to unauthorized roles.
+  - Restrict Calendar event CRUD, program management, and legend customization to `admin` and `secretary` only; all other authenticated roles are View & Print only.
 - **Preserve Ministry Workflows**:
   - Keep **Cross Zones** as the primary discipleship hub (`Database` → `Action Steps` → `Monthly Summary`).
   - Keep **Reports** people-focused (`Metric → Event → Breakdown → Names`).

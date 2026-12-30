@@ -1142,6 +1142,7 @@ export function CrossZonesWorkspace({
           open={isChurchManagementOpen}
           onOpenChange={setIsChurchManagementOpen}
           onChanged={refreshChurchesAndCounts}
+          userRole={userRole}
         />
       )}
 

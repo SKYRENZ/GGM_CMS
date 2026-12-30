@@ -166,7 +166,21 @@
 
 ---
 
-## 11. Domain Glossary
+## 11. Calendar (`/calendar`)
+- **Purpose**: Responsive monthly ministry calendar for scheduling Sunday Services, Church Level Gatherings, Cross Zone Activities, Special Events, and other church activities.
+- **Features**:
+  - Viewport-fitted Sunday–Saturday grid with Month/Year header, Prev/Next/Today navigation, **Print Calendar**, and `+ Add Event`.
+  - Guided 2-step Add/Edit Event wizard (`Step 1 of 2`: Event Type, database-driven `calendar_programs` with Add/Manage, and Scope/Assignment; `Step 2 of 2`: Title prefilled from program, Date, Start/End Time, optional Venue, and Description) with sticky Back/Next footer and state preservation.
+  - Title-only event pills in month cells with `+ More` overflow on desktop/tablet and compact dot indicators on mobile; start/end times and optional **Venue** appear in Day Panel, Event Details, Edit Event, and Print Studio (when enabled).
+  - Multi-Satellite Church and multi-Church Level selection via portaled, responsive searchable `CalendarMultiSelect` (desktop collision-aware popover with keyboard navigation + mobile bottom sheet with sticky Apply button), restricted to authorized churches/levels.
+  - Church Level legend customization (display aliases like `IAM`, `JGEN`, `MOVE`, `KIDSTORY` and full-spectrum HEX/RGB + preset color picker via `CalendarColorPicker`) persisted in `app_settings.calendar_color_settings`; `GGM Bagong Silang` church-scoped events use fixed `red` across Calendar, Legend, Event Details, Print Preview, and PDF export; multi-level events render a neutral `slate` indicator in cells and individual level-colored badges in details. Single `is_main` church events display `Main Church` / `Assigned Church`, non-main single churches display `Satellite Church` / `Assigned Satellite Church`, and multi-church events display `Assigned Churches`.
+  - Date cell click opens a floating dialog (desktop/tablet) or bottom sheet (mobile) listing events for that date with `+ Add Event`.
+  - Event Details modal with View, Edit, and Delete (with confirmation), with Calendar CRUD, Program management, and Legend customization restricted to `Admin` and `Secretary` (enforced via `canManageCalendarEvent`, `canManageCalendarPrograms`, `canCustomizeCalendarColors`, and Supabase RLS); all other authenticated roles (`Pastor`, `Level Pastor`, `Level Head`, `Cross Zone Leader`, `Leader`, `Usher`) are View & Print only.
+  - Month-range fetching via `getCalendarEventsForRange()` + TanStack Query caching (`queryKeys.calendar.month`) and optimistic create/update/delete with rollback.
+- **Data Ownership**: `calendar_events` (`scope`, `owner_type`, `owner_id`, `venue`, `satellite_church_id`, `cross_zone_name`, `ministry_level`, `recurrence_rule`, `metadata`), `calendar_event_churches` (`event_id`, `church_id`), and `calendar_event_levels` (`event_id`, `ministry_level`).
+- **Main Church Designation**: `satellite_churches.is_main` (enforced unique when `true` via `idx_satellite_churches_single_main`, initially **GGM Bagong Silang**) renders a compact `MAIN` badge across Satellite Church lists, Church Management (Admin-only `Set Main` control via `canSetMainChurch`), Calendar church selection/event details, and the Dashboard Ministry Map.
+
+## 12. Domain Glossary
 
 - **Cross Zone**: A primary ministry territory/cell network (e.g., *Bethel*, *Mt. Moriah*, *Ephraim*) belonging to a Satellite Church, led by a Cross Zone Leader.
 - **Church Level**: A ministry-specific congregation/age-group database (`Adult & Young Adult`, `Singles`, `Youth`, `Bridging`, `Kids`) with manually managed membership.

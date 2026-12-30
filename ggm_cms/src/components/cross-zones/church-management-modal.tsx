@@ -44,10 +44,13 @@ import {
   fetchChurchesWithZonesAction,
   fetchCrossZoneImpactAction,
   fetchCrossZoneLeaderCandidatesAction,
+  setMainChurchAction,
   transferCrossZoneAction,
   updateChurchAction,
   updateCrossZoneAction,
 } from "@/app/(dashboard)/cross-zones/actions";
+import { MainChurchBadge } from "@/components/churches/main-church-badge";
+import { canSetMainChurch } from "@/lib/auth/permissions";
 import type { CrossZoneLeaderCandidate } from "@/lib/supabase/churches";
 import { ROLE_LABELS, type UserRole } from "@/types/auth";
 import type {
@@ -60,12 +63,14 @@ interface ChurchManagementModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChanged: () => Promise<void> | void;
+  userRole?: UserRole;
 }
 
 export function ChurchManagementModal({
   open,
   onOpenChange,
   onChanged,
+  userRole,
 }: ChurchManagementModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -80,7 +85,11 @@ export function ChurchManagementModal({
             transfer, archive, restore, or delete Cross Zones.
           </DialogDescription>
         </DialogHeader>
-        <ChurchManagementContent open={open} onChanged={onChanged} />
+        <ChurchManagementContent
+          open={open}
+          onChanged={onChanged}
+          userRole={userRole}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -90,12 +99,14 @@ interface ChurchManagementContentProps {
   open?: boolean;
   activeSection?: "churches" | "zones";
   onChanged?: () => Promise<void> | void;
+  userRole?: UserRole;
 }
 
 export function ChurchManagementContent({
   open = true,
   activeSection,
   onChanged,
+  userRole = "pastor",
 }: ChurchManagementContentProps) {
   const [internalTab, setInternalTab] = React.useState<"churches" | "zones">(
     activeSection ?? "churches"
@@ -298,6 +309,19 @@ export function ChurchManagementContent({
     toast.success(
       nextActive ? `Restored ${church.name}.` : `Archived ${church.name}.`
     );
+    await refreshData();
+    await onChanged?.();
+  }
+
+  async function handleSetMainChurch(church: SatelliteChurchWithZones) {
+    setIsBusy(true);
+    const res = await setMainChurchAction(church.id);
+    setIsBusy(false);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to update main church designation.");
+      return;
+    }
+    toast.success(`${church.name} is now designated as the Main Church.`);
     await refreshData();
     await onChanged?.();
   }
@@ -530,6 +554,7 @@ export function ChurchManagementContent({
                           <span className="text-sm font-semibold">
                             {church.name}
                           </span>
+                          {church.is_main && <MainChurchBadge />}
                           {!church.is_active && (
                             <Badge variant="outline" className="text-[11px]">
                               Archived
@@ -570,6 +595,20 @@ export function ChurchManagementContent({
                         </>
                       ) : (
                         <>
+                          {canSetMainChurch(userRole) &&
+                            church.is_active &&
+                            !church.is_main && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={() => void handleSetMainChurch(church)}
+                                title="Set as Main Church"
+                              >
+                                Set Main
+                              </Button>
+                            )}
                           <Button
                             type="button"
                             variant="outline"

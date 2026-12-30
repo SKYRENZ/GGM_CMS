@@ -154,7 +154,17 @@
 
 ---
 
-### 8. Member (`member` — No System Account)
+### 8. Secretary (`secretary`)
+- **Purpose**: Dedicated Calendar administrator responsible for managing church schedules, Calendar programs, and legend styling.
+- **Authority Level**: Calendar-only administrative control; does **not** inherit Admin, Pastor, or ministry-database permissions.
+- **Visibility Scope**: Calendar (view, print, create, edit, delete events; manage programs; customize legend colors).
+- **Allowed Actions**: View Calendar, Print Calendar, Create/Edit/Delete Calendar Events across all scopes, Add/Rename/Archive Calendar Programs, Customize Calendar Legend labels and colors.
+- **Restricted Actions**: Cannot access Admin-only tools (`Users / Accounts & Roles`, `Role Preview`, `Churches & Zones Management`, `Audit Logs`), cannot view/edit Reports, cannot modify People/Cross Zone/Church Level records, and cannot assign/remove roles.
+- **Account Requirements**: System account assigned/removed **only by Admin**. Multi-role assignments (e.g., `Secretary + Leader` or `Pastor + Secretary`) are stored in `profiles.roles` and normalized in `profile_roles` (`profile_id`, `role_id`), with `profiles.role` holding the primary role in `public.roles` (`fk_profiles_role`), resolving unioned Calendar + ministry permissions without ever elevating to `Admin`.
+
+---
+
+### 9. Member (`member` — No System Account)
 - **Purpose**: Represents a church member in the **People** database (`status = "Member"`).
 - **Ministry Responsibility**: Participates in Cross Zone life, discipleship, and Sunday/Level gatherings; does **not** hold administrative or system login access by default.
 - **Authority Level**: None (Data record only; if a legacy account exists, read-only `View Only`).
@@ -169,25 +179,27 @@
 
 ## 3. Module Permission Matrix
 
-| Module / Capability | Admin | Pastor | Level Pastor | Level Head | Cross Zone Leader | Leader | Usher | Member |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Dashboard Map (View)** | All | All | All | All | All | All | All | Read-only |
-| **Dashboard Map (`Edit Pins`)** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Cross Zones — View & Search** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Cross Zones — Add / Edit Person** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Cross Zones — Action Steps (30d)** | ✅ (No lock) | ✅ (No lock) | ✅ (30d) | ✅ (30d) | ✅ (30d) | ✅ (30d) | ❌ | ❌ |
-| **Cross Zones — Monthly Summary** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Church Levels — View & Manage** | All Levels | All Levels | Assigned Level | Assigned Level | View | View | ❌ | ❌ |
-| **Attendance — View & Mark / QR** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Attendance — Sunday / Gatherings** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Attendance — Special Events** | All Scopes | All Scopes | Assigned Level | Assigned Level | Assigned Zone | ❌ | ❌ | ❌ |
-| **Attendance — Reopen / Delete Event** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Reports — View & Drill-Down** | All Data | All Data | Assigned Level | Assigned Level | Assigned Zone | Assigned Zone | ❌ | ❌ |
-| **Bulk Import People** | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Ministers & Workers** | ✅ | ✅ | Scoped | Scoped | Scoped | ❌ | ❌ | ❌ |
-| **Accounts & Roles (`/users`)** | ✅ (All) | Promote | `leader` (Level) | `leader` (Level) | `leader` (Zone) | ❌ | ❌ | ❌ |
-| **Audit Logs (`/audit-logs`)** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **Churches & Zone Management** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Module / Capability | Admin | Pastor | Secretary | Level Pastor | Level Head | Cross Zone Leader | Leader | Usher | Member |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Dashboard Map (View)** | All | All | Read-only | All | All | All | All | All | Read-only |
+| **Dashboard Map (`Edit Pins`)** | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Cross Zones — View & Search** | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| **Cross Zones — Add / Edit Person** | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| **Cross Zones — Action Steps (30d)** | ✅ (No lock) | ✅ (No lock) | ❌ | ✅ (30d) | ✅ (30d) | ✅ (30d) | ✅ (30d) | ❌ | ❌ |
+| **Cross Zones — Monthly Summary** | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| **Church Levels — View & Manage** | All Levels | All Levels | ❌ | Assigned Level | Assigned Level | View | View | ❌ | ❌ |
+| **Attendance — View & Mark / QR** | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Attendance — Sunday / Gatherings** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Attendance — Special Events** | All Scopes | All Scopes | ❌ | Assigned Level | Assigned Level | Assigned Zone | ❌ | ❌ | ❌ |
+| **Attendance — Reopen / Delete Event** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Calendar — View & Print** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Calendar — Create / Edit / Delete / Programs / Legend** | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Reports — View & Drill-Down** | All Data | All Data | ❌ | Assigned Satellite | Assigned Satellite | Assigned Zone | Assigned Zone | ❌ | ❌ |
+| **Bulk Import People** | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **Ministers & Workers** | ✅ | ✅ | ❌ | Scoped | Scoped | Scoped | ❌ | ❌ | ❌ |
+| **Accounts & Roles (`/users`)** | ✅ (All) | Promote | ❌ | `leader` (Level) | `leader` (Level) | `leader` (Zone) | ❌ | ❌ | ❌ |
+| **Audit Logs (`/audit-logs`)** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Churches & Zone Management** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ---
 

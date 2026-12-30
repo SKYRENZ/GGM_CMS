@@ -207,7 +207,10 @@ export function AdministrationWorkspace({
         {activeTab === "churches" && (
           <Card>
             <CardContent className="p-4 sm:p-6">
-              <ChurchManagementContent activeSection="churches" />
+              <ChurchManagementContent
+                activeSection="churches"
+                userRole={isAdmin ? "admin" : "pastor"}
+              />
             </CardContent>
           </Card>
         )}
@@ -215,7 +218,10 @@ export function AdministrationWorkspace({
         {activeTab === "cross-zones" && (
           <Card>
             <CardContent className="p-4 sm:p-6">
-              <ChurchManagementContent activeSection="zones" />
+              <ChurchManagementContent
+                activeSection="zones"
+                userRole={isAdmin ? "admin" : "pastor"}
+              />
             </CardContent>
           </Card>
         )}

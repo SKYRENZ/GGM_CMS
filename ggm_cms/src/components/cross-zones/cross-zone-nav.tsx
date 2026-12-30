@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2, MapPin, Settings2 } from "lucide-react";
+import { MainChurchBadge } from "@/components/churches/main-church-badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CrossZone, SatelliteChurchWithZones } from "@/types/people";
@@ -54,6 +55,7 @@ export function CrossZoneNav({
               <div className="flex items-center gap-1 px-1 text-[11px] font-semibold text-muted-foreground">
                 <Building2 className="h-3 w-3 shrink-0" />
                 <span className="whitespace-nowrap">{church.name}</span>
+                {church.is_main && <MainChurchBadge />}
               </div>
               {church.cross_zones.length === 0 ? (
                 <span className="px-2 py-1 text-xs italic text-muted-foreground">
@@ -125,10 +127,11 @@ export function CrossZoneNav({
           >
             {churches.map((church) => (
               <div key={church.id} className="space-y-1">
-                <div className="flex items-center justify-between px-2 py-0.5">
+                <div className="flex items-center justify-between gap-1 px-2 py-0.5">
                   <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     {church.name}
                   </span>
+                  {church.is_main && <MainChurchBadge />}
                 </div>
 
                 {church.cross_zones.length === 0 ? (
