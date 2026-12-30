@@ -2138,22 +2138,40 @@ export function CalendarWorkspace({
             <div className="space-y-4 overflow-y-auto py-4">
               <div className="space-y-1.5">
                 <Label>Church Level</Label>
-                <Select
-                  value={selectedColorTarget}
-                  onValueChange={(val) => setSelectedColorTarget(val as Level)}
-                  disabled={!isFullColorAdmin && authorizedLevels.length <= 1}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {authorizedLevels.map((lvl) => (
-                      <SelectItem key={lvl} value={lvl}>
-                        {lvl}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex flex-wrap gap-1.5">
+                  {authorizedLevels.map((lvl) => {
+                    const selected = selectedColorTarget === lvl;
+                    const lvlStyle = getCalendarColorStyle(
+                      draftColors.churchLevels[lvl]?.color ?? "blue"
+                    );
+                    const disabled =
+                      !isFullColorAdmin && authorizedLevels.length <= 1;
+                    return (
+                      <button
+                        key={lvl}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setSelectedColorTarget(lvl)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all",
+                          disabled ? "cursor-default opacity-80" : "cursor-pointer",
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-foreground hover:bg-muted/60"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "h-2 w-2 rounded-full",
+                            selected ? "bg-primary-foreground" : lvlStyle.dot
+                          )}
+                          style={selected ? undefined : lvlStyle.dotStyle}
+                        />
+                        <span>{lvl}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="space-y-1.5">
