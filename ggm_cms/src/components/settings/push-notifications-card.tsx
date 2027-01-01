@@ -5,6 +5,7 @@ import { Bell, BellOff, CheckCircle2, Loader2, Send, Smartphone } from "lucide-r
 import { toast } from "sonner";
 import {
   getUserPushStatusAction,
+  removeOtherPushSubscriptionsAction,
   removePushSubscriptionAction,
   savePushSubscriptionAction,
   sendTestPushNotificationAction,
@@ -47,6 +48,11 @@ export function PushNotificationsCard({ isAdmin }: PushNotificationsCardProps) {
   const [isBusy, setIsBusy] = React.useState(false);
   const [isTesting, setIsTesting] = React.useState(false);
   const [isDispatching, setIsDispatching] = React.useState(false);
+  const [devicePlatform, setDevicePlatform] = React.useState<{
+    isIos: boolean;
+    isAndroid: boolean;
+    isStandalone: boolean;
+  }>({ isIos: false, isAndroid: false, isStandalone: false });
 
   const refreshStatus = React.useCallback(async () => {
     if (
@@ -82,8 +88,16 @@ export function PushNotificationsCard({ isAdmin }: PushNotificationsCardProps) {
   React.useEffect(() => {
     let cancelled = false;
     async function init() {
+      if (typeof window === "undefined") return;
+      const ua = navigator.userAgent || "";
+      const isIos = /iPad|iPhone|iPod/.test(ua);
+      const isAndroid = /Android/i.test(ua);
+      const isStandalone =
+        window.matchMedia?.("(display-mode: standalone)").matches ||
+        Boolean((navigator as { standalone?: boolean }).standalone);
+      setDevicePlatform({ isIos, isAndroid, isStandalone });
+
       if (
-        typeof window === "undefined" ||
         !("Notification" in window) ||
         !("serviceWorker" in navigator) ||
         !("PushManager" in window)
@@ -99,16 +113,36 @@ export function PushNotificationsCard({ isAdmin }: PushNotificationsCardProps) {
       ]);
       if (cancelled) return;
 
-      setPermission(Notification.permission);
+      const perm = Notification.permission;
+      setPermission(perm);
       if (serverRes.success && serverRes.data) {
         setEnabled(serverRes.data.enabled);
         setDeviceCount(serverRes.data.deviceCount);
         setVapidPublicKey(serverRes.data.vapidPublicKey);
       }
 
-      if (reg) {
-        const sub = await reg.pushManager.getSubscription();
+      let activeReg = reg;
+      if (!activeReg && perm === "granted") {
+        activeReg = await navigator.serviceWorker
+          .register("/sw.js", { scope: "/" })
+          .catch(() => undefined);
+      }
+
+      if (activeReg) {
+        const sub = await activeReg.pushManager.getSubscription();
         if (!cancelled) setIsSubscribedHere(Boolean(sub));
+        // Silently restore/sync existing browser subscription on login
+        if (sub && perm === "granted") {
+          const json = sub.toJSON();
+          if (json.keys?.p256dh && json.keys?.auth) {
+            await savePushSubscriptionAction({
+              endpoint: sub.endpoint,
+              p256dh: json.keys.p256dh,
+              auth: json.keys.auth,
+              userAgent: navigator.userAgent,
+            });
+          }
+        }
       } else {
         setIsSubscribedHere(false);
       }
@@ -206,6 +240,31 @@ export function PushNotificationsCard({ isAdmin }: PushNotificationsCardProps) {
         return;
       }
       toast.success("Unsubscribed this device from push notifications.");
+      await refreshStatus();
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleClearOtherDevices = async () => {
+    setIsBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (!sub) {
+        const res = await removePushSubscriptionAction(null);
+        if (!res.success) {
+          toast.error(res.error ?? "Failed to clear subscriptions.");
+          return;
+        }
+      } else {
+        const res = await removeOtherPushSubscriptionsAction(sub.endpoint);
+        if (!res.success) {
+          toast.error(res.error ?? "Failed to clear other devices.");
+          return;
+        }
+      }
+      toast.success("Removed all other/stale device subscriptions.");
       await refreshStatus();
     } finally {
       setIsBusy(false);
@@ -337,6 +396,19 @@ export function PushNotificationsCard({ isAdmin }: PushNotificationsCardProps) {
             >
               {enabled ? "Disable Notifications" : "Enable Notifications"}
             </Button>
+
+            {deviceCount > 1 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={isBusy}
+                onClick={() => void handleClearOtherDevices()}
+                className="text-muted-foreground hover:text-destructive"
+              >
+                Clear Other Devices ({deviceCount - 1})
+              </Button>
+            )}
           </div>
         </div>
 
@@ -387,6 +459,33 @@ export function PushNotificationsCard({ isAdmin }: PushNotificationsCardProps) {
             Notifications are blocked in your browser site settings. Allow
             notifications for this site and reload to subscribe.
           </p>
+        )}
+
+        {devicePlatform.isIos && !devicePlatform.isStandalone && (
+          <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200">
+            <p className="font-semibold text-sky-400">
+              iPhone / iPad Setup (Required for iOS Push)
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              1. Tap the <strong>Share</strong> button in Safari. 2. Tap{" "}
+              <strong>Add to Home Screen</strong>. 3. Open{" "}
+              <strong>GGM CMS</strong> from your Home Screen, then tap{" "}
+              <strong>Subscribe This Device</strong>.
+            </p>
+          </div>
+        )}
+
+        {devicePlatform.isAndroid && permission !== "granted" && (
+          <div className="rounded-lg border border-border/70 bg-muted/20 p-3 text-xs">
+            <p className="font-semibold text-foreground">
+              Android Chrome Setup
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Tap <strong>Subscribe This Device</strong> above and choose{" "}
+              <strong>Allow</strong> when Chrome asks for notification
+              permission.
+            </p>
+          </div>
         )}
       </CardContent>
     </Card>

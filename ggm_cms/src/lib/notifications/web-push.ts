@@ -139,8 +139,11 @@ export async function sendWebPushNotification(
 ): Promise<{ ok: boolean; status: number; expired: boolean; error?: string }> {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
   const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+  const rawSubject = process.env.VAPID_SUBJECT?.trim() || "";
   const subject =
-    process.env.VAPID_SUBJECT?.trim() || "mailto:admin@ggmcms.local";
+    rawSubject && !rawSubject.endsWith(".local")
+      ? rawSubject
+      : "mailto:notifications@ggmcms.org";
 
   if (!publicKey || !privateKey) {
     return {
@@ -168,6 +171,7 @@ export async function sendWebPushNotification(
       "Content-Encoding": "aes128gcm",
       "Content-Type": "application/octet-stream",
       TTL: "86400",
+      Urgency: "high",
     },
     body: new Uint8Array(encryptedBody),
   });

@@ -130,6 +130,35 @@ export async function removePushSubscriptionAction(
   }
 }
 
+export async function removeOtherPushSubscriptionsAction(
+  currentEndpoint: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const profile = await requireApprovedProfile();
+    const supabase = await createServerSupabaseClient();
+
+    const { error } = await supabase
+      .from("push_subscriptions")
+      .delete()
+      .eq("profile_id", profile.id)
+      .neq("endpoint", currentEndpoint);
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to remove other device subscriptions.",
+    };
+  }
+}
+
 export async function toggleUserPushPreferenceAction(
   enabled: boolean
 ): Promise<{ success: boolean; error?: string }> {

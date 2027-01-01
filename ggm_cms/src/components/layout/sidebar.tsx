@@ -36,6 +36,7 @@ import {
   useTutorial,
 } from "@/components/tutorials/tutorial-provider";
 import { AdminDebugOverlay } from "@/components/administration/admin-debug-overlay";
+import { AutoPushManager } from "@/components/notifications/auto-push-manager";
 import { RolePreviewBanner } from "@/components/settings/role-preview-banner";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
@@ -760,6 +761,7 @@ export function DashboardShell({
         </main>
       </div>
       <AdminDebugOverlay isAdmin={profile?.role === "admin"} />
+      <AutoPushManager userId={profile?.id} userRole={profile?.role} />
       </div>
     </TutorialProvider>
   );
