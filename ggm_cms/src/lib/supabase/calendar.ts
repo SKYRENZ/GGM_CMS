@@ -18,6 +18,8 @@ import {
   type CalendarConflictWarning,
   type CalendarEvent,
   type CalendarEventInput,
+  type CalendarEventReminder,
+  type CalendarEventReminderInput,
   type CalendarEventType,
   type CalendarProgram,
   type RecurringEditScope,
@@ -76,17 +78,24 @@ async function hydrateEventAssignments(
   if (events.length === 0) return events;
   const eventIds = events.map((e) => e.id);
 
-  const [churchLinksRes, levelLinksRes, churchesRes] = await Promise.all([
-    supabase
-      .from("calendar_event_churches")
-      .select("event_id, satellite_church_id")
-      .in("event_id", eventIds),
-    supabase
-      .from("calendar_event_levels")
-      .select("event_id, ministry_level")
-      .in("event_id", eventIds),
-    supabase.from("satellite_churches").select("id, name"),
-  ]);
+  const [churchLinksRes, levelLinksRes, churchesRes, remindersRes] =
+    await Promise.all([
+      supabase
+        .from("calendar_event_churches")
+        .select("event_id, satellite_church_id")
+        .in("event_id", eventIds),
+      supabase
+        .from("calendar_event_levels")
+        .select("event_id, ministry_level")
+        .in("event_id", eventIds),
+      supabase.from("satellite_churches").select("id, name"),
+      supabase
+        .from("calendar_event_reminders")
+        .select(
+          "id, event_id, notify_scope, timing_type, custom_remind_at, is_enabled"
+        )
+        .in("event_id", eventIds),
+    ]);
 
   const churchNameById = new Map<string, string>(
     ((churchesRes.data ?? []) as Array<{ id: string; name: string }>).map(
@@ -115,6 +124,15 @@ async function hydrateEventAssignments(
       const list = levelsByEvent.get(row.event_id) ?? [];
       list.push(row.ministry_level);
       levelsByEvent.set(row.event_id, list);
+    }
+  }
+
+  const remindersByEvent = new Map<string, CalendarEventReminder[]>();
+  if (!remindersRes.error && remindersRes.data) {
+    for (const row of remindersRes.data as CalendarEventReminder[]) {
+      const list = remindersByEvent.get(row.event_id) ?? [];
+      list.push(row);
+      remindersByEvent.set(row.event_id, list);
     }
   }
 
@@ -166,6 +184,7 @@ async function hydrateEventAssignments(
       church_ids: churchIds,
       church_names: churchNames,
       ministry_levels: ministryLevels,
+      reminders: remindersByEvent.get(ev.id) ?? [],
     };
   });
 }
@@ -406,6 +425,43 @@ async function syncEventAssignments(
   }
 }
 
+async function syncEventReminders(
+  supabase: SupabaseClient,
+  eventId: string,
+  reminders: CalendarEventReminderInput[],
+  createdBy: string | null
+): Promise<void> {
+  const { error: delErr } = await supabase
+    .from("calendar_event_reminders")
+    .delete()
+    .eq("event_id", eventId);
+
+  if (delErr && delErr.message.includes("calendar_event_reminders")) {
+    return;
+  }
+
+  const enabledRows = reminders
+    .filter((r) => r.isEnabled !== false)
+    .map((r) => ({
+      event_id: eventId,
+      notify_scope: r.notifyScope,
+      timing_type: r.timingType,
+      custom_remind_at:
+        r.timingType === "custom" ? r.customRemindAt ?? null : null,
+      is_enabled: true,
+      created_by: createdBy,
+    }));
+
+  if (enabledRows.length > 0) {
+    const { error: insErr } = await supabase
+      .from("calendar_event_reminders")
+      .insert(enabledRows);
+    if (insErr && !insErr.message.includes("calendar_event_reminders")) {
+      throw new Error(`Failed to save event reminders: ${insErr.message}`);
+    }
+  }
+}
+
 export async function createCalendarEvent(
   supabase: SupabaseClient,
   input: CalendarEventInput,
@@ -530,6 +586,15 @@ export async function createCalendarEvent(
     churchIds,
     ministryLevels
   );
+
+  if (input.reminders && input.reminders.length > 0) {
+    await syncEventReminders(
+      supabase,
+      (data as CalendarEvent).id,
+      input.reminders,
+      createdBy
+    );
+  }
 
   const hydrated = await hydrateEventAssignments(supabase, [
     data as CalendarEvent,
@@ -657,6 +722,10 @@ export async function updateCalendarEvent(
   }
 
   await syncEventAssignments(supabase, eventId, churchIds, ministryLevels);
+
+  if (input.reminders !== undefined) {
+    await syncEventReminders(supabase, eventId, input.reminders, null);
+  }
 
   const hydrated = await hydrateEventAssignments(supabase, [
     data as CalendarEvent,

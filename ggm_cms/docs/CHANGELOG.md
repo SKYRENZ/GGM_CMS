@@ -5,6 +5,12 @@
 
 ---
 
+## 2027-01-01 — Calendar Push Notifications
+- **Feature**: Web Push Event Reminders, Service Worker, Scheduled Cron & Admin Test Tool
+- **Affected Modules**: Calendar (`calendar-workspace.tsx`, `src/lib/supabase/calendar.ts`, `src/types/calendar.ts`, `src/lib/notifications/web-push.ts`, `src/lib/notifications/calendar-reminders.ts`, `src/app/(dashboard)/calendar/push-actions.ts`, `src/app/api/cron/calendar-notifications/route.ts`), Settings (`push-notifications-card.tsx`, `settings-workspace.tsx`), Service Worker (`public/sw.js`), Vercel Cron (`vercel.json`), Database (`057_calendar_push_notifications.sql`), Documentation (`CHANGELOG.md`, `MODULE_REFERENCE.md`)
+- **Summary**: Added Web Push reminders (VAPID + RFC 8291 `aes128gcm` encryption via `node:crypto`) configurable by Admins/Secretaries in Create/Edit Event (`All Users`, `Assigned Church`, `Cross Zone`; `At event time`, `15m/1h/1d/1w before`, `Custom date & time`; multiple reminders per event). Added `public/sw.js` for background/closed-tab delivery and notification click navigation, `vercel.json` cron (`/api/cron/calendar-notifications` every 5 minutes in `Asia/Manila` with idempotent `calendar_notification_deliveries` and expired subscription cleanup), and **Calendar Push Notifications** in Settings (`Subscribe This Device`, `Unsubscribe Device`, `Enable/Disable Notifications`, and Admin-only `Test Notification`).
+- **Reason**: Deliver timely, scope-aware event reminders to subscribed church workers without third-party push SaaS dependencies.
+
 ## 2027-01-01 — Calendar Deletion, Portaled Date/Time Pickers & Mobile Responsiveness Fix
 - **Feature**: Confirmed Deletion Modal State, Portaled Desktop Pickers & Recurrence End-Date Validation
 - **Affected Modules**: Calendar (`calendar-date-time-pickers.tsx`, `calendar-recurrence-editor.tsx`, `calendar-duplicate-modal.tsx`, `calendar-workspace.tsx`, `actions.ts`), Documentation (`CHANGELOG.md`)

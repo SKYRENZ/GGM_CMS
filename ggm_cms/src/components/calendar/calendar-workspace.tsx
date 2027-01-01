@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Bell,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
@@ -40,6 +41,7 @@ import {
   updateCalendarEventAction,
   updateCalendarProgramAction,
 } from "@/app/(dashboard)/calendar/actions";
+import { dispatchDueCalendarRemindersAction } from "@/app/(dashboard)/calendar/push-actions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
 import {
   ResponsiveDatePicker,
@@ -66,8 +68,13 @@ import {
   parseRecurrenceRule,
   serializeRecurrenceRule,
   toManilaDateKey,
+  toManilaTimeHHmm,
   type RecurrenceRule,
 } from "@/lib/calendar/recurrence";
+import {
+  REMINDER_SCOPE_OPTIONS,
+  REMINDER_TIMING_OPTIONS,
+} from "@/lib/notifications/calendar-reminders";
 
 const CalendarPrintStudio = dynamic(
   () =>
@@ -134,8 +141,11 @@ import {
   type CalendarConflictWarning,
   type CalendarEvent,
   type CalendarEventInput,
+  type CalendarEventReminderInput,
   type CalendarEventType,
   type CalendarProgram,
+  type CalendarReminderNotifyScope,
+  type CalendarReminderTimingType,
   type CalendarScope,
   type RecurringEditScope,
 } from "@/types/calendar";
@@ -383,6 +393,10 @@ export function CalendarWorkspace({
     React.useState<CalendarEventInput | null>(null);
   const [recurringEditOpen, setRecurringEditOpen] = React.useState(false);
   const [recurringDeleteOpen, setRecurringDeleteOpen] = React.useState(false);
+  const [fPushEnabled, setFPushEnabled] = React.useState(false);
+  const [fReminders, setFReminders] = React.useState<
+    CalendarEventReminderInput[]
+  >([]);
 
   const authorizedLevels = React.useMemo<Level[]>(() => {
     if (
@@ -783,6 +797,10 @@ export function CalendarWorkspace({
     setFEndTime(isSundayService ? "10:00" : "");
     setFRecurrenceRule(getDefaultRecurrenceRule(defaultDate));
     setFConflicts([]);
+    setFPushEnabled(false);
+    setFReminders([
+      { notifyScope: "all", timingType: "1h_before", isEnabled: true },
+    ]);
     setFType(initialType);
     setFProgramId(initialProg?.id ?? "");
     setFProgramName(initialProg?.name ?? "");
@@ -843,6 +861,18 @@ export function CalendarWorkspace({
     const parsedRule = parseRecurrenceRule(ev.recurrence_rule, evDateKey);
     setFRecurrenceRule(parsedRule ?? getDefaultRecurrenceRule(evDateKey));
     setFConflicts([]);
+    const existingReminders = (ev.reminders ?? []).map((r) => ({
+      notifyScope: r.notify_scope,
+      timingType: r.timing_type,
+      customRemindAt: r.custom_remind_at,
+      isEnabled: r.is_enabled,
+    }));
+    setFPushEnabled(existingReminders.length > 0);
+    setFReminders(
+      existingReminders.length > 0
+        ? existingReminders
+        : [{ notifyScope: "all", timingType: "1h_before", isEnabled: true }]
+    );
     const allDay = Boolean(ev.is_all_day);
     setFIsAllDay(allDay);
     setFStartTime(allDay ? "" : toTimeInputValue(ev.start_at));
@@ -962,6 +992,7 @@ export function CalendarWorkspace({
       ministryLevel: fScope === "Church Level" ? fLevels[0] ?? null : null,
       ministryLevels: fScope === "Church Level" ? fLevels : [],
       recurrenceRule: serializeRecurrenceRule(fRecurrenceRule),
+      reminders: canCreate ? (fPushEnabled ? fReminders : []) : undefined,
     };
 
     if (
@@ -1024,6 +1055,16 @@ export function CalendarWorkspace({
           curr.map((item) => (item.id === editingEvent.id ? res.data! : item))
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
+      if (fPushEnabled) {
+        const pushRes = await dispatchDueCalendarRemindersAction();
+        if (!pushRes.success && pushRes.error) {
+          toast.error(`Reminder dispatch failed: ${pushRes.error}`);
+        } else if ((pushRes.deliveriesSent ?? 0) > 0) {
+          toast.success(
+            `Push notification sent (${pushRes.deliveriesSent} device(s)).`
+          );
+        }
+      }
       toast.success("Calendar event updated.");
     } else {
       const tempId = `temp-${Date.now()}`;
@@ -1070,6 +1111,16 @@ export function CalendarWorkspace({
         res.data,
       ]);
       void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
+      if (fPushEnabled) {
+        const pushRes = await dispatchDueCalendarRemindersAction();
+        if (!pushRes.success && pushRes.error) {
+          toast.error(`Reminder dispatch failed: ${pushRes.error}`);
+        } else if ((pushRes.deliveriesSent ?? 0) > 0) {
+          toast.success(
+            `Push notification sent (${pushRes.deliveriesSent} device(s)).`
+          );
+        }
+      }
       toast.success("Calendar event added.");
     }
   }
@@ -2362,6 +2413,172 @@ export function CalendarWorkspace({
                       value={fRecurrenceRule}
                       onChange={setFRecurrenceRule}
                     />
+
+                    {canCreate && (
+                      <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+                        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold">
+                          <span className="flex items-center gap-1.5">
+                            <Bell className="h-3.5 w-3.5 text-primary" />
+                            Enable Push Notification
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={fPushEnabled}
+                            onChange={(e) => setFPushEnabled(e.target.checked)}
+                            className="h-4 w-4 rounded border-border accent-primary"
+                          />
+                        </label>
+
+                        {fPushEnabled && (
+                          <div className="space-y-2.5 pt-1">
+                            {fReminders.map((rem, idx) => (
+                              <div
+                                key={idx}
+                                className="space-y-2 rounded-md border border-border/60 bg-background/60 p-2.5"
+                              >
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                  <Select
+                                    value={rem.notifyScope}
+                                    onValueChange={(v) =>
+                                      setFReminders((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx
+                                            ? {
+                                                ...item,
+                                                notifyScope:
+                                                  v as CalendarReminderNotifyScope,
+                                              }
+                                            : item
+                                        )
+                                      )
+                                    }
+                                  >
+                                    <SelectTrigger className="h-8 text-xs">
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {REMINDER_SCOPE_OPTIONS.map((opt) => (
+                                        <SelectItem
+                                          key={opt.value}
+                                          value={opt.value}
+                                        >
+                                          Notify: {opt.label}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <Select
+                                      value={rem.timingType}
+                                      onValueChange={(v) =>
+                                        setFReminders((prev) =>
+                                          prev.map((item, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...item,
+                                                  timingType:
+                                                    v as CalendarReminderTimingType,
+                                                  customRemindAt:
+                                                    v === "custom"
+                                                      ? item.customRemindAt ||
+                                                        new Date(
+                                                          `${fDate}T08:00:00+08:00`
+                                                        ).toISOString()
+                                                      : null,
+                                                }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                    >
+                                      <SelectTrigger className="h-8 flex-1 text-xs">
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {REMINDER_TIMING_OPTIONS.map((opt) => (
+                                          <SelectItem
+                                            key={opt.value}
+                                            value={opt.value}
+                                          >
+                                            {opt.label}
+                                          </SelectItem>
+                                        ))}
+                                      </SelectContent>
+                                    </Select>
+
+                                    {fReminders.length > 1 && (
+                                      <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="ghost"
+                                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                                        onClick={() =>
+                                          setFReminders((prev) =>
+                                            prev.filter((_, i) => i !== idx)
+                                          )
+                                        }
+                                        aria-label="Remove reminder"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {rem.timingType === "custom" && (
+                                  <Input
+                                    type="datetime-local"
+                                    value={
+                                      rem.customRemindAt
+                                        ? `${toManilaDateKey(rem.customRemindAt)}T${toManilaTimeHHmm(rem.customRemindAt)}`
+                                        : `${fDate}T08:00`
+                                    }
+                                    onChange={(e) =>
+                                      setFReminders((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx
+                                            ? {
+                                                ...item,
+                                                customRemindAt: e.target.value
+                                                  ? new Date(
+                                                      `${e.target.value}:00+08:00`
+                                                    ).toISOString()
+                                                  : null,
+                                              }
+                                            : item
+                                        )
+                                      )
+                                    }
+                                    className="h-8 text-xs"
+                                  />
+                                )}
+                              </div>
+                            ))}
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 w-full gap-1 text-xs"
+                              onClick={() =>
+                                setFReminders((prev) => [
+                                  ...prev,
+                                  {
+                                    notifyScope: "all",
+                                    timingType: "15m_before",
+                                    isEnabled: true,
+                                  },
+                                ])
+                              }
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Add Another Reminder
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="space-y-2">
                       <Button
