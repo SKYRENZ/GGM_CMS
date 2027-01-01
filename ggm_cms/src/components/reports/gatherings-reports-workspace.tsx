@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ExternalLink,
@@ -43,16 +44,26 @@ import {
   isWidgetVisibleForRole,
   type ReportWidgetConfig,
 } from "@/lib/reports/builder-config";
-import {
-  DynamicReportSections,
-  getWidgetThemeBorderClass,
-} from "@/components/reports/dynamic-report-sections";
 import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
 import {
   getDefaultPageConfig,
+  getWidgetThemeBorderClass,
   type ReportPageConfig,
   type UnifiedReportWidgetConfig,
 } from "@/lib/reports/report-registry";
+
+const DynamicReportSections = dynamic(
+  () =>
+    import("@/components/reports/dynamic-report-sections").then(
+      (m) => m.DynamicReportSections
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-32 animate-pulse rounded-xl border border-border/60 bg-muted/20" />
+    ),
+  }
+);
 import type { UserRole } from "@/types/auth";
 import { fetchGatheringReportsAction } from "@/app/(dashboard)/reports/actions";
 import { LEVELS, type GatheringReportsData, type Level } from "@/types/people";
@@ -119,7 +130,7 @@ export function GatheringsReportsWorkspace({
     recordReportDiagnostics({
       name: "Church Level Reports",
       queryCount: 3,
-      queryDurationMs: 0,
+      queryDurationMs: null,
       totalRowsProcessed: totalRows,
       cacheHitStatus: "ssr",
     });

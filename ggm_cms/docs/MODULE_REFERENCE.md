@@ -175,12 +175,23 @@
   - Multi-Satellite Church and multi-Church Level selection via portaled, responsive searchable `CalendarMultiSelect` (desktop collision-aware popover with keyboard navigation + mobile bottom sheet with sticky Apply button), restricted to authorized churches/levels.
   - Church Level legend customization (display aliases like `IAM`, `JGEN`, `MOVE`, `KIDSTORY` and full-spectrum HEX/RGB + preset color picker via `CalendarColorPicker`) persisted in `app_settings.calendar_color_settings`; `GGM Bagong Silang` church-scoped events use fixed `red` across Calendar, Legend, Event Details, Print Preview, and PDF export; multi-level events render a neutral `slate` indicator in cells and individual level-colored badges in details. Single `is_main` church events display `Main Church` / `Assigned Church`, non-main single churches display `Satellite Church` / `Assigned Satellite Church`, and multi-church events display `Assigned Churches`.
   - Date cell click opens a floating dialog (desktop/tablet) or bottom sheet (mobile) listing events for that date with `+ Add Event`.
-  - Event Details modal with View, Edit, and Delete (with confirmation), with Calendar CRUD, Program management, and Legend customization restricted to `Admin` and `Secretary` (enforced via `canManageCalendarEvent`, `canManageCalendarPrograms`, `canCustomizeCalendarColors`, and Supabase RLS); all other authenticated roles (`Pastor`, `Level Pastor`, `Level Head`, `Cross Zone Leader`, `Leader`, `Usher`) are View & Print only.
+  - Event Details modal with View, Edit, **Duplicate** (`One Date`, `Multiple Dates`, or `Recurring Series`), and Delete (with confirmation), with Calendar CRUD, Program management, and Legend customization restricted to `Admin` and `Secretary` (enforced via `canManageCalendarEvent`, `canManageCalendarPrograms`, `canCustomizeCalendarColors`, and Supabase RLS); all other authenticated roles (`Pastor`, `Level Pastor`, `Level Head`, `Cross Zone Leader`, `Leader`, `Usher`) are View & Print only.
+  - Recurring events (`Does not repeat`, `Daily`, `Weekly`, `Biweekly`, `Monthly` including Nth weekday of month, `Custom`) expand virtually per requested range in `Asia/Manila` with `recurrence_exceptions` and `recurrence_parent_id` overrides, supporting `This Event Only`, `This and Following Events` (safe series split), and `Entire Series` edits/deletes plus non-blocking conflict warnings.
   - Month-range fetching via `getCalendarEventsForRange()` + TanStack Query caching (`queryKeys.calendar.month`) and optimistic create/update/delete with rollback.
 - **Data Ownership**: `calendar_events` (`scope`, `owner_type`, `owner_id`, `venue`, `satellite_church_id`, `cross_zone_name`, `ministry_level`, `recurrence_rule`, `metadata`), `calendar_event_churches` (`event_id`, `church_id`), and `calendar_event_levels` (`event_id`, `ministry_level`).
 - **Main Church Designation**: `satellite_churches.is_main` (enforced unique when `true` via `idx_satellite_churches_single_main`, initially **GGM Bagong Silang**) renders a compact `MAIN` badge across Satellite Church lists, Church Management (Admin-only `Set Main` control via `canSetMainChurch`), Calendar church selection/event details, and the Dashboard Ministry Map.
 
-## 12. Domain Glossary
+## 12. Utilities (`/utilities/inventory`, `/utilities/car-scheduling`)
+- **Purpose**: Manage church equipment inventory, borrowing/return logs, and church vehicle reservations.
+- **Submodules**:
+  - **Inventory (`/utilities/inventory`)**: Tracks equipment (`inventory_items`), borrowing records (`inventory_borrowings`), and partial/full return logs (`inventory_returns`). Enforces atomic stock deduction and restoration via `borrow_inventory_item` and `return_inventory_item` Postgres RPCs, prevents borrowing beyond `available_quantity`, tracks damaged/missing units, and surfaces overdue loans.
+  - **Car Scheduling (`/utilities/car-scheduling`)**: Calendar-based vehicle reservation system (`utility_vehicles` seeded with `Travis`, `vehicle_reservations`) with separate `Driver` and `Requested By` fields, overlap prevention for `Approved` reservations, status workflows (`Pending`, `Approved`, `Rejected`, `Cancelled` with reason, `Completed`), and vehicle fleet management.
+- **Permissions**:
+  - `Admin` & `Pastor`: Full Inventory, Vehicle Fleet, and Reservation management.
+  - `Secretary`: Record equipment returns/logs and approve/manage vehicle reservations.
+  - All other authenticated roles (`Level Pastor`, `Level Head`, `Cross Zone Leader`, `Leader`, `Usher`): View Utilities, borrow equipment, and submit vehicle reservation requests (can cancel their own `Pending` requests).
+
+## 13. Domain Glossary
 
 - **Cross Zone**: A primary ministry territory/cell network (e.g., *Bethel*, *Mt. Moriah*, *Ephraim*) belonging to a Satellite Church, led by a Cross Zone Leader.
 - **Church Level**: A ministry-specific congregation/age-group database (`Adult & Young Adult`, `Singles`, `Youth`, `Bridging`, `Kids`) with manually managed membership.

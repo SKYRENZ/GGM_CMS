@@ -7,30 +7,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
 import { toBuilderWidgetConfig } from "@/lib/reports/sample-preview-data";
 import {
+  getWidgetThemeBorderClass,
   isVisibleForUserRole,
   type ReportPageConfig,
   type UnifiedReportWidgetConfig,
-  type WidgetColorTheme,
 } from "@/lib/reports/report-registry";
 import { cn } from "@/lib/utils";
 import type { UserRole } from "@/types/auth";
 
-export function getWidgetThemeBorderClass(theme: WidgetColorTheme): string {
-  switch (theme) {
-    case "blue":
-      return "border-blue-500/30";
-    case "emerald":
-      return "border-emerald-500/30";
-    case "amber":
-      return "border-amber-500/30";
-    case "violet":
-      return "border-violet-500/30";
-    case "rose":
-      return "border-rose-500/30";
-    default:
-      return "";
-  }
-}
+export { getWidgetThemeBorderClass };
 
 export function getSectionGridClass(columns: 1 | 2 | 3 | 4): string {
   if (columns === 1) return "grid grid-cols-1 gap-4";

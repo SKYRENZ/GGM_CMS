@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -25,11 +26,18 @@ import {
   TUTORIAL_REGISTRY,
   type TourId,
 } from "@/lib/tutorials/tutorial-registry";
-import {
-  TutorialQaModal,
-  type TutorialQaReport,
-  type TutorialQaStepResult,
+import type {
+  TutorialQaReport,
+  TutorialQaStepResult,
 } from "@/components/tutorials/tutorial-qa-modal";
+
+const TutorialQaModal = dynamic(
+  () =>
+    import("@/components/tutorials/tutorial-qa-modal").then(
+      (m) => m.TutorialQaModal
+    ),
+  { ssr: false }
+);
 import {
   applyTrainingScrollLock,
   validateTrainingStepDom,
@@ -2031,14 +2039,16 @@ export function TutorialProvider({
         </div>
       )}
 
-      <TutorialQaModal
-        open={qaModalOpen}
-        isRunning={isRunningQa}
-        progressLabel={qaProgressLabel}
-        report={qaReport}
-        onOpenChange={setQaModalOpen}
-        onRerun={() => void runQaAudit()}
-      />
+      {qaModalOpen && (
+        <TutorialQaModal
+          open={qaModalOpen}
+          isRunning={isRunningQa}
+          progressLabel={qaProgressLabel}
+          report={qaReport}
+          onOpenChange={setQaModalOpen}
+          onRerun={() => void runQaAudit()}
+        />
+      )}
     </TutorialContext.Provider>
   );
 }

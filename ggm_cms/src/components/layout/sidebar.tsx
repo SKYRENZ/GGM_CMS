@@ -23,6 +23,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Wrench,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -39,7 +40,12 @@ import { RolePreviewBanner } from "@/components/settings/role-preview-banner";
 import { useSyncStatus } from "@/components/providers/query-provider";
 import { logoutAction } from "@/app/(auth)/actions";
 import { idbClearAllCaches } from "@/lib/offline/idb";
-import { recordNavigationTiming } from "@/lib/perf/logger";
+import {
+  consumeNavigationDuration,
+  markNavigationStart,
+  recordNavigationTiming,
+  recordReactRenderPerf,
+} from "@/lib/perf/logger";
 import type { RolePreviewState } from "@/lib/auth/preview";
 import { ROLE_LABELS, type UserProfile } from "@/types/auth";
 
@@ -77,13 +83,19 @@ function SidebarContent({
   const showGatherings = profile?.role !== "member" && !isUsher;
   const showAttendance = profile?.role !== "member";
   const showCalendar = profile?.role !== "member";
+  const showUtilities = profile?.role !== "member";
   const showMinisters = !isUsher;
   const showReports = profile?.role !== "member" && !isUsher;
   const isReportsRoute = pathname.startsWith("/reports");
+  const isUtilitiesRoute = pathname.startsWith("/utilities");
   const [reportsToggled, setReportsToggled] = React.useState<boolean | null>(
     null
   );
+  const [utilitiesToggled, setUtilitiesToggled] = React.useState<
+    boolean | null
+  >(null);
   const reportsExpanded = reportsToggled ?? isReportsRoute;
+  const utilitiesExpanded = utilitiesToggled ?? isUtilitiesRoute;
 
   const navItems = [
     {
@@ -128,6 +140,16 @@ function SidebarContent({
             label: "Calendar",
             href: "/calendar",
             icon: CalendarDays,
+            badge: 0,
+          },
+        ]
+      : []),
+    ...(showUtilities
+      ? [
+          {
+            label: "Utilities",
+            href: "/utilities",
+            icon: Wrench,
             badge: 0,
           },
         ]
@@ -254,6 +276,86 @@ function SidebarContent({
           const Icon = item.icon;
 
           const isReportsItem = item.href === "/reports";
+          const isUtilitiesItem = item.href === "/utilities";
+          if (isUtilitiesItem && !collapsed) {
+            const utilitySubItems = [
+              { id: "inventory", label: "Inventory", href: "/utilities/inventory" },
+              {
+                id: "car-scheduling",
+                label: "Car Scheduling",
+                href: "/utilities/car-scheduling",
+              },
+            ];
+            return (
+              <div key={item.href} className="space-y-1">
+                <button
+                  type="button"
+                  data-tour="nav-utilities"
+                  disabled={isTrainingLocked}
+                  aria-disabled={isTrainingLocked}
+                  onClick={() => {
+                    if (isTrainingLocked) return;
+                    setUtilitiesToggled((prev) => !(prev ?? isUtilitiesRoute));
+                  }}
+                  aria-expanded={utilitiesExpanded}
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                    isTrainingLocked &&
+                      "pointer-events-none opacity-45 cursor-not-allowed",
+                    isActive
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  )}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {utilitiesExpanded ? (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+
+                {utilitiesExpanded && (
+                  <div className="ml-4 space-y-1 border-l border-border pl-3">
+                    {utilitySubItems.map((sub) => {
+                      const subActive = pathname.startsWith(sub.href);
+                      return (
+                        <Link
+                          key={sub.id}
+                          href={sub.href}
+                          onClick={(e) => {
+                            if (isTrainingLocked) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              return;
+                            }
+                            markNavigationStart(sub.href);
+                            onNavigate?.();
+                          }}
+                          aria-disabled={isTrainingLocked}
+                          tabIndex={isTrainingLocked ? -1 : undefined}
+                          className={cn(
+                            "flex items-center rounded-md px-2.5 py-2 text-xs font-medium transition-colors",
+                            isTrainingLocked &&
+                              "pointer-events-none opacity-45 cursor-not-allowed",
+                            subActive
+                              ? "bg-primary text-primary-foreground shadow-xs"
+                              : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                          )}
+                        >
+                          {sub.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
           if (isReportsItem && !collapsed) {
             return (
               <div key={item.href} className="space-y-1">
@@ -302,6 +404,7 @@ function SidebarContent({
                               e.stopPropagation();
                               return;
                             }
+                            markNavigationStart(sub.href);
                             onNavigate?.();
                           }}
                           aria-disabled={isTrainingLocked}
@@ -352,6 +455,7 @@ function SidebarContent({
                   e.stopPropagation();
                   return;
                 }
+                markNavigationStart(isReportsItem ? "/reports/cross-zones" : item.href);
                 onNavigate?.();
               }}
               aria-disabled={isTrainingLocked}
@@ -556,22 +660,19 @@ export function DashboardShell({
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
   const visitedRoutesRef = React.useRef<Set<string>>(new Set([pathname]));
-  const lastNavTimestampRef = React.useRef<number>(0);
 
   React.useEffect(() => {
-    const now = performance.now();
-    const prevNav = lastNavTimestampRef.current;
     const isWarm = visitedRoutesRef.current.has(pathname);
     visitedRoutesRef.current.add(pathname);
-    if (prevNav > 0) {
+    const navigationMs = consumeNavigationDuration(pathname);
+    if (navigationMs > 0) {
       recordNavigationTiming({
         route: pathname,
         label: pathname === "/" ? "Dashboard" : pathname,
-        navigationMs: Math.max(1, now - prevNav),
+        navigationMs,
         isWarm,
       });
     }
-    lastNavTimestampRef.current = now;
   }, [pathname]);
 
   return (
@@ -648,7 +749,14 @@ export function DashboardShell({
         </header>
 
         <main className="flex-1 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6 lg:p-8">
-          {children}
+          <React.Profiler
+            id={pathname}
+            onRender={(id, _phase, actualDuration) => {
+              recordReactRenderPerf(id, actualDuration);
+            }}
+          >
+            {children}
+          </React.Profiler>
         </main>
       </div>
       <AdminDebugOverlay isAdmin={profile?.role === "admin"} />

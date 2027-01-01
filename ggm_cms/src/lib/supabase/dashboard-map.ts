@@ -1,4 +1,7 @@
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { CACHE_TAGS } from "@/lib/cache/tags";
+import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { getSatelliteChurchesWithZones } from "@/lib/supabase/churches";
 import {
   ATTENDANCE_GATHERING_LEVELS,
@@ -113,7 +116,7 @@ function resolveChurchCoords(
   return { lat: 14.6 + offset, lng: 121.0 + offset };
 }
 
-export async function getDashboardMinistryMapData(
+async function queryDashboardMinistryMapData(
   supabase: SupabaseClient
 ): Promise<DashboardMinistryMapData> {
   const [churches, peopleRes, ministersRes, pinSettingRes] = await Promise.all([
@@ -313,4 +316,25 @@ export async function getDashboardMinistryMapData(
       0
     ),
   };
+}
+
+async function getCachedDashboardMinistryMapData(): Promise<DashboardMinistryMapData | null> {
+  "use cache";
+  cacheTag(
+    CACHE_TAGS.crossZoneCounts,
+    CACHE_TAGS.ministersList
+  );
+  cacheLife("minutes");
+
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) return null;
+  return queryDashboardMinistryMapData(adminClient);
+}
+
+export async function getDashboardMinistryMapData(
+  supabase: SupabaseClient
+): Promise<DashboardMinistryMapData> {
+  const cached = await getCachedDashboardMinistryMapData();
+  if (cached !== null) return cached;
+  return queryDashboardMinistryMapData(supabase);
 }

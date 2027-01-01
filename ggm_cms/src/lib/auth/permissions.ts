@@ -395,3 +395,55 @@ export function canCustomizeCalendarColors(
 ): boolean {
   return canCreateCalendarEvent(roleOrProfile);
 }
+
+export function canViewUtilities(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some((role) =>
+    [
+      "admin",
+      "pastor",
+      "secretary",
+      "level_pastor",
+      "level_head",
+      "cross_zone_leader",
+      "leader",
+      "usher",
+    ].includes(role)
+  );
+}
+
+export function canManageUtilitiesInventory(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some((role) => ["admin", "pastor"].includes(role));
+}
+
+export function canManageUtilitiesLogs(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some((role) => ["admin", "pastor", "secretary"].includes(role));
+}
+
+export function canManageUtilitiesVehicles(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some((role) => ["admin", "pastor"].includes(role));
+}
+
+export function canApproveVehicleReservations(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  const roles = resolveRolesInput(roleOrProfile);
+  return roles.some((role) => ["admin", "pastor", "secretary"].includes(role));
+}
+
+export function canSubmitUtilitiesRequest(
+  roleOrProfile: UserRole | Pick<UserProfile, "role" | "roles">
+): boolean {
+  return canViewUtilities(roleOrProfile);
+}

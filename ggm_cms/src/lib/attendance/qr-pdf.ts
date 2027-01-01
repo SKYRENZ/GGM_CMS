@@ -1,7 +1,6 @@
 "use client";
 
-import { jsPDF } from "jspdf";
-import QRCode from "qrcode";
+import type { jsPDF as JsPdfDocument } from "jspdf";
 import { encodePersonQrPayload } from "@/lib/attendance/qr";
 
 export type QrPrintLayout = "single" | "sheet" | "pvc";
@@ -32,7 +31,7 @@ async function loadLogoDataUrl(): Promise<string | null> {
 }
 
 function drawPortraitQrCard(
-  doc: jsPDF,
+  doc: JsPdfDocument,
   x: number,
   y: number,
   w: number,
@@ -119,7 +118,12 @@ export async function generateQrBulkPdf(
   if (people.length === 0) return;
 
   const targetPeople = layout === "single" ? [people[0]!] : people;
-  const logoDataUrl = await loadLogoDataUrl();
+  const [{ jsPDF }, QRCodeModule, logoDataUrl] = await Promise.all([
+    import("jspdf"),
+    import("qrcode"),
+    loadLogoDataUrl(),
+  ]);
+  const QRCode = QRCodeModule.default;
 
   // Pre-generate QR data URLs in parallel
   const qrUrls = await Promise.all(

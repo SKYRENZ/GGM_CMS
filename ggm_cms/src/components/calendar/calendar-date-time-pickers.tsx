@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -92,6 +93,11 @@ export function ResponsiveDatePicker({
   const isMobile = useIsMobile();
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const portalRef = React.useRef<HTMLDivElement>(null);
+  const [popoverCoords, setPopoverCoords] = React.useState<{
+    top: number;
+    left: number;
+  }>({ top: 0, left: 0 });
 
   const parsedSelected = React.useMemo(() => {
     if (!value) return new Date();
@@ -107,20 +113,46 @@ export function ResponsiveDatePicker({
   React.useEffect(() => {
     if (!open || isMobile) return;
     function handleOutside(e: MouseEvent) {
+      const target = e.target as Node;
       if (
         containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
+        !containerRef.current.contains(target) &&
+        (!portalRef.current || !portalRef.current.contains(target))
       ) {
         setOpen(false);
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [open, isMobile]);
 
   function openPicker() {
     setViewYear(parsedSelected.getFullYear());
     setViewMonth(parsedSelected.getMonth() + 1);
+    if (!isMobile && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const popWidth = 288;
+      const popHeight = 320;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top =
+        spaceBelow < popHeight && rect.top > popHeight
+          ? Math.max(8, rect.top - popHeight - 6)
+          : Math.min(window.innerHeight - popHeight - 8, rect.bottom + 6);
+      const left = Math.max(
+        8,
+        Math.min(rect.left, window.innerWidth - popWidth - 8)
+      );
+      setPopoverCoords({ top, left });
+    }
     setOpen(true);
   }
 
@@ -272,14 +304,31 @@ export function ResponsiveDatePicker({
         <span className="truncate">{displayLabel}</span>
       </Button>
 
-      {open && !isMobile && (
-        <div className="absolute left-0 top-10 z-50 w-72 rounded-xl border border-border bg-popover p-3 shadow-xl">
-          {calendarContent}
-        </div>
-      )}
+      {open &&
+        !isMobile &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={portalRef}
+            data-date-picker-portal="true"
+            style={{
+              top: popoverCoords.top,
+              left: popoverCoords.left,
+              pointerEvents: "auto",
+            }}
+            className="pointer-events-auto fixed z-[120] w-72 rounded-xl border border-border bg-popover p-3 shadow-2xl"
+          >
+            {calendarContent}
+          </div>,
+          document.body
+        )}
 
       {open && isMobile && (
-        <div className="fixed inset-0 z-[100] flex items-end">
+        <div
+          data-date-picker-portal="true"
+          style={{ pointerEvents: "auto" }}
+          className="pointer-events-auto fixed inset-0 z-[120] flex items-end"
+        >
           <div
             className="fixed inset-0 bg-slate-950/60"
             onClick={() => setOpen(false)}
@@ -323,6 +372,11 @@ export function ResponsiveTimePicker({
   const [open, setOpen] = React.useState(false);
   const [typedInput, setTypedInput] = React.useState("");
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const portalRef = React.useRef<HTMLDivElement>(null);
+  const [popoverCoords, setPopoverCoords] = React.useState<{
+    top: number;
+    left: number;
+  }>({ top: 0, left: 0 });
 
   const { hour12, minute, period } = React.useMemo(
     () => parse24h(value),
@@ -332,19 +386,43 @@ export function ResponsiveTimePicker({
   React.useEffect(() => {
     if (!open || isMobile) return;
     function handleOutside(e: MouseEvent) {
+      const target = e.target as Node;
       if (
         containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
+        !containerRef.current.contains(target) &&
+        (!portalRef.current || !portalRef.current.contains(target))
       ) {
         setOpen(false);
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [open, isMobile]);
 
   function openPicker() {
     setTypedInput(value.trim() ? formatTime12h(value) : "");
+    if (!isMobile && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect();
+      const popWidth = 288;
+      const popHeight = 290;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top =
+        spaceBelow < popHeight && rect.top > popHeight
+          ? Math.max(8, rect.top - popHeight - 6)
+          : Math.min(window.innerHeight - popHeight - 8, rect.bottom + 6);
+      const left = Math.max(
+        8,
+        Math.min(rect.right - popWidth, window.innerWidth - popWidth - 8)
+      );
+      setPopoverCoords({ top, left });
+    }
     setOpen(true);
   }
 
@@ -493,14 +571,31 @@ export function ResponsiveTimePicker({
         </span>
       </Button>
 
-      {open && !isMobile && (
-        <div className="absolute right-0 top-10 z-50 w-72 rounded-xl border border-border bg-popover p-3 shadow-xl">
-          {timeContent}
-        </div>
-      )}
+      {open &&
+        !isMobile &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={portalRef}
+            data-date-picker-portal="true"
+            style={{
+              top: popoverCoords.top,
+              left: popoverCoords.left,
+              pointerEvents: "auto",
+            }}
+            className="pointer-events-auto fixed z-[120] w-72 rounded-xl border border-border bg-popover p-3 shadow-2xl"
+          >
+            {timeContent}
+          </div>,
+          document.body
+        )}
 
       {open && isMobile && (
-        <div className="fixed inset-0 z-[100] flex items-end">
+        <div
+          data-date-picker-portal="true"
+          style={{ pointerEvents: "auto" }}
+          className="pointer-events-auto fixed inset-0 z-[120] flex items-end"
+        >
           <div
             className="fixed inset-0 bg-slate-950/60"
             onClick={() => setOpen(false)}

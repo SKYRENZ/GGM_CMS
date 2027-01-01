@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Building2,
@@ -34,19 +35,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  DynamicReportSections,
-  getWidgetThemeBorderClass,
-} from "@/components/reports/dynamic-report-sections";
 import { ReportTypeSwitcher } from "@/components/reports/report-type-switcher";
 import { StartTourButton } from "@/components/tutorials/start-tour-button";
 import { emitTutorialAction } from "@/lib/tutorials/tutorial-registry";
 import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
 import {
   getDefaultPageConfig,
+  getWidgetThemeBorderClass,
   type ReportPageConfig,
   type UnifiedReportWidgetConfig,
 } from "@/lib/reports/report-registry";
+
+const DynamicReportSections = dynamic(
+  () =>
+    import("@/components/reports/dynamic-report-sections").then(
+      (m) => m.DynamicReportSections
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-32 animate-pulse rounded-xl border border-border/60 bg-muted/20" />
+    ),
+  }
+);
 import type { UserRole } from "@/types/auth";
 import { fetchAttendanceReportsAction } from "@/app/(dashboard)/attendance/actions";
 import { useRealtimeTableSync } from "@/hooks/use-realtime-sync";
@@ -130,7 +141,7 @@ export function AttendanceReportsWorkspace({
     recordReportDiagnostics({
       name: "Attendance Reports",
       queryCount: 3,
-      queryDurationMs: 0,
+      queryDurationMs: null,
       totalRowsProcessed: initialData.totalCheckIns,
       cacheHitStatus: "ssr",
     });

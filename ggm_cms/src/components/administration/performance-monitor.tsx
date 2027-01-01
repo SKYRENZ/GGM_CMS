@@ -31,14 +31,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { readLatestBenchmarkRunAction } from "@/app/(dashboard)/settings/perf-benchmark-actions";
 import { idbGetCacheStats } from "@/lib/offline/idb";
 import {
+  BENCHMARK_MODULES,
+  type BenchmarkRunnerReport,
+} from "@/lib/perf/benchmark-runner-types";
+import {
+  clearOptimizationBenchmarks,
+  computePercentile,
   formatDiagnosticsReport,
   getPerfSummary,
+  importRunnerReport,
   isDebugOverlayEnabled,
+  OPTIMIZATION_PHASES,
+  recordOptimizationBenchmark,
+  recordPagePerformance,
   resetPerfMetrics,
+  saveBenchmarkSnapshot,
   setDebugOverlayEnabled,
   subscribePerf,
+  type OptimizationBenchmarkEntry,
 } from "@/lib/perf/logger";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +60,9 @@ const TRACKED_PAGES = [
   { route: "/cross-zones", label: "Cross Zones" },
   { route: "/church-levels", label: "Church Levels" },
   { route: "/attendance", label: "Attendance" },
+  { route: "/calendar", label: "Calendar" },
+  { route: "/utilities/inventory", label: "Utilities: Inventory" },
+  { route: "/utilities/car-scheduling", label: "Utilities: Car Scheduling" },
   { route: "/reports", label: "Reports" },
 ] as const;
 
@@ -75,6 +91,214 @@ export function PerformanceMonitor() {
     totalRecords: number;
   }>({ entryCount: 0, totalRecords: 0 });
   const [selectedApiName, setSelectedApiName] = React.useState<string>("");
+  const [selectedBenchmarkId, setSelectedBenchmarkId] = React.useState<
+    string | null
+  >(null);
+  const [baselineSnapId, setBaselineSnapId] = React.useState<string>("");
+  const [afterSnapId, setAfterSnapId] = React.useState<string>("");
+  const [comparePhaseId, setComparePhaseId] = React.useState<string>("1");
+  const [phaseFilter, setPhaseFilter] = React.useState<string>("all");
+  const [moduleFilter, setModuleFilter] = React.useState<string>("all");
+  const [statusFilter, setStatusFilter] = React.useState<string>("all");
+
+  // Automated Benchmark Runner state
+  const [selectedRunnerModules, setSelectedRunnerModules] = React.useState<
+    string[]
+  >(() => BENCHMARK_MODULES.map((m) => m.id));
+  const [runnerPhase, setRunnerPhase] = React.useState<string>("all");
+  const [runnerStatus, setRunnerStatus] = React.useState<
+    "idle" | "running" | "completed" | "failed"
+  >("idle");
+  const [runnerCurrentModule, setRunnerCurrentModule] = React.useState<string>("");
+  const [runnerCompletedCount, setRunnerCompletedCount] = React.useState(0);
+  const [runnerFailedCount, setRunnerFailedCount] = React.useState(0);
+  const [latestRunnerReport, setLatestRunnerReport] =
+    React.useState<BenchmarkRunnerReport | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const runControlledBrowserProbe = React.useCallback(
+    async (moduleIds: string[], phaseSelection: string) => {
+      const targets = BENCHMARK_MODULES.filter((m) => moduleIds.includes(m.id));
+      if (targets.length === 0) {
+        toast.error("Select at least one module to benchmark.");
+        return;
+      }
+
+      setRunnerStatus("running");
+      setRunnerCompletedCount(0);
+      setRunnerFailedCount(0);
+      setRunnerCurrentModule("");
+
+      const modulesOut: BenchmarkRunnerReport["modules"] = [];
+      const failedTests: BenchmarkRunnerReport["failedTests"] = [];
+      const samplesPerModule = 3;
+
+      for (const mod of targets) {
+        setRunnerCurrentModule(mod.label);
+        const warmDurations: number[] = [];
+        let coldLoadMs: number | null = null;
+        let errorMsg: string | undefined;
+
+        for (let i = 0; i < samplesPerModule + 1; i += 1) {
+          const t0 = performance.now();
+          try {
+            const res = await fetch(mod.route, {
+              method: "GET",
+              credentials: "same-origin",
+              cache: i === 0 ? "no-store" : "default",
+            });
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            await res.text();
+            const elapsed = Number((performance.now() - t0).toFixed(2));
+            if (i === 0) {
+              coldLoadMs = elapsed;
+              recordPagePerformance({
+                route: mod.route,
+                label: mod.label,
+                loadTimeMs: elapsed,
+                loadMode: "cold",
+                cacheStatus: "miss",
+              });
+            } else {
+              warmDurations.push(elapsed);
+              recordPagePerformance({
+                route: mod.route,
+                label: mod.label,
+                loadTimeMs: elapsed,
+                loadMode: "warm",
+                cacheStatus: "hit",
+              });
+            }
+          } catch (err) {
+            errorMsg = err instanceof Error ? err.message : String(err);
+            break;
+          }
+        }
+
+        if (errorMsg) {
+          failedTests.push({
+            moduleId: mod.id,
+            route: mod.route,
+            error: errorMsg,
+          });
+          modulesOut.push({
+            moduleId: mod.id,
+            label: mod.label,
+            route: mod.route,
+            status: "failed",
+            error: errorMsg,
+            coldLoadMs,
+            warmMedianMs: null,
+            warmP95Ms: null,
+            warmWorstMs: null,
+            searchMedianMs: null,
+            jsTransferredKb: null,
+            assetTransferredKb: null,
+            sampleCount: warmDurations.length,
+          });
+          setRunnerFailedCount((c) => c + 1);
+        } else {
+          modulesOut.push({
+            moduleId: mod.id,
+            label: mod.label,
+            route: mod.route,
+            status: "passed",
+            coldLoadMs,
+            warmMedianMs: computePercentile(warmDurations, 50),
+            warmP95Ms: computePercentile(warmDurations, 95),
+            warmWorstMs:
+              warmDurations.length > 0 ? Math.max(...warmDurations) : null,
+            searchMedianMs: null,
+            jsTransferredKb: null,
+            assetTransferredKb: null,
+            sampleCount: warmDurations.length,
+          });
+        }
+        setRunnerCompletedCount((c) => c + 1);
+      }
+
+      const report: BenchmarkRunnerReport = {
+        runId: `browser-probe-${Date.now()}`,
+        mode: "read-only",
+        environment:
+          typeof window !== "undefined"
+            ? `${window.location.hostname} (Read-Only Probe)`
+            : "Browser",
+        viewport:
+          typeof window !== "undefined"
+            ? `${window.innerWidth}x${window.innerHeight}`
+            : "1440x900",
+        buildSha: "browser-session",
+        timestamp: new Date().toISOString(),
+        samplesPerModule,
+        selectedPhases:
+          phaseSelection === "all"
+            ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+            : [Number(phaseSelection) || 3],
+        modules: modulesOut,
+        phaseMetrics: [],
+        failedTests,
+      };
+
+      const snap = importRunnerReport(report);
+      if (!baselineSnapId) setBaselineSnapId(snap.id);
+      else setAfterSnapId(snap.id);
+
+      setLatestRunnerReport(report);
+      setRunnerCurrentModule("");
+      setRunnerStatus(failedTests.length > 0 ? "failed" : "completed");
+      toast.success(
+        `Benchmark finished: ${modulesOut.filter((m) => m.status === "passed").length}/${modulesOut.length} modules passed (read-only).`
+      );
+    },
+    [baselineSnapId]
+  );
+
+  const handleImportCliRun = React.useCallback(async () => {
+    const res = await readLatestBenchmarkRunAction();
+    if (!res.success || !res.report) {
+      toast.error(res.error ?? "No CLI benchmark run found.");
+      return;
+    }
+    const snap = importRunnerReport(res.report);
+    if (!baselineSnapId) setBaselineSnapId(snap.id);
+    else setAfterSnapId(snap.id);
+    setLatestRunnerReport(res.report);
+    setRunnerStatus(res.report.failedTests.length > 0 ? "failed" : "completed");
+    setRunnerCompletedCount(res.report.modules.length);
+    setRunnerFailedCount(res.report.failedTests.length);
+    toast.success(`Imported Playwright CLI run (${res.report.modules.length} modules).`);
+  }, [baselineSnapId]);
+
+  const handleUploadRunnerJson = React.useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as BenchmarkRunnerReport;
+        if (!Array.isArray(parsed.modules) || !parsed.runId) {
+          toast.error("Invalid benchmark runner JSON format.");
+          return;
+        }
+        const snap = importRunnerReport(parsed);
+        if (!baselineSnapId) setBaselineSnapId(snap.id);
+        else setAfterSnapId(snap.id);
+        setLatestRunnerReport(parsed);
+        setRunnerStatus(parsed.failedTests?.length ? "failed" : "completed");
+        setRunnerCompletedCount(parsed.modules.length);
+        setRunnerFailedCount(parsed.failedTests?.length ?? 0);
+        toast.success(`Imported "${file.name}" (${parsed.modules.length} modules).`);
+      } catch {
+        toast.error("Failed to parse JSON file.");
+      } finally {
+        e.target.value = "";
+      }
+    },
+    [baselineSnapId]
+  );
 
   const refreshIdbStats = React.useCallback(async () => {
     const stats = await idbGetCacheStats();
@@ -872,12 +1096,14 @@ export function PerformanceMonitor() {
                       variant="outline"
                       className={cn(
                         "tabular-nums",
-                        rep.queryDurationMs > 1000
+                        rep.queryDurationMs !== null && rep.queryDurationMs > 1000
                           ? "border-destructive/40 text-destructive"
                           : "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
                       )}
                     >
-                      {rep.queryDurationMs}ms
+                      {rep.queryDurationMs !== null
+                        ? `${rep.queryDurationMs}ms`
+                        : "Not Measured"}
                     </Badge>
                   </div>
                 </div>
@@ -932,6 +1158,807 @@ export function PerformanceMonitor() {
                   </Badge>
                 </div>
               ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* 10. Automated Benchmark Runner */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="text-base">
+              Automated Benchmark Runner (Read-Only)
+            </CardTitle>
+            <CardDescription>
+              Run controlled read-only module probes in-app or import
+              Playwright CLI / CI runs (
+              <code className="text-[11px]">npm run perf:benchmark</code>).
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              className="gap-1.5"
+              disabled={runnerStatus === "running"}
+              onClick={() =>
+                void runControlledBrowserProbe(
+                  BENCHMARK_MODULES.map((m) => m.id),
+                  "all"
+                )
+              }
+            >
+              <Zap className="h-3.5 w-3.5" />
+              Run Full Benchmark
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={runnerStatus === "running"}
+              onClick={() =>
+                void runControlledBrowserProbe(
+                  selectedRunnerModules,
+                  runnerPhase
+                )
+              }
+            >
+              Run Selected Modules
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={runnerStatus === "running"}
+              onClick={() =>
+                void runControlledBrowserProbe(
+                  selectedRunnerModules,
+                  runnerPhase
+                )
+              }
+            >
+              Run Selected Phase
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void handleImportCliRun()}
+            >
+              Import CLI Run
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Upload JSON
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => void handleUploadRunnerJson(e)}
+            />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              {BENCHMARK_MODULES.map((m) => {
+                const checked = selectedRunnerModules.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedRunnerModules((prev) =>
+                        checked
+                          ? prev.filter((id) => id !== m.id)
+                          : [...prev, m.id]
+                      )
+                    }
+                    className={cn(
+                      "rounded-md border px-2 py-1 text-[11px] font-medium transition-colors",
+                      checked
+                        ? "border-primary/50 bg-primary/10 text-primary"
+                        : "border-border bg-muted/20 text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="w-full shrink-0 sm:w-56">
+              <Select value={runnerPhase} onValueChange={setRunnerPhase}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="All Phases" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Phases (1–12)</SelectItem>
+                  {OPTIMIZATION_PHASES.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs">
+              <span className="text-[11px] text-muted-foreground">Test Status</span>
+              <p className="mt-0.5 font-semibold uppercase">{runnerStatus}</p>
+            </div>
+            <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs">
+              <span className="text-[11px] text-muted-foreground">
+                Current Module
+              </span>
+              <p className="mt-0.5 truncate font-semibold">
+                {runnerCurrentModule || "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs">
+              <span className="text-[11px] text-muted-foreground">
+                Completed Tests
+              </span>
+              <p className="mt-0.5 font-semibold tabular-nums">
+                {runnerCompletedCount}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs">
+              <span className="text-[11px] text-muted-foreground">
+                Failed Tests
+              </span>
+              <p className="mt-0.5 font-semibold tabular-nums text-destructive">
+                {runnerFailedCount}
+              </p>
+            </div>
+          </div>
+
+          {latestRunnerReport && (
+            <div className="space-y-2 rounded-lg border border-border/70 bg-muted/15 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">
+                  Runner Summary ({latestRunnerReport.runId})
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {latestRunnerReport.environment} ·{" "}
+                  {latestRunnerReport.viewport} ·{" "}
+                  {latestRunnerReport.samplesPerModule} warm samples/module
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {latestRunnerReport.modules.map((m) => (
+                  <div
+                    key={m.moduleId}
+                    className="flex items-center justify-between rounded border border-border/50 bg-card/70 px-2.5 py-1.5"
+                  >
+                    <span className="truncate font-medium">{m.label}</span>
+                    <span className="ml-2 shrink-0 tabular-nums text-[11px] text-muted-foreground">
+                      {m.status === "failed"
+                        ? `Failed (${m.error ?? "error"})`
+                        : `Cold: ${m.coldLoadMs ?? "Not Measured"}ms · Warm Med: ${m.warmMedianMs ?? "Not Measured"}ms`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* 11. Optimization Benchmarks */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="text-base">Optimization Benchmarks</CardTitle>
+            <CardDescription>
+              Capture baseline and post-optimization telemetry runs to compare
+              verified Before → After query durations.
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => {
+                const snap = saveBenchmarkSnapshot(
+                  `Run ${summary.benchmarkSnapshots.length + 1}`,
+                  typeof window !== "undefined"
+                    ? window.location.hostname
+                    : "Browser"
+                );
+                if (!baselineSnapId) setBaselineSnapId(snap.id);
+                else setAfterSnapId(snap.id);
+                toast.success(`Captured "${snap.label}" (${snap.apiMetrics.length} APIs)`);
+              }}
+            >
+              <Zap className="h-3.5 w-3.5" />
+              Capture Run
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    formatDiagnosticsReport(summary, idbStats)
+                  );
+                  toast.success("Diagnostics copied to clipboard.");
+                } catch {
+                  toast.error("Failed to copy diagnostics.");
+                }
+              }}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy Diagnostics
+            </Button>
+            {(summary.optimizationBenchmarks.length > 0 ||
+              summary.benchmarkSnapshots.length > 0) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="gap-1.5 text-muted-foreground hover:text-destructive"
+                onClick={() => {
+                  clearOptimizationBenchmarks();
+                  setBaselineSnapId("");
+                  setAfterSnapId("");
+                  setSelectedBenchmarkId(null);
+                  toast.success("Cleared benchmark history.");
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Clear History
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {summary.benchmarkSnapshots.length >= 2 && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 sm:flex-row sm:items-end">
+              <div className="flex-1 space-y-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Before Run
+                </span>
+                <Select
+                  value={baselineSnapId}
+                  onValueChange={setBaselineSnapId}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue placeholder="Select baseline run" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {summary.benchmarkSnapshots.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.label} ({new Date(s.timestamp).toLocaleTimeString()})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex-1 space-y-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  After Run
+                </span>
+                <Select value={afterSnapId} onValueChange={setAfterSnapId}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue placeholder="Select after run" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {summary.benchmarkSnapshots.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.label} ({new Date(s.timestamp).toLocaleTimeString()})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex-1 space-y-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Phase
+                </span>
+                <Select value={comparePhaseId} onValueChange={setComparePhaseId}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue placeholder="Select phase" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {OPTIMIZATION_PHASES.map((p) => (
+                      <SelectItem key={p.id} value={String(p.id)}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button
+                size="sm"
+                className="h-8 gap-1.5"
+                disabled={!baselineSnapId || !afterSnapId || baselineSnapId === afterSnapId}
+                onClick={() => {
+                  const before = summary.benchmarkSnapshots.find(
+                    (s) => s.id === baselineSnapId
+                  );
+                  const after = summary.benchmarkSnapshots.find(
+                    (s) => s.id === afterSnapId
+                  );
+                  if (!before || !after) return;
+                  if (before.environment !== after.environment) {
+                    toast.error(
+                      "Cannot compare runs from different environments."
+                    );
+                    return;
+                  }
+
+                  const pid = Number(comparePhaseId) || 1;
+                  const phaseMeta =
+                    OPTIMIZATION_PHASES.find((p) => p.id === pid) ??
+                    OPTIMIZATION_PHASES[0];
+                  const notes = `Compared "${before.label}" vs "${after.label}"`;
+                  let recorded = 0;
+
+                  if (pid === 1) {
+                    for (const afterApi of after.apiMetrics ?? []) {
+                      const beforeApi = (before.apiMetrics ?? []).find(
+                        (b) => b.name === afterApi.name
+                      );
+                      if (!beforeApi) continue;
+                      const moduleName = afterApi.name.split(":")[0] || "Core";
+                      recordOptimizationBenchmark({
+                        phase_id: 1,
+                        phase_name: phaseMeta.name,
+                        module: moduleName,
+                        operation: afterApi.name,
+                        metric_name: "Query Duration",
+                        metric_unit: "ms",
+                        before_value: beforeApi.avgMs,
+                        after_value: afterApi.avgMs,
+                        before_median: beforeApi.medianMs ?? beforeApi.avgMs,
+                        after_median: afterApi.medianMs ?? afterApi.avgMs,
+                        before_p95: beforeApi.p95Ms ?? beforeApi.worstMs,
+                        after_p95: afterApi.p95Ms ?? afterApi.worstMs,
+                        sample_count: beforeApi.callCount + afterApi.callCount,
+                        beforeWorstMs: beforeApi.worstMs,
+                        afterWorstMs: afterApi.worstMs,
+                        beforeQueryCount: beforeApi.supabaseCalls,
+                        afterQueryCount: afterApi.supabaseCalls,
+                        environment: after.environment,
+                        notes,
+                      });
+                      recorded += 1;
+                    }
+                  } else if (pid === 2) {
+                    const hasJsSizes =
+                      before.jsTransferredKb !== null &&
+                      after.jsTransferredKb !== null;
+                    recordOptimizationBenchmark({
+                      phase_id: 2,
+                      phase_name: phaseMeta.name,
+                      module: "Bundle",
+                      operation: "Client JS Transferred",
+                      metric_name: "JS Transferred",
+                      metric_unit: "KB",
+                      before_value: before.jsTransferredKb,
+                      after_value: after.jsTransferredKb,
+                      sample_count: hasJsSizes
+                        ? before.jsResourceCount + after.jsResourceCount
+                        : 0,
+                      environment: after.environment,
+                      notes: hasJsSizes
+                        ? notes
+                        : `${notes} (JS resource transfer size unavailable)`,
+                    });
+                    recorded += 1;
+                  } else if (pid === 4) {
+                    for (const afterR of after.renderMetrics ?? []) {
+                      const beforeR = (before.renderMetrics ?? []).find(
+                        (r) => r.id === afterR.id
+                      );
+                      if (!beforeR) continue;
+                      recordOptimizationBenchmark({
+                        phase_id: 4,
+                        phase_name: phaseMeta.name,
+                        module: afterR.id === "/" ? "Dashboard" : afterR.id,
+                        operation: "React Commit Duration",
+                        route: afterR.id,
+                        metric_name: "Render Median",
+                        metric_unit: "ms",
+                        before_value: beforeR.medianMs,
+                        after_value: afterR.medianMs,
+                        before_median: beforeR.medianMs,
+                        after_median: afterR.medianMs,
+                        before_p95: beforeR.p95Ms,
+                        after_p95: afterR.p95Ms,
+                        sample_count: beforeR.renderCount + afterR.renderCount,
+                        beforeRenderCount: beforeR.renderCount,
+                        afterRenderCount: afterR.renderCount,
+                        beforeWorstMs: beforeR.worstMs,
+                        afterWorstMs: afterR.worstMs,
+                        environment: after.environment,
+                        notes,
+                      });
+                      recorded += 1;
+                    }
+                  } else if (pid === 5) {
+                    const totalSamples =
+                      (before.totalQueries ?? 0) + (after.totalQueries ?? 0);
+                    recordOptimizationBenchmark({
+                      phase_id: 5,
+                      phase_name: phaseMeta.name,
+                      module: "Cache",
+                      operation: "Duplicate Requests Prevented",
+                      metric_name: "Requests Prevented",
+                      metric_unit: "count",
+                      before_value: before.queriesPrevented ?? 0,
+                      after_value: after.queriesPrevented ?? 0,
+                      sample_count: totalSamples,
+                      higherIsBetter: true,
+                      environment: after.environment,
+                      notes: `${notes} (total queries: ${before.totalQueries ?? 0} vs ${after.totalQueries ?? 0})`,
+                    });
+                    recorded += 1;
+                  } else if (pid === 6) {
+                    for (const afterRep of after.reportMetrics ?? []) {
+                      const beforeRep = (before.reportMetrics ?? []).find(
+                        (r) => r.name === afterRep.name
+                      );
+                      if (!beforeRep) continue;
+                      recordOptimizationBenchmark({
+                        phase_id: 6,
+                        phase_name: phaseMeta.name,
+                        module: "Reports",
+                        operation: afterRep.name,
+                        metric_name: "Aggregation Duration",
+                        metric_unit: "ms",
+                        before_value: beforeRep.queryDurationMs,
+                        after_value: afterRep.queryDurationMs,
+                        sample_count:
+                          beforeRep.queryDurationMs !== null &&
+                          afterRep.queryDurationMs !== null
+                            ? beforeRep.queryCount + afterRep.queryCount
+                            : 0,
+                        beforeRows: beforeRep.totalRowsProcessed,
+                        afterRows: afterRep.totalRowsProcessed,
+                        environment: after.environment,
+                        notes,
+                      });
+                      recorded += 1;
+                    }
+                    for (const afterApi of after.apiMetrics ?? []) {
+                      if (!afterApi.name.startsWith("reports:")) continue;
+                      const beforeApi = (before.apiMetrics ?? []).find(
+                        (b) => b.name === afterApi.name
+                      );
+                      if (!beforeApi) continue;
+                      recordOptimizationBenchmark({
+                        phase_id: 6,
+                        phase_name: phaseMeta.name,
+                        module: "Reports",
+                        operation: afterApi.name,
+                        metric_name: "Aggregation Query",
+                        metric_unit: "ms",
+                        before_value: beforeApi.avgMs,
+                        after_value: afterApi.avgMs,
+                        before_median: beforeApi.medianMs ?? beforeApi.avgMs,
+                        after_median: afterApi.medianMs ?? afterApi.avgMs,
+                        before_p95: beforeApi.p95Ms ?? beforeApi.worstMs,
+                        after_p95: afterApi.p95Ms ?? afterApi.worstMs,
+                        sample_count: beforeApi.callCount + afterApi.callCount,
+                        beforeWorstMs: beforeApi.worstMs,
+                        afterWorstMs: afterApi.worstMs,
+                        environment: after.environment,
+                        notes,
+                      });
+                      recorded += 1;
+                    }
+                  } else if (pid === 3 || pid === 8 || pid === 12) {
+                    for (const afterPage of after.pageMetrics ?? []) {
+                      const beforePage = (before.pageMetrics ?? []).find(
+                        (p) =>
+                          p.route === afterPage.route &&
+                          p.loadMode === afterPage.loadMode
+                      );
+                      if (!beforePage) continue;
+                      const isNav = pid === 8;
+                      const bVal = isNav
+                        ? beforePage.navigationMs > 0
+                          ? beforePage.navigationMs
+                          : null
+                        : beforePage.loadTimeMs;
+                      const aVal = isNav
+                        ? afterPage.navigationMs > 0
+                          ? afterPage.navigationMs
+                          : null
+                        : afterPage.loadTimeMs;
+                      const samples =
+                        (beforePage.sampleCount || 1) +
+                        (afterPage.sampleCount || 1);
+                      recordOptimizationBenchmark({
+                        phase_id: pid,
+                        phase_name: phaseMeta.name,
+                        module: afterPage.label,
+                        operation: `${isNav ? "Route Navigation" : "Page / Component Load"} (${afterPage.loadMode})`,
+                        route: afterPage.route,
+                        metric_name: isNav ? "Navigation Duration" : "Load Duration",
+                        metric_unit: "ms",
+                        before_value: bVal,
+                        after_value: aVal,
+                        before_median: isNav ? null : (beforePage.medianMs ?? bVal),
+                        after_median: isNav ? null : (afterPage.medianMs ?? aVal),
+                        before_p95: isNav ? null : (beforePage.p95Ms ?? bVal),
+                        after_p95: isNav ? null : (afterPage.p95Ms ?? aVal),
+                        sample_count: bVal !== null && aVal !== null ? samples : 0,
+                        environment: after.environment,
+                        notes,
+                      });
+                      recorded += 1;
+                    }
+                  } else if (pid === 11) {
+                    if (
+                      before.attendanceSearchCount > 0 ||
+                      after.attendanceSearchCount > 0
+                    ) {
+                      recordOptimizationBenchmark({
+                        phase_id: 11,
+                        phase_name: phaseMeta.name,
+                        module: "Attendance",
+                        operation: "Attendance Search",
+                        metric_name: "Search Duration",
+                        metric_unit: "ms",
+                        before_value:
+                          before.attendanceSearchCount > 0
+                            ? before.attendanceSearchAvgMs
+                            : null,
+                        after_value:
+                          after.attendanceSearchCount > 0
+                            ? after.attendanceSearchAvgMs
+                            : null,
+                        sample_count:
+                          before.attendanceSearchCount +
+                          after.attendanceSearchCount,
+                        environment: after.environment,
+                        notes,
+                      });
+                      recorded += 1;
+                    }
+                  } else {
+                    recordOptimizationBenchmark({
+                      phase_id: pid,
+                      phase_name: phaseMeta.name,
+                      module: "System",
+                      operation: phaseMeta.defaultMetric,
+                      metric_name: phaseMeta.defaultMetric,
+                      metric_unit: phaseMeta.unit,
+                      before_value: null,
+                      after_value: null,
+                      sample_count: 0,
+                      environment: after.environment,
+                      notes: `${notes} (runtime telemetry unavailable for this phase)`,
+                    });
+                    recorded += 1;
+                  }
+
+                  toast.success(
+                    recorded > 0
+                      ? `Recorded ${recorded} ${phaseMeta.name} benchmark(s).`
+                      : `No overlapping telemetry found for ${phaseMeta.name}.`
+                  );
+                }}
+              >
+                <Activity className="h-3.5 w-3.5" />
+                Compare Runs
+              </Button>
+            </div>
+          )}
+
+          {summary.optimizationBenchmarks.length > 0 && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Select value={phaseFilter} onValueChange={setPhaseFilter}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="All Phases" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Phases</SelectItem>
+                  {OPTIMIZATION_PHASES.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={moduleFilter} onValueChange={setModuleFilter}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="All Modules" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Modules</SelectItem>
+                  {Array.from(
+                    new Set(summary.optimizationBenchmarks.map((b) => b.module))
+                  )
+                    .sort()
+                    .map((mod) => (
+                      <SelectItem key={mod} value={mod}>
+                        {mod}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="All Statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Statuses</SelectItem>
+                  <SelectItem value="improved">Improved</SelectItem>
+                  <SelectItem value="neutral">Neutral</SelectItem>
+                  <SelectItem value="regressed">Regressed</SelectItem>
+                  <SelectItem value="inconclusive">Inconclusive</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {summary.optimizationBenchmarks.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No optimization benchmarks recorded yet. Visit modules to collect
+              telemetry, click <strong>Capture Run</strong> before and after
+              changes, and use <strong>Compare Runs</strong> to persist verified
+              improvements.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {OPTIMIZATION_PHASES.filter(
+                (p) => phaseFilter === "all" || String(p.id) === phaseFilter
+              ).map((phase) => {
+                const phaseEntries = summary.optimizationBenchmarks.filter(
+                  (b) =>
+                    b.phase_id === phase.id &&
+                    (moduleFilter === "all" || b.module === moduleFilter) &&
+                    (statusFilter === "all" || b.status === statusFilter)
+                );
+                if (phaseEntries.length === 0) return null;
+
+                return (
+                  <div key={phase.id} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        {phase.name}
+                      </h4>
+                      <Badge variant="outline" className="text-[10px]">
+                        {phaseEntries.length}
+                      </Badge>
+                    </div>
+                    {phaseEntries.map((b: OptimizationBenchmarkEntry) => {
+                      const isExpanded = selectedBenchmarkId === b.id;
+                      const beforeStr =
+                        b.before_value !== null
+                          ? `${b.before_value} ${b.metric_unit}`
+                          : "Not Measured";
+                      const afterStr =
+                        b.after_value !== null
+                          ? `${b.after_value} ${b.metric_unit}`
+                          : "Not Measured";
+
+                      return (
+                        <div
+                          key={b.id}
+                          className="rounded-lg border border-border px-3 py-2.5 text-xs"
+                        >
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge variant="secondary" className="text-[10px]">
+                                  {b.metric_name}
+                                </Badge>
+                                <span className="font-semibold text-foreground">
+                                  {b.module}
+                                </span>
+                                <span className="font-mono text-[11px] text-muted-foreground">
+                                  {b.operation}
+                                </span>
+                              </div>
+                              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-muted-foreground tabular-nums">
+                                {b.route && (
+                                  <span className="font-mono text-foreground">
+                                    {b.route} ·
+                                  </span>
+                                )}
+                                <span>Before: {beforeStr}</span>
+                                <span>→</span>
+                                <span>After: {afterStr}</span>
+                                <span>· Env: {b.environment}</span>
+                                <span>
+                                  · {new Date(b.timestamp).toLocaleString()}
+                                </span>
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  "tabular-nums",
+                                  b.status === "improved" &&
+                                    "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+                                  b.status === "regressed" &&
+                                    "border-destructive/40 bg-destructive/10 text-destructive"
+                                )}
+                              >
+                                {b.improvementPct !== null
+                                  ? `${b.improvementPct >= 0 ? "+" : ""}${b.improvementPct}% (${b.status})`
+                                  : b.status}
+                              </Badge>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-[11px]"
+                                onClick={() =>
+                                  setSelectedBenchmarkId(
+                                    isExpanded ? null : b.id
+                                  )
+                                }
+                              >
+                                {isExpanded ? "Hide Details" : "View Details"}
+                              </Button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground sm:grid-cols-4">
+                              <div>
+                                <span className="block font-medium text-foreground">
+                                  Samples &amp; Confidence
+                                </span>
+                                {b.sample_count} sample(s) · Confidence:{" "}
+                                <span className="uppercase">
+                                  {b.confidence ?? (b.sample_count >= 5 ? "high" : b.sample_count >= 3 ? "medium" : "low")}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="block font-medium text-foreground">
+                                  Median / p95
+                                </span>
+                                Median:{" "}
+                                {typeof b.before_median === "number"
+                                  ? `${b.before_median}${b.metric_unit}`
+                                  : "Not Measured"}{" "}
+                                →{" "}
+                                {typeof b.after_median === "number"
+                                  ? `${b.after_median}${b.metric_unit}`
+                                  : "Not Measured"}
+                                {" · "}p95:{" "}
+                                {typeof b.before_p95 === "number"
+                                  ? `${b.before_p95}${b.metric_unit}`
+                                  : "Not Measured"}{" "}
+                                →{" "}
+                                {typeof b.after_p95 === "number"
+                                  ? `${b.after_p95}${b.metric_unit}`
+                                  : "Not Measured"}
+                              </div>
+                              <div>
+                                <span className="block font-medium text-foreground">
+                                  Counts / Rows
+                                </span>
+                                {typeof b.beforeRenderCount === "number" ||
+                                typeof b.afterRenderCount === "number"
+                                  ? `${b.beforeRenderCount ?? "Not Measured"} → ${b.afterRenderCount ?? "Not Measured"} renders`
+                                  : `${b.beforeRows ?? b.beforeQueryCount ?? "Not Measured"} → ${b.afterRows ?? b.afterQueryCount ?? "Not Measured"}`}
+                              </div>
+                              <div>
+                                <span className="block font-medium text-foreground">
+                                  Notes
+                                </span>
+                                {b.notes ?? "—"}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           )}
         </CardContent>

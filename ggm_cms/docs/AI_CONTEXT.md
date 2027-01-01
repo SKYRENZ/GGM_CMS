@@ -82,6 +82,15 @@
 - **Calendar Events (`calendar_events` & `calendar_programs`)**:
   - Monthly range queries (`getCalendarEventsForRange`) using `start_at` / `end_at` indexes.
   - Calendar CRUD, Calendar Programs management, and Calendar Legend customization are restricted to **`admin` and `secretary` only** in both Server Actions (`canCreateCalendarEvent`, `canManageCalendarEvent`, `canManageCalendarPrograms`, `canCustomizeCalendarColors`) and Supabase RLS (`public.can_manage_calendar_event`); all other authenticated roles (`pastor`, `level_pastor`, `level_head`, `cross_zone_leader`, `leader`, `usher`) are **View & Print only**. Only `admin` may assign or remove the `secretary` role, and `secretary` does not inherit Admin permissions.
+- **Utilities (`inventory_items`, `inventory_borrowings`, `inventory_returns`, `utility_vehicles`, `vehicle_reservations`)**:
+  - Inventory stock deductions/returns must go through atomic Postgres RPCs (`borrow_inventory_item`, `return_inventory_item`) so `available_quantity` never goes negative.
+  - Vehicle reservations enforce `end_time > start_time` and block overlapping `Approved` reservations for the same vehicle via both Server Actions and `trg_check_vehicle_reservation_overlap`.
+- **Database Query Optimization & Benchmarks**:
+  - Query utilities avoid `SELECT *`, parallelize independent Supabase/scope queries with `Promise.all`, aggregate report/zone counts in PostgreSQL via `SECURITY INVOKER` RPCs (`get_cross_zone_counts`, `get_attendance_report_aggregates`), and use `"use cache"` where safe for non-user-specific aggregates (`getDashboardMinistryMapData`).
+  - Heavy export-only libraries (`jspdf`, `qrcode`, `xlsx`) are imported dynamically inside export handlers rather than at module top-level.
+  - Heavy interactive components (`ChurchAreaMapLibreMap`, `CalendarPrintStudio`, `QrScannerPanel`, `TutorialQaModal`, `ReportsCharts`, `DynamicReportSections`) are lazy-loaded via `next/dynamic(..., { ssr: false })` so initial page summaries render without blocking on chart/scanner/PDF code.
+  - Grid/list hot paths (`CalendarMonthCell` via `React.memo`, local search filtering via `React.useDeferredValue`) avoid unnecessary full-workspace rerenders on modal state changes or fast typing.
+  - `PerformanceMonitor` tracks `Optimization Benchmarks` (`Capture Run` / `Compare Runs`) persisted in `localStorage` without exposing SQL parameters, tokens, or PII, and integrates with the read-only Playwright CLI runner (`npm run perf:benchmark`, `scripts/perf-benchmark-runner.mjs`) via `readLatestBenchmarkRunAction()` and `importRunnerReport()`.
 
 ## 6. Notification Rules
 

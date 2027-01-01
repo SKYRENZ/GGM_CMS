@@ -64,6 +64,13 @@ export interface CalendarEvent {
   church_names?: string[];
   ministry_levels?: string[];
   recurrence_rule?: string | null;
+  is_recurring?: boolean;
+  recurrence_parent_id?: string | null;
+  recurrence_instance_date?: string | null;
+  recurrence_exceptions?: string[];
+  series_id?: string;
+  occurrence_date?: string;
+  is_virtual_occurrence?: boolean;
   metadata?: Record<string, unknown>;
   created_by: string | null;
   created_at: string;
@@ -90,6 +97,15 @@ export interface CalendarEventInput {
   crossZoneName?: string | null;
   ministryLevel?: string | null;
   ministryLevels?: string[];
+  recurrenceRule?: string | null;
+}
+
+export type RecurringEditScope = "single" | "following" | "series";
+
+export interface CalendarConflictWarning {
+  date: string;
+  reason: string;
+  conflictingTitle: string;
 }
 
 export function calendarScopeToOwnerType(

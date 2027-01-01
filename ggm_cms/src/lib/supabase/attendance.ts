@@ -699,24 +699,27 @@ export async function getEventAttendanceRecords(
   eventId: string,
   profile?: UserProfile | null
 ): Promise<AttendanceRecord[]> {
-  const { data, error } = await supabase
-    .from("attendance_records")
-    .select(RECORD_COLUMNS)
-    .eq("event_id", eventId)
-    .order("checked_in_at", { ascending: false });
+  const [recordsRes, zoneScope] = await Promise.all([
+    supabase
+      .from("attendance_records")
+      .select(RECORD_COLUMNS)
+      .eq("event_id", eventId)
+      .order("checked_in_at", { ascending: false }),
+    profile
+      ? resolveAttendanceReportZones(supabase, profile)
+      : Promise.resolve({ allowedZones: null as Set<string> | null }),
+  ]);
 
-  if (error || !data) {
+  if (recordsRes.error || !recordsRes.data) {
     return [];
   }
 
-  let records = data as AttendanceRecord[];
-  if (profile) {
-    const { allowedZones } = await resolveAttendanceReportZones(supabase, profile);
-    if (allowedZones) {
-      records = records.filter(
-        (r) => Boolean(r.cross_zone) && allowedZones.has(r.cross_zone as string)
-      );
-    }
+  let records = recordsRes.data as AttendanceRecord[];
+  if (zoneScope.allowedZones) {
+    const allowedZones = zoneScope.allowedZones;
+    records = records.filter(
+      (r) => Boolean(r.cross_zone) && allowedZones.has(r.cross_zone as string)
+    );
   }
   const profileIds = Array.from(
     new Set(
@@ -1589,14 +1592,6 @@ async function computeAttendanceReportsData(
   }
 
   const eventIds = events.map((e) => e.id);
-  const { data: recordRows } = await supabase
-    .from("attendance_records")
-    .select("event_id, profile_id, level, cross_zone")
-    .in("event_id", eventIds);
-
-  const allRecords = (recordRows ?? []) as Array<
-    Pick<AttendanceRecord, "event_id" | "profile_id" | "level" | "cross_zone">
-  >;
 
   let allowedZones: Set<string> | null = null;
   let allowedChurchName: string | null = null;
@@ -1610,32 +1605,6 @@ async function computeAttendanceReportsData(
     const matched = churches.find((c) => c.id === lockedChurchId);
     allowedZones = new Set(matched?.cross_zones.map((z) => z.name) ?? []);
     allowedChurchName = matched?.name ?? null;
-  }
-
-  const records = allowedZones
-    ? allRecords.filter(
-        (r) => Boolean(r.cross_zone) && allowedZones.has(r.cross_zone as string)
-      )
-    : allRecords;
-  const profileIds = Array.from(
-    new Set(
-      records.map((r) => r.profile_id).filter((id): id is string => Boolean(id))
-    )
-  );
-  const personalLevelByProfileId = new Map<string, string | null>();
-  if (profileIds.length > 0) {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, personal_level")
-      .in("id", profileIds);
-    if (profiles) {
-      for (const p of profiles as Array<{
-        id: string;
-        personal_level: string | null;
-      }>) {
-        personalLevelByProfileId.set(p.id, p.personal_level);
-      }
-    }
   }
 
   const countByEvent = new Map<string, number>();
@@ -1654,27 +1623,108 @@ async function computeAttendanceReportsData(
   }
   const churchMap = new Map<string, number>();
 
-  for (const r of records) {
-    countByEvent.set(r.event_id, (countByEvent.get(r.event_id) ?? 0) + 1);
-    const effectiveLevel =
-      r.profile_id && personalLevelByProfileId.has(r.profile_id)
-        ? personalLevelByProfileId.get(r.profile_id)
-        : r.level;
-    const bucket = personalLevelToAttendanceBucket(effectiveLevel);
-    if (bucket) {
-      levelMap.set(bucket, (levelMap.get(bucket) ?? 0) + 1);
+  const { data: rpcAggRows, error: rpcAggError } = await supabase.rpc(
+    "get_attendance_report_aggregates",
+    {
+      p_event_ids: eventIds,
+      p_allowed_zones: allowedZones ? Array.from(allowedZones) : null,
     }
-    if (r.cross_zone) {
-      const czSet = crossZonesByEvent.get(r.event_id) ?? new Set<string>();
-      czSet.add(r.cross_zone);
-      crossZonesByEvent.set(r.event_id, czSet);
+  );
 
-      const churchName = churchByZone.get(r.cross_zone) ?? "Unassigned Church";
-      churchMap.set(churchName, (churchMap.get(churchName) ?? 0) + 1);
+  if (!rpcAggError && Array.isArray(rpcAggRows)) {
+    for (const row of rpcAggRows as Array<{
+      event_id: string;
+      cross_zone: string | null;
+      effective_level: string | null;
+      total: number | string;
+    }>) {
+      const cnt = Number(row.total ?? 0);
+      if (cnt <= 0) continue;
 
-      const chSet = churchesByEvent.get(r.event_id) ?? new Set<string>();
-      chSet.add(churchName);
-      churchesByEvent.set(r.event_id, chSet);
+      countByEvent.set(
+        row.event_id,
+        (countByEvent.get(row.event_id) ?? 0) + cnt
+      );
+      const bucket = personalLevelToAttendanceBucket(row.effective_level);
+      if (bucket) {
+        levelMap.set(bucket, (levelMap.get(bucket) ?? 0) + cnt);
+      }
+      if (row.cross_zone) {
+        const czSet = crossZonesByEvent.get(row.event_id) ?? new Set<string>();
+        czSet.add(row.cross_zone);
+        crossZonesByEvent.set(row.event_id, czSet);
+
+        const churchName =
+          churchByZone.get(row.cross_zone) ?? "Unassigned Church";
+        churchMap.set(churchName, (churchMap.get(churchName) ?? 0) + cnt);
+
+        const chSet = churchesByEvent.get(row.event_id) ?? new Set<string>();
+        chSet.add(churchName);
+        churchesByEvent.set(row.event_id, chSet);
+      }
+    }
+  } else {
+    // Fallback if migration 055 has not been applied yet
+    const { data: recordRows } = await supabase
+      .from("attendance_records")
+      .select("event_id, profile_id, level, cross_zone")
+      .in("event_id", eventIds);
+
+    const allRecords = (recordRows ?? []) as Array<
+      Pick<AttendanceRecord, "event_id" | "profile_id" | "level" | "cross_zone">
+    >;
+    const records = allowedZones
+      ? allRecords.filter(
+          (r) =>
+            Boolean(r.cross_zone) && allowedZones.has(r.cross_zone as string)
+        )
+      : allRecords;
+    const profileIds = Array.from(
+      new Set(
+        records
+          .map((r) => r.profile_id)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    const personalLevelByProfileId = new Map<string, string | null>();
+    if (profileIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, personal_level")
+        .in("id", profileIds);
+      if (profiles) {
+        for (const p of profiles as Array<{
+          id: string;
+          personal_level: string | null;
+        }>) {
+          personalLevelByProfileId.set(p.id, p.personal_level);
+        }
+      }
+    }
+
+    for (const r of records) {
+      countByEvent.set(r.event_id, (countByEvent.get(r.event_id) ?? 0) + 1);
+      const effectiveLevel =
+        r.profile_id && personalLevelByProfileId.has(r.profile_id)
+          ? personalLevelByProfileId.get(r.profile_id)
+          : r.level;
+      const bucket = personalLevelToAttendanceBucket(effectiveLevel);
+      if (bucket) {
+        levelMap.set(bucket, (levelMap.get(bucket) ?? 0) + 1);
+      }
+      if (r.cross_zone) {
+        const czSet = crossZonesByEvent.get(r.event_id) ?? new Set<string>();
+        czSet.add(r.cross_zone);
+        crossZonesByEvent.set(r.event_id, czSet);
+
+        const churchName =
+          churchByZone.get(r.cross_zone) ?? "Unassigned Church";
+        churchMap.set(churchName, (churchMap.get(churchName) ?? 0) + 1);
+
+        const chSet = churchesByEvent.get(r.event_id) ?? new Set<string>();
+        chSet.add(churchName);
+        churchesByEvent.set(r.event_id, chSet);
+      }
     }
   }
 
@@ -1822,6 +1872,11 @@ async function computeAttendanceReportsData(
     .map(([church, count]) => ({ church, count }))
     .sort((a, b) => b.count - a.count);
 
+  const totalCheckIns = Array.from(countByEvent.values()).reduce(
+    (sum, n) => sum + n,
+    0
+  );
+
   return {
     sundayTrends,
     finishedEvents,
@@ -1830,7 +1885,7 @@ async function computeAttendanceReportsData(
     specialEventTotals,
     byLevel,
     byChurch,
-    totalCheckIns: records.length,
+    totalCheckIns,
   };
 }
 

@@ -1,4 +1,4 @@
-import { jsPDF } from "jspdf";
+import type { jsPDF as JsPdfDocument } from "jspdf";
 import {
   getEventAssignedLevels,
   getLevelDisplayLabel,
@@ -202,8 +202,91 @@ async function loadLogoDataUrl(): Promise<string | null> {
   }
 }
 
+export interface AdaptiveWeekLayout {
+  weekMaxEvents: number[];
+  rowWeights: number[];
+  rowHeightsMm: number[];
+  pillH: number;
+  pillGap: number;
+  fontSize: number;
+  isTightFit: boolean;
+  denseDates: string[];
+}
+
+export function computeAdaptiveMonthLayout(options: {
+  gridDays: Date[];
+  eventsByDate: Map<string, CalendarEvent[]>;
+  gridHeightMm: number;
+  density: PrintDensity;
+}): AdaptiveWeekLayout {
+  const { gridDays, eventsByDate, gridHeightMm, density } = options;
+  const weekCount = Math.max(1, Math.ceil(gridDays.length / 7));
+  const dateHeaderOffset = 4.4;
+
+  const weekMaxEvents: number[] = [];
+  const rowWeights: number[] = [];
+
+  for (let r = 0; r < weekCount; r += 1) {
+    let maxEv = 0;
+    for (let c = 0; c < 7; c += 1) {
+      const dayObj = gridDays[r * 7 + c];
+      if (!dayObj) continue;
+      const key = `${dayObj.getFullYear()}-${String(dayObj.getMonth() + 1).padStart(2, "0")}-${String(dayObj.getDate()).padStart(2, "0")}`;
+      const count = eventsByDate.get(key)?.length ?? 0;
+      if (count > maxEv) maxEv = count;
+    }
+    weekMaxEvents.push(maxEv);
+    rowWeights.push(1.1 + maxEv * 0.9);
+  }
+
+  const totalWeight = rowWeights.reduce((acc, w) => acc + w, 0) || 1;
+  const rowHeightsMm = rowWeights.map((w) => (w / totalWeight) * gridHeightMm);
+
+  const basePillH = density === "compact" ? 3.8 : 4.5;
+  const baseGap = density === "compact" ? 0.65 : 0.9;
+  const baseFont = density === "compact" ? 6.5 : 7.1;
+
+  let minPerEvent = basePillH + baseGap;
+  const denseDates: string[] = [];
+
+  for (let r = 0; r < weekCount; r += 1) {
+    const maxEv = weekMaxEvents[r] ?? 0;
+    if (maxEv === 0) continue;
+    const availH = Math.max(4, (rowHeightsMm[r] ?? 20) - dateHeaderOffset - 1.2);
+    const perEv = availH / maxEv;
+    if (perEv < minPerEvent) minPerEvent = perEv;
+
+    if (perEv < 2.95) {
+      for (let c = 0; c < 7; c += 1) {
+        const dayObj = gridDays[r * 7 + c];
+        if (!dayObj) continue;
+        const key = `${dayObj.getFullYear()}-${String(dayObj.getMonth() + 1).padStart(2, "0")}-${String(dayObj.getDate()).padStart(2, "0")}`;
+        if ((eventsByDate.get(key)?.length ?? 0) * 2.95 > availH) {
+          denseDates.push(key);
+        }
+      }
+    }
+  }
+
+  const scale = Math.min(1, Math.max(0.58, minPerEvent / (basePillH + baseGap)));
+  const pillH = Math.max(2.3, Number((basePillH * scale).toFixed(2)));
+  const pillGap = Math.max(0.3, Number((baseGap * scale).toFixed(2)));
+  const fontSize = Math.max(5.0, Number((baseFont * Math.max(0.75, scale)).toFixed(2)));
+
+  return {
+    weekMaxEvents,
+    rowWeights,
+    rowHeightsMm,
+    pillH,
+    pillGap,
+    fontSize,
+    isTightFit: denseDates.length > 0,
+    denseDates,
+  };
+}
+
 function truncateTextToWidth(
-  doc: jsPDF,
+  doc: JsPdfDocument,
   text: string,
   maxWidthMm: number
 ): string {
@@ -226,6 +309,7 @@ export async function generateCalendarPdf(options: {
   const { widthMm, heightMm } = getOrientedPaperSizeMm(settings);
   const margin = 10;
 
+  const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({
     orientation: settings.orientation,
     unit: "mm",
@@ -324,13 +408,18 @@ export async function generateCalendarPdf(options: {
 
     cursorY += headerH;
 
-    // Grid dimensions
+    // Grid dimensions & adaptive week-row distribution
     const gridDays = getMonthGridDays(year, month);
     const weekCount = gridDays.length / 7;
     const weekdayHeaderH = 6.5;
     const gridH = heightMm - margin - cursorY - weekdayHeaderH;
-    const rowH = gridH / weekCount;
     const colW = contentW / 7;
+    const layout = computeAdaptiveMonthLayout({
+      gridDays,
+      eventsByDate,
+      gridHeightMm: gridH,
+      density: settings.density,
+    });
 
     // Weekday header bar
     doc.setFillColor(241, 245, 249);
@@ -351,16 +440,17 @@ export async function generateCalendarPdf(options: {
     }
 
     const bodyTop = cursorY + weekdayHeaderH;
-    const pillH = settings.density === "compact" ? 3.8 : 4.6;
-    const pillGap = settings.density === "compact" ? 0.7 : 1.0;
-    const fontSize = settings.density === "compact" ? 6.5 : 7.2;
-    const dateHeaderOffset = 4.6;
+    const dateHeaderOffset = 4.4;
+    let currentY = bodyTop;
 
     for (let r = 0; r < weekCount; r += 1) {
+      const rowH = layout.rowHeightsMm[r] ?? gridH / weekCount;
+      const y = currentY;
+      currentY += rowH;
+
       for (let c = 0; c < 7; c += 1) {
         const dayObj = gridDays[r * 7 + c]!;
         const x = margin + c * colW;
-        const y = bodyTop + r * rowH;
         const inMonth = dayObj.getMonth() + 1 === month;
         const key = toDateKey(dayObj);
         const dayEvents = eventsByDate.get(key) ?? [];
@@ -378,31 +468,46 @@ export async function generateCalendarPdf(options: {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(8.5);
         doc.setTextColor(inMonth ? 15 : 148, inMonth ? 23 : 163, inMonth ? 42 : 184);
-        doc.text(String(dayObj.getDate()), x + 1.8, y + 3.8);
+        doc.text(String(dayObj.getDate()), x + 1.8, y + 3.6);
 
-        // Events inside cell
-        const availableEventH = rowH - dateHeaderOffset - 1.5;
-        const maxEventsWithoutOverflow = Math.max(
-          1,
-          Math.floor(availableEventH / (pillH + pillGap))
+        if (dayEvents.length === 0) continue;
+
+        // Fit ALL events for this date inside rowH without hiding any behind "+X more"
+        const availableEventH = Math.max(3, rowH - dateHeaderOffset - 1.0);
+        const perEventSlot = availableEventH / dayEvents.length;
+        const cellGap = Math.min(layout.pillGap, Math.max(0.25, perEventSlot * 0.12));
+        const cellPillH = Math.min(
+          layout.pillH * 1.6,
+          Math.max(2.1, perEventSlot - cellGap)
         );
-        const hasOverflow = dayEvents.length > maxEventsWithoutOverflow;
-        const renderCount = hasOverflow
-          ? Math.max(0, maxEventsWithoutOverflow - 1)
-          : dayEvents.length;
+        const canWrapTwoLines = cellPillH >= 6.4 && dayEvents.length <= 3;
+        const cellFontSize = Math.min(
+          layout.fontSize,
+          Math.max(4.6, cellPillH * 1.55)
+        );
 
         doc.setFont("helvetica", "normal");
-        doc.setFontSize(fontSize);
+        doc.setFontSize(cellFontSize);
 
-        for (let i = 0; i < renderCount; i += 1) {
+        for (let i = 0; i < dayEvents.length; i += 1) {
           const ev = dayEvents[i]!;
-          const ey = y + dateHeaderOffset + i * (pillH + pillGap);
+          const ey = y + dateHeaderOffset + i * (cellPillH + cellGap);
           const colorStyle = resolveCalendarEventColor(ev, colorConfig);
           const pillW = colW - 2.4;
           const label =
             settings.showEventTimes && !ev.is_all_day
               ? `${formatTime12hShort(ev.start_at)} ${ev.title}`
               : ev.title;
+
+          const lines: string[] = canWrapTwoLines
+            ? (doc.splitTextToSize(label, colW - 4.2) as string[]).slice(0, 2)
+            : [truncateTextToWidth(doc, label, colW - 4.2)];
+          if (canWrapTwoLines && lines.length === 2) {
+            const fullLines = doc.splitTextToSize(label, colW - 4.2) as string[];
+            if (fullLines.length > 2) {
+              lines[1] = truncateTextToWidth(doc, `${lines[1]}…`, colW - 4.2);
+            }
+          }
 
           if (
             settings.colorMode !== "bw" &&
@@ -416,16 +521,11 @@ export async function generateCalendarPdf(options: {
                 colorStyle.splitHexes[sIdx] as `#${string}`
               );
               doc.setFillColor(...segRgb.fill);
-              doc.rect(x + 1.2 + sIdx * segW, ey, segW, pillH, "F");
+              doc.rect(x + 1.2 + sIdx * segW, ey, segW, cellPillH, "F");
             }
             doc.setDrawColor(148, 163, 184);
-            doc.roundedRect(x + 1.2, ey, pillW, pillH, 0.8, 0.8, "D");
+            doc.roundedRect(x + 1.2, ey, pillW, cellPillH, 0.7, 0.7, "D");
             doc.setTextColor(15, 23, 42);
-            doc.text(
-              truncateTextToWidth(doc, label, colW - 4.2),
-              x + 2.0,
-              ey + pillH - 1.1
-            );
           } else {
             const rgb =
               settings.colorMode === "bw"
@@ -436,35 +536,31 @@ export async function generateCalendarPdf(options: {
 
             doc.setFillColor(...rgb.fill);
             doc.setDrawColor(...rgb.border);
-            doc.roundedRect(x + 1.2, ey, pillW, pillH, 0.8, 0.8, "FD");
-
+            doc.roundedRect(x + 1.2, ey, pillW, cellPillH, 0.7, 0.7, "FD");
             doc.setTextColor(...rgb.text);
-            doc.text(
-              truncateTextToWidth(doc, label, colW - 4.2),
-              x + 2.0,
-              ey + pillH - 1.1
-            );
+          }
+
+          if (lines.length === 2) {
+            doc.text(lines[0]!, x + 2.0, ey + cellPillH * 0.42);
+            doc.text(lines[1]!, x + 2.0, ey + cellPillH * 0.84);
+          } else {
+            doc.text(lines[0]!, x + 2.0, ey + cellPillH * 0.72);
           }
         }
 
-        if (hasOverflow) {
-          const overflowCount = dayEvents.length - renderCount;
-          const oy = y + dateHeaderOffset + renderCount * (pillH + pillGap);
-          doc.setFont("helvetica", "bold");
-          doc.setFontSize(fontSize);
-          doc.setTextColor(37, 99, 235);
-          doc.text(`+${overflowCount} more`, x + 1.8, oy + pillH - 1.0);
-
-          if (inMonth && settings.includeOverflowAppendix) {
-            overflowEntries.push({
-              dateLabel: dayObj.toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              }),
-              events: dayEvents,
-            });
-          }
+        if (
+          inMonth &&
+          settings.includeOverflowAppendix &&
+          (layout.denseDates.includes(key) || dayEvents.length >= 3)
+        ) {
+          overflowEntries.push({
+            dateLabel: dayObj.toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }),
+            events: dayEvents,
+          });
         }
       }
     }

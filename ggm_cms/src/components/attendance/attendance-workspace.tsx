@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import {
   Archive,
   ArchiveRestore,
@@ -66,7 +67,20 @@ import {
   searchAttendanceSubjectsAction,
   updateAttendanceEventAction,
 } from "@/app/(dashboard)/attendance/actions";
-import { QrScannerPanel } from "@/components/attendance/qr-scanner-panel";
+const QrScannerPanel = dynamic(
+  () =>
+    import("@/components/attendance/qr-scanner-panel").then(
+      (m) => m.QrScannerPanel
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-lg border border-border/60 bg-muted/20 p-6 text-center text-xs text-muted-foreground">
+        Loading QR scanner...
+      </div>
+    ),
+  }
+);
 import { SpecialEventsSelector } from "@/components/attendance/special-events-selector";
 import { StartTourButton } from "@/components/tutorials/start-tour-button";
 import { useTutorial } from "@/components/tutorials/tutorial-provider";
