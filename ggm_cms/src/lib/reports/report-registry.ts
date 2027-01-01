@@ -807,3 +807,20 @@ export function normalizeReportEngineConfig(raw: unknown): ReportEngineConfig {
     updatedAt: obj.updatedAt ?? defaults.updatedAt,
   };
 }
+
+export function getWidgetThemeBorderClass(theme: WidgetColorTheme): string {
+  switch (theme) {
+    case "blue":
+      return "border-blue-500/30";
+    case "emerald":
+      return "border-emerald-500/30";
+    case "amber":
+      return "border-amber-500/30";
+    case "violet":
+      return "border-violet-500/30";
+    case "rose":
+      return "border-rose-500/30";
+    default:
+      return "";
+  }
+}

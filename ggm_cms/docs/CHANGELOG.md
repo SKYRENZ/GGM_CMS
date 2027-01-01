@@ -5,6 +5,72 @@
 
 ---
 
+## 2027-01-01 — Calendar Deletion, Portaled Date/Time Pickers & Mobile Responsiveness Fix
+- **Feature**: Confirmed Deletion Modal State, Portaled Desktop Pickers & Recurrence End-Date Validation
+- **Affected Modules**: Calendar (`calendar-date-time-pickers.tsx`, `calendar-recurrence-editor.tsx`, `calendar-duplicate-modal.tsx`, `calendar-workspace.tsx`, `actions.ts`), Documentation (`CHANGELOG.md`)
+- **Summary**: Eliminated unnecessary 4-query assignment hydration and `revalidatePath("/calendar")` in `deleteCalendarEventAction` / `deleteRecurringCalendarEventAction`; prevented premature AlertDialog closing via `e.preventDefault()`, loading spinner (`Deleting...`), and confirmed DB deletion before updating TanStack Query cache. Portaled desktop `ResponsiveDatePicker` and `ResponsiveTimePicker` popovers via `createPortal` with viewport collision flipping and `Escape`/outside-click guards so recurrence end-date pickers never clip inside modals. Added `untilDate >= startDate` validation and `overflow-x-hidden` mobile guard.
+- **Reason**: Fix slow/premature event deletion, clipped recurrence end-date picker on desktop, and horizontal overflow on narrow mobile viewports.
+
+## 2027-01-01 — Calendar Recurring & Duplicate Events
+- **Feature**: Virtual Recurring Event Series, Duplicate Event Modal & Conflict Detection
+- **Affected Modules**: Calendar (`src/lib/calendar/recurrence.ts`, `src/lib/supabase/calendar.ts`, `actions.ts`, `calendar-recurrence-editor.tsx`, `calendar-duplicate-modal.tsx`, `calendar-workspace.tsx`), Types (`src/types/calendar.ts`), Database (`056_calendar_recurring_events.sql`), Documentation (`CHANGELOG.md`, `MODULE_REFERENCE.md`)
+- **Summary**: Added recurrence support (`Does not repeat`, `Daily`, `Weekly`, `Biweekly`, `Monthly` including 1st/2nd/3rd/4th/Last weekday, and `Custom` interval/weekdays with `No end date`, `On date`, or `After occurrences`) stored via `recurrence_rule`, `is_recurring`, `recurrence_parent_id`, `recurrence_instance_date`, and `recurrence_exceptions` in `Asia/Manila` timezone without creating unbounded rows. Added **Duplicate Event** (`One Date`, `Multiple Dates`, `Recurring Series`), `This Event Only` / `This and Following Events` / `Entire Series` edit & delete scope prompts, subtle `Repeat` indicators, and non-blocking scheduling conflict detection.
+- **Reason**: Let authorized Calendar managers schedule recurring church services/gatherings and copy existing events to multiple dates without manual re-entry.
+
+## 2026-12-31 — Automated Performance Benchmark Runner
+- **Feature**: Dedicated Read-Only Playwright CLI Runner + In-App Controlled Benchmark Probe & Importer
+- **Affected Modules**: Performance Monitor (`scripts/perf-benchmark-runner.mjs`, `benchmark-runner-types.ts`, `perf-benchmark-actions.ts`, `logger.ts`, `performance-monitor.tsx`), `package.json`, Documentation (`CHANGELOG.md`, `AI_CONTEXT.md`)
+- **Summary**: Added `scripts/perf-benchmark-runner.mjs` (`npm run perf:benchmark`) to run read-only Playwright Chromium benchmarks across all 11 modules (Dashboard, Cross Zones, Church Levels, Attendance, Calendar, Ministers, Reports, Report Builder, Inventory, Car Scheduling, Settings) with separate cold/warm runs, search interactions, JS/asset transfer sizes, median/p95/worst metrics, and JSON output to `.perf-benchmarks/latest-run.json`. Added Admin-only `readLatestBenchmarkRunAction()` and the **Automated Benchmark Runner** UI in `PerformanceMonitor` supporting `Run Full Benchmark`, `Run Selected Modules`, `Run Selected Phase`, `Import CLI Run`, `Upload JSON`, live progress, and `Compare Runs`.
+- **Reason**: Automate repeatable, read-only performance testing across all modules without manual navigation or bundling Playwright into Next.js.
+
+## 2026-12-31 — Universal 12-Phase Optimization Benchmark Tracking
+- **Feature**: Multi-Phase Benchmark Model, Phase-Aware Snapshot Comparison & Grouped Filters
+- **Affected Modules**: Performance Monitor (`src/lib/perf/logger.ts`, `src/components/administration/performance-monitor.tsx`), Documentation (`CHANGELOG.md`)
+- **Summary**: Extended `OptimizationBenchmarkEntry` with `phase_id` (1–12), `phase_name`, `metric_name`, `metric_unit`, `before_value`, `after_value`, and `sample_count` (preserving legacy Phase 1 entries on read). Added `OPTIMIZATION_PHASES` (1–12), phase-aware `Compare Runs` (extracting query latency for Phase 1, page/component loads for Phases 3/8/12, requests prevented for Phase 5, report aggregation for Phase 6, search latency for Phase 11, and `"Not Measured"` when runtime telemetry is unavailable), environment mismatch guard, duplicate run prevention, and Phase / Module / Status filters grouped by phase.
+- **Reason**: Allow `PerformanceMonitor` to track and compare independent Before → After benchmarks across all 12 optimization phases instead of only Phase 1 DB queries.
+
+## 2026-12-31 — Phase 6/12: Server-Side Aggregation
+- **Feature**: PostgreSQL RPC Aggregation for Cross Zone Counts & Attendance Reports
+- **Affected Modules**: People (`people.ts`), Attendance Reports (`attendance.ts`), Database (`055_phase6_server_side_aggregation.sql`), Documentation (`CHANGELOG.md`, `AI_CONTEXT.md`)
+- **Summary**: Added `SECURITY INVOKER` Postgres RPCs `get_cross_zone_counts()` and `get_attendance_report_aggregates(p_event_ids, p_allowed_zones)` in migration `055_phase6_server_side_aggregation.sql`. Updated `queryCrossZoneCounts()` and `computeAttendanceReportsData()` to aggregate counts, levels, and church/zone groupings in PostgreSQL (with graceful fallback to raw queries if migration 055 is pending), eliminating full-row `people` and `attendance_records` + `profiles` transfers.
+- **Reason**: Reduce server-side JS aggregation overhead and Supabase network payload while preserving RLS, role scopes, and report accuracy.
+
+## 2026-12-31 — Phase 4/12: React Rendering Optimization
+- **Feature**: Memoized Calendar Month Grid Cells, Deferred Search Filtering & Render Count Benchmarks
+- **Affected Modules**: Calendar (`calendar-workspace.tsx`), Utilities (`inventory-workspace.tsx`), Ministers (`ministers-workspace.tsx`), Performance Monitor (`logger.ts`, `performance-monitor.tsx`), Documentation (`CHANGELOG.md`, `AI_CONTEXT.md`)
+- **Summary**: Extracted `CalendarMonthCell = React.memo(...)` in `CalendarWorkspace` with stable state setters (`setSelectedDateKey`, `setViewingEvent`) so opening dialogs or modals no longer rerenders all 35–42 day cells. Added `React.useDeferredValue` to search filtering in `InventoryWorkspace` and `MinistersWorkspace` to keep keystrokes non-blocking. Extended `OptimizationBenchmarkEntry` and `PerformanceMonitor` with `beforeRenderCount` / `afterRenderCount` tracking.
+- **Reason**: Reduce unnecessary React commit work on modal/dialog interactions and keep local search typing responsive.
+
+## 2026-12-31 — Phase 3/12: Component Lazy Loading
+- **Feature**: On-Demand Dynamic Imports for QR Scanner, Tutorial QA Runner & Report Dynamic Sections
+- **Affected Modules**: Attendance (`attendance-workspace.tsx`), Tutorials (`tutorial-provider.tsx`), Reports (`report-registry.ts`, `dynamic-report-sections.tsx`, `gatherings-reports-workspace.tsx`, `attendance-reports-workspace.tsx`, `reports-workspace.tsx`), Documentation (`CHANGELOG.md`, `AI_CONTEXT.md`)
+- **Summary**: Converted `QrScannerPanel` (`jsqr`) in `AttendanceWorkspace` and `TutorialQaModal` in `TutorialProvider` (gated behind `qaModalOpen`) to `next/dynamic(..., { ssr: false })`. Extracted `getWidgetThemeBorderClass()` into `report-registry.ts` and converted `DynamicReportSections` (which pulls `BuilderWidgetRenderer` + `recharts`) to `next/dynamic(..., { ssr: false })` with compact section-level placeholders across `GatheringsReportsWorkspace`, `AttendanceReportsWorkspace`, and `ReportsWorkspace`.
+- **Reason**: Eliminate upfront JS parsing of QR scanning, Tutorial QA auditing, and custom report widget charts until the user opens those sections, keeping report summary metrics visible immediately.
+
+## 2026-12-31 — Phase 2/12: Bundle Size Reduction & Analyzer Benchmark Support
+- **Feature**: Dynamic PDF/QR Imports, Dead Leaflet Cleanup & Bundle Benchmark Fields
+- **Affected Modules**: Calendar Print (`calendar-pdf.ts`), QR PDF (`qr-pdf.ts`), Dashboard (removed unused `church-area-leaflet-map.tsx` & `leaflet-ministry-map.tsx`), Performance Monitor (`logger.ts`, `performance-monitor.tsx`), Documentation (`CHANGELOG.md`, `AI_CONTEXT.md`)
+- **Summary**: Converted top-level `jspdf` and `qrcode` imports in `calendar-pdf.ts` and `qr-pdf.ts` into on-demand dynamic imports inside `generateCalendarPdf()` and `generateQrBulkPdf()` so PDF/QR libraries are excluded from initial route execution until export is triggered. Removed unused dead Leaflet map components (`church-area-leaflet-map.tsx`, `leaflet-ministry-map.tsx`). Extended `OptimizationBenchmarkEntry` and `PerformanceMonitor` to display route bundle size benchmarks (`route`, `beforeSizeKb`, `afterSizeKb`, `Reduction %`, `Before/After Load Time`) alongside Phase 1 query benchmarks.
+- **Reason**: Reduce initial client JS execution overhead and track verified route bundle reductions in Admin Performance Monitor.
+
+## 2026-12-31 — Phase 1/12: Database Query Optimization & Benchmark Tracking
+- **Feature**: Targeted Supabase Query & Index Optimizations + Optimization Benchmarks UI
+- **Affected Modules**: Dashboard Map (`dashboard-map.ts`), Reports (`reports.ts`), Attendance (`attendance.ts`), Performance Monitor (`logger.ts`, `performance-monitor.tsx`), Database (`054_phase1_query_optimization_indexes.sql`), Documentation (`CHANGELOG.md`, `AI_CONTEXT.md`)
+- **Summary**: Added partial/composite indexes (`idx_people_active_zone_sort`, `idx_attendance_records_event_checked_in`, `idx_person_action_steps_active_step_date`). Wrapped `getDashboardMinistryMapData()` with `"use cache"` (`minutes`), eliminated `SELECT *` on `v_people_summary`/`v_milestone_summary`, replaced 2-step `people → person_action_steps` sequential waterfall in `getMonthlyActionStepTrends()` with an `!inner` join, and parallelized `resolveAttendanceReportZones()` with `attendance_records` lookup in `getEventAttendanceRecords()`. Added **Optimization Benchmarks** in `PerformanceMonitor` with `Capture Run`, `Compare Runs`, `View Details`, `Copy Diagnostics`, and persisted `localStorage` history.
+- **Reason**: Reduce Supabase query RTTs, eliminate redundant `SELECT *` / sequential awaits, and track verified Before → After query optimizations in Admin Performance Monitor.
+
+## 2026-12-31 — Utilities Module (Inventory & Car Scheduling)
+- **Feature**: Equipment Inventory & Vehicle Reservation System
+- **Affected Modules**: Utilities (`/utilities/inventory`, `/utilities/car-scheduling`, `InventoryWorkspace`, `CarSchedulingWorkspace`, `sidebar.tsx`, `permissions.ts`, `queryKeys.utilities`), Database (`052_utilities_module.sql`), Documentation (`CHANGELOG.md`, `MODULE_REFERENCE.md`, `ROLES_AND_PERMISSIONS.md`, `AI_CONTEXT.md`, `ANTIGRAVITY_INSTRUCTIONS.md`)
+- **Summary**: Added the Utilities module with collapsible sidebar navigation (`Inventory`, `Car Scheduling`) on desktop and a compact submodule switcher on mobile. Implemented equipment inventory tracking with atomic `borrow_inventory_item` / `return_inventory_item` RPCs, partial returns, damaged/missing tracking, overdue detection, and item detail drawers. Implemented calendar-based vehicle scheduling (seeded with `Travis`), separate `Driver` and `Requested By` fields, overlap prevention for `Approved` reservations, status workflows (`Pending`, `Approved`, `Rejected`, `Cancelled` with reason, `Completed`), and vehicle fleet management.
+- **Reason**: Centralize church equipment borrowing/returns and vehicle reservations with strict stock integrity, overlap prevention, and role-based access control.
+
+## 2026-12-31 — Calendar Print Event Visibility & Adaptive Row Layout
+- **Feature**: Full Event Visibility in Print Studio & Adaptive Density-Weighted Rows
+- **Affected Modules**: Calendar Print (`src/lib/calendar/calendar-pdf.ts`, `CalendarPrintStudio`), Documentation (`CHANGELOG.md`)
+- **Summary**: Removed the 2-event / `"+X more"` cap in `CalendarPrintStudio` and `generateCalendarPdf()`. Added `computeAdaptiveMonthLayout()` to weight week-row heights by event density across 4, 5, or 6 weeks, dynamically scale pill height/gap/font size to fit all events on one page per month, wrap 2-line titles when space permits, and surface a tight-fit warning with a one-click `Enable Details Appendix` toggle for ultra-dense schedules.
+- **Reason**: Ensure every scheduled event visible in the Calendar is also printed in Print Preview and exported PDFs without truncation behind `"+X more"`.
+
 ## 2026-12-30 — Diagnostics-Driven Cross Zones, Church Levels & Reports Optimization
 - **Feature**: SSR-to-IDB Cache Seeding, 5-Minute Freshness Window & Year-Scoped Gathering Attendance
 - **Affected Modules**: Cross Zones (`CrossZonesWorkspace`), Church Levels (`GatheringsWorkspace`), Reports (`src/lib/supabase/gatherings.ts`), Documentation (`CHANGELOG.md`)

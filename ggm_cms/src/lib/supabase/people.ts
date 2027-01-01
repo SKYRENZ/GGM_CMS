@@ -186,6 +186,23 @@ async function queryCrossZoneCounts(
     CROSS_ZONES.map((zone) => [zone, 0])
   ) as Record<CrossZone, number>;
 
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
+    "get_cross_zone_counts"
+  );
+
+  if (!rpcError && Array.isArray(rpcData)) {
+    for (const row of rpcData as Array<{
+      cross_zone: string | null;
+      total: number | string;
+    }>) {
+      if (!row.cross_zone) continue;
+      const zone = row.cross_zone as CrossZone;
+      counts[zone] = (counts[zone] ?? 0) + Number(row.total ?? 0);
+    }
+    return counts;
+  }
+
+  // Fallback if migration 055 has not been applied yet
   const { data, error } = await supabase
     .from("people")
     .select("cross_zone")

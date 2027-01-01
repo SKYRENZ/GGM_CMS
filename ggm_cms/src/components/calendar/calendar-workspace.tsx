@@ -8,25 +8,31 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Loader2,
   MapPin,
   Palette,
   Pencil,
   Plus,
   Printer,
+  Repeat,
   RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  checkCalendarConflictsAction,
   createCalendarEventAction,
   createCalendarProgramAction,
   deleteCalendarEventAction,
+  deleteRecurringCalendarEventAction,
+  editRecurringCalendarEventAction,
   fetchCalendarColorsAction,
   fetchCalendarEventsAction,
   fetchCalendarProgramsAction,
@@ -40,6 +46,7 @@ import {
   ResponsiveTimePicker,
 } from "@/components/calendar/calendar-date-time-pickers";
 import { CalendarColorPicker } from "@/components/calendar/calendar-color-picker";
+import { CalendarDuplicateModal } from "@/components/calendar/calendar-duplicate-modal";
 import {
   CalendarFilterSort,
   countActiveCalendarFilters,
@@ -49,7 +56,18 @@ import {
   type CalendarFilterSortState,
 } from "@/components/calendar/calendar-filter-sort";
 import { CalendarMultiSelect } from "@/components/calendar/calendar-multi-select";
+import { CalendarRecurrenceEditor } from "@/components/calendar/calendar-recurrence-editor";
 import { MainChurchBadge } from "@/components/churches/main-church-badge";
+import {
+  addDaysToDateKey,
+  describeRecurrenceRule,
+  generateOccurrenceDateKeys,
+  getDefaultRecurrenceRule,
+  parseRecurrenceRule,
+  serializeRecurrenceRule,
+  toManilaDateKey,
+  type RecurrenceRule,
+} from "@/lib/calendar/recurrence";
 
 const CalendarPrintStudio = dynamic(
   () =>
@@ -113,11 +131,13 @@ import {
 import {
   calendarScopeToOwnerType,
   normalizeCalendarEventType,
+  type CalendarConflictWarning,
   type CalendarEvent,
   type CalendarEventInput,
   type CalendarEventType,
   type CalendarProgram,
   type CalendarScope,
+  type RecurringEditScope,
 } from "@/types/calendar";
 import {
   LEVELS,
@@ -133,6 +153,136 @@ function toDateKey(date: Date): string {
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+interface CalendarMonthCellProps {
+  dateKey: string;
+  dayNumber: number;
+  inCurrentMonth: boolean;
+  isToday: boolean;
+  dayEvents: CalendarEvent[];
+  hasDayWithMoreThanTwo: boolean;
+  weekCount: number;
+  colorConfig: CalendarColorConfig;
+  onSelectDate: (dateKey: string) => void;
+  onSelectEvent: (event: CalendarEvent) => void;
+}
+
+const CalendarMonthCell = React.memo(function CalendarMonthCell({
+  dateKey,
+  dayNumber,
+  inCurrentMonth,
+  isToday,
+  dayEvents,
+  hasDayWithMoreThanTwo,
+  weekCount,
+  colorConfig,
+  onSelectDate,
+  onSelectEvent,
+}: CalendarMonthCellProps) {
+  const visibleEvents = hasDayWithMoreThanTwo
+    ? dayEvents
+    : dayEvents.slice(0, weekCount >= 6 ? 2 : 3);
+  const overflowCount = dayEvents.length - visibleEvents.length;
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelectDate(dateKey)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelectDate(dateKey);
+        }
+      }}
+      className={cn(
+        "flex min-h-[60px] cursor-pointer flex-col p-1 text-left transition-colors hover:bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary sm:p-1.5 md:min-h-0",
+        !hasDayWithMoreThanTwo && "overflow-hidden",
+        !inCurrentMonth && "bg-muted/20 text-muted-foreground/60"
+      )}
+    >
+      <div className="flex shrink-0 items-center justify-between">
+        <span
+          className={cn(
+            "inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums sm:h-6 sm:w-6 sm:text-xs",
+            isToday
+              ? "bg-primary text-primary-foreground shadow-xs"
+              : inCurrentMonth
+                ? "text-foreground"
+                : "text-muted-foreground/60"
+          )}
+        >
+          {dayNumber}
+        </span>
+      </div>
+
+      {/* Mobile: Compact dot indicators */}
+      {dayEvents.length > 0 && (
+        <div className="mt-1 flex flex-wrap items-center gap-1 sm:hidden">
+          {dayEvents.slice(0, 4).map((ev) => {
+            const style = resolveCalendarEventColor(ev, colorConfig);
+            return (
+              <span
+                key={ev.id}
+                className={cn("h-1.5 w-1.5 rounded-full", style.dot)}
+                style={style.dotStyle}
+              />
+            );
+          })}
+          {dayEvents.length > 4 && (
+            <span className="text-[9px] font-medium text-muted-foreground">
+              +{dayEvents.length - 4}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Tablet & Desktop: Compact colored event labels */}
+      <div
+        className={cn(
+          "mt-1 hidden min-h-0 flex-1 space-y-0.5 sm:block",
+          !hasDayWithMoreThanTwo && "overflow-hidden"
+        )}
+      >
+        {visibleEvents.map((ev) => {
+          const style = resolveCalendarEventColor(ev, colorConfig);
+          return (
+            <button
+              key={ev.id}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectEvent(ev);
+              }}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-1 truncate rounded border px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight transition-opacity hover:opacity-85",
+                style.pill
+              )}
+              style={style.pillStyle}
+            >
+              {(ev.is_recurring || ev.recurrence_parent_id) && (
+                <Repeat className="h-2.5 w-2.5 shrink-0 opacity-75" />
+              )}
+              <span className="truncate">{ev.title}</span>
+            </button>
+          );
+        })}
+        {overflowCount > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectDate(dateKey);
+            }}
+            className="cursor-pointer px-1 text-[10px] font-semibold text-primary hover:underline"
+          >
+            +{overflowCount} More
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
 
 function formatTimeShort(iso: string): string {
   const d = new Date(iso);
@@ -220,7 +370,19 @@ export function CalendarWorkspace({
   );
   const [deletingEvent, setDeletingEvent] =
     React.useState<CalendarEvent | null>(null);
+  const [duplicatingEvent, setDuplicatingEvent] =
+    React.useState<CalendarEvent | null>(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
+  const [fRecurrenceRule, setFRecurrenceRule] = React.useState<RecurrenceRule>(
+    () => getDefaultRecurrenceRule("")
+  );
+  const [fConflicts, setFConflicts] = React.useState<CalendarConflictWarning[]>(
+    []
+  );
+  const [pendingRecurringInput, setPendingRecurringInput] =
+    React.useState<CalendarEventInput | null>(null);
+  const [recurringEditOpen, setRecurringEditOpen] = React.useState(false);
+  const [recurringDeleteOpen, setRecurringDeleteOpen] = React.useState(false);
 
   const authorizedLevels = React.useMemo<Level[]>(() => {
     if (
@@ -619,6 +781,8 @@ export function CalendarWorkspace({
     setFIsAllDay(!isSundayService);
     setFStartTime(isSundayService ? "08:00" : "");
     setFEndTime(isSundayService ? "10:00" : "");
+    setFRecurrenceRule(getDefaultRecurrenceRule(defaultDate));
+    setFConflicts([]);
     setFType(initialType);
     setFProgramId(initialProg?.id ?? "");
     setFProgramName(initialProg?.name ?? "");
@@ -652,6 +816,15 @@ export function CalendarWorkspace({
       toast.error("Please select at least one Church Level.");
       return;
     }
+    if (
+      fRecurrenceRule.frequency !== "none" &&
+      fRecurrenceRule.endType === "until" &&
+      fRecurrenceRule.untilDate &&
+      fRecurrenceRule.untilDate < fDate
+    ) {
+      toast.error("Recurrence end date must be on or after the event start date.");
+      return;
+    }
     if (!editingEvent && !fTitle.trim() && fProgramName) {
       setFTitle(fProgramName);
     }
@@ -665,7 +838,11 @@ export function CalendarWorkspace({
     setFTitle(ev.title);
     setFVenue(ev.venue ?? "");
     setFDescription(ev.description ?? "");
-    setFDate(toDateKey(new Date(ev.start_at)));
+    const evDateKey = toManilaDateKey(ev.start_at) || toDateKey(new Date(ev.start_at));
+    setFDate(evDateKey);
+    const parsedRule = parseRecurrenceRule(ev.recurrence_rule, evDateKey);
+    setFRecurrenceRule(parsedRule ?? getDefaultRecurrenceRule(evDateKey));
+    setFConflicts([]);
     const allDay = Boolean(ev.is_all_day);
     setFIsAllDay(allDay);
     setFStartTime(allDay ? "" : toTimeInputValue(ev.start_at));
@@ -737,6 +914,15 @@ export function CalendarWorkspace({
       toast.error("Please select at least one Church Level.");
       return;
     }
+    if (
+      fRecurrenceRule.frequency !== "none" &&
+      fRecurrenceRule.endType === "until" &&
+      fRecurrenceRule.untilDate &&
+      fRecurrenceRule.untilDate < fDate
+    ) {
+      toast.error("Recurrence end date must be on or after the event start date.");
+      return;
+    }
 
     const startIso = isUntimed
       ? new Date(`${fDate}T00:00:00`).toISOString()
@@ -775,7 +961,18 @@ export function CalendarWorkspace({
       crossZoneName: fScope === "Cross Zone" ? fCrossZone : null,
       ministryLevel: fScope === "Church Level" ? fLevels[0] ?? null : null,
       ministryLevels: fScope === "Church Level" ? fLevels : [],
+      recurrenceRule: serializeRecurrenceRule(fRecurrenceRule),
     };
+
+    if (
+      editingEvent &&
+      (editingEvent.is_recurring || Boolean(editingEvent.series_id))
+    ) {
+      setPendingRecurringInput(input);
+      setIsFormOpen(false);
+      setRecurringEditOpen(true);
+      return;
+    }
 
     const prevEvents = queryClient.getQueryData<CalendarEvent[]>(queryKey) ?? [];
 
@@ -878,25 +1075,114 @@ export function CalendarWorkspace({
   }
 
   async function handleConfirmDelete() {
-    if (!deletingEvent) return;
-    const prevEvents = queryClient.getQueryData<CalendarEvent[]>(queryKey) ?? [];
-    setIsDeleting(true);
-    queryClient.setQueryData<CalendarEvent[]>(
-      queryKey,
-      prevEvents.filter((item) => item.id !== deletingEvent.id)
-    );
-
-    const res = await deleteCalendarEventAction(deletingEvent.id);
-    setIsDeleting(false);
-    if (!res.success) {
-      queryClient.setQueryData<CalendarEvent[]>(queryKey, prevEvents);
-      toast.error(res.error ?? "Failed to delete event.");
+    if (!deletingEvent || isDeleting) return;
+    if (deletingEvent.is_recurring || deletingEvent.series_id) {
+      setRecurringDeleteOpen(true);
       return;
     }
+    const targetId = deletingEvent.id;
+    const prevEvents = queryClient.getQueryData<CalendarEvent[]>(queryKey) ?? [];
+    setIsDeleting(true);
+
+    try {
+      const res = await deleteCalendarEventAction(targetId);
+      if (!res.success) {
+        toast.error(res.error ?? "Failed to delete event.");
+        return;
+      }
+      queryClient.setQueryData<CalendarEvent[]>(
+        queryKey,
+        prevEvents.filter((item) => item.id !== targetId)
+      );
+      setDeletingEvent(null);
+      setViewingEvent(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
+      toast.success("Calendar event deleted.");
+    } catch {
+      toast.error("Failed to delete event.");
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  async function handleRecurringEditChoice(scopeMode: RecurringEditScope) {
+    if (!editingEvent || !pendingRecurringInput) return;
+    const seriesId = editingEvent.series_id ?? editingEvent.id;
+    const occDate =
+      editingEvent.occurrence_date ?? toManilaDateKey(editingEvent.start_at);
+
+    setIsSubmitting(true);
+    const res = await editRecurringCalendarEventAction(
+      seriesId,
+      occDate,
+      scopeMode,
+      pendingRecurringInput
+    );
+    setIsSubmitting(false);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to update recurring event.");
+      return;
+    }
+    setRecurringEditOpen(false);
+    setPendingRecurringInput(null);
+    setEditingEvent(null);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
+    toast.success("Recurring event updated.");
+  }
+
+  async function handleRecurringDeleteChoice(scopeMode: RecurringEditScope) {
+    if (!deletingEvent) return;
+    const seriesId = deletingEvent.series_id ?? deletingEvent.id;
+    const occDate =
+      deletingEvent.occurrence_date ?? toManilaDateKey(deletingEvent.start_at);
+
+    setIsDeleting(true);
+    const res = await deleteRecurringCalendarEventAction(
+      seriesId,
+      occDate,
+      scopeMode
+    );
+    setIsDeleting(false);
+    if (!res.success) {
+      toast.error(res.error ?? "Failed to delete recurring event.");
+      return;
+    }
+    setRecurringDeleteOpen(false);
     setDeletingEvent(null);
     setViewingEvent(null);
     void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
-    toast.success("Calendar event deleted.");
+    toast.success("Recurring event deleted.");
+  }
+
+  async function handleCheckFormConflicts() {
+    if (!fDate) return;
+    const dates =
+      fRecurrenceRule.frequency === "none"
+        ? [fDate]
+        : generateOccurrenceDateKeys(
+            fDate,
+            fRecurrenceRule,
+            addDaysToDateKey(fDate, 90),
+            12
+          );
+    const res = await checkCalendarConflictsAction({
+      dates,
+      title: fTitle || fProgramName || "Event",
+      venue: fVenue || null,
+      startTime: fIsAllDay ? null : fStartTime || null,
+      endTime: fIsAllDay ? null : fEndTime || null,
+      isAllDay: fIsAllDay,
+      churchIds: fScope === "Satellite Church" ? fChurchIds : [],
+      excludeSeriesId: editingEvent
+        ? editingEvent.series_id ?? editingEvent.id
+        : null,
+    });
+    if (res.success && res.data) {
+      setFConflicts(res.data);
+      if (res.data.length === 0) {
+        toast.success("No scheduling conflicts detected.");
+      }
+    }
   }
 
   function openColorsModal() {
@@ -1024,7 +1310,7 @@ export function CalendarWorkspace({
   return (
     <div
       className={cn(
-        "mx-auto flex max-w-7xl flex-col gap-2.5",
+        "mx-auto flex w-full max-w-7xl flex-col gap-2.5 overflow-x-hidden",
         hasDayWithMoreThanTwo
           ? "md:min-h-[calc(100dvh-5.5rem)]"
           : "md:h-[calc(100dvh-5.5rem)] md:overflow-hidden"
@@ -1252,106 +1538,21 @@ export function CalendarWorkspace({
             const inCurrentMonth = dateObj.getMonth() + 1 === viewMonth;
             const isToday = key === todayKey;
             const dayEvents = eventsByDate.get(key) ?? [];
-            const visibleEvents = hasDayWithMoreThanTwo
-              ? dayEvents
-              : dayEvents.slice(0, weekCount >= 6 ? 2 : 3);
-            const overflowCount = dayEvents.length - visibleEvents.length;
 
             return (
-              <div
+              <CalendarMonthCell
                 key={key}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedDateKey(key)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedDateKey(key);
-                  }
-                }}
-                className={cn(
-                  "flex min-h-[60px] flex-col p-1 text-left transition-colors hover:bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary sm:p-1.5 md:min-h-0 cursor-pointer",
-                  !hasDayWithMoreThanTwo && "overflow-hidden",
-                  !inCurrentMonth && "bg-muted/20 text-muted-foreground/60"
-                )}
-              >
-                <div className="flex shrink-0 items-center justify-between">
-                  <span
-                    className={cn(
-                      "inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums sm:h-6 sm:w-6 sm:text-xs",
-                      isToday
-                        ? "bg-primary text-primary-foreground shadow-xs"
-                        : inCurrentMonth
-                          ? "text-foreground"
-                          : "text-muted-foreground/60"
-                    )}
-                  >
-                    {dateObj.getDate()}
-                  </span>
-                </div>
-
-                {/* Mobile: Compact dot indicators */}
-                {dayEvents.length > 0 && (
-                  <div className="mt-1 flex flex-wrap items-center gap-1 sm:hidden">
-                    {dayEvents.slice(0, 4).map((ev) => {
-                      const style = resolveCalendarEventColor(ev, colorConfig);
-                      return (
-                        <span
-                          key={ev.id}
-                          className={cn("h-1.5 w-1.5 rounded-full", style.dot)}
-                          style={style.dotStyle}
-                        />
-                      );
-                    })}
-                    {dayEvents.length > 4 && (
-                      <span className="text-[9px] font-medium text-muted-foreground">
-                        +{dayEvents.length - 4}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {/* Tablet & Desktop: Compact colored event labels */}
-                <div
-                  className={cn(
-                    "mt-1 hidden min-h-0 flex-1 space-y-0.5 sm:block",
-                    !hasDayWithMoreThanTwo && "overflow-hidden"
-                  )}
-                >
-                  {visibleEvents.map((ev) => {
-                    const style = resolveCalendarEventColor(ev, colorConfig);
-                    return (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setViewingEvent(ev);
-                        }}
-                        className={cn(
-                          "block w-full truncate rounded border px-1.5 py-0.5 text-left text-[11px] font-medium leading-tight transition-opacity hover:opacity-85 cursor-pointer",
-                          style.pill
-                        )}
-                        style={style.pillStyle}
-                      >
-                        {ev.title}
-                      </button>
-                    );
-                  })}
-                  {overflowCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedDateKey(key);
-                      }}
-                      className="px-1 text-[10px] font-semibold text-primary hover:underline cursor-pointer"
-                    >
-                      +{overflowCount} More
-                    </button>
-                  )}
-                </div>
-              </div>
+                dateKey={key}
+                dayNumber={dateObj.getDate()}
+                inCurrentMonth={inCurrentMonth}
+                isToday={isToday}
+                dayEvents={dayEvents}
+                hasDayWithMoreThanTwo={hasDayWithMoreThanTwo}
+                weekCount={weekCount}
+                colorConfig={colorConfig}
+                onSelectDate={setSelectedDateKey}
+                onSelectEvent={setViewingEvent}
+              />
             );
           })}
         </div>
@@ -1433,8 +1634,11 @@ export function CalendarWorkspace({
                       className="flex w-full flex-col gap-1.5 rounded-lg border border-border bg-muted/20 p-3 text-left transition-colors hover:border-primary/40 hover:bg-muted/40 cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-semibold">
-                          {ev.title}
+                        <span className="flex items-center gap-1.5 text-sm font-semibold">
+                          {(ev.is_recurring || ev.recurrence_parent_id) && (
+                            <Repeat className="h-3.5 w-3.5 shrink-0 text-primary" />
+                          )}
+                          <span>{ev.title}</span>
                         </span>
                         <Badge
                           variant="outline"
@@ -1489,7 +1693,7 @@ export function CalendarWorkspace({
       <Dialog
         open={Boolean(viewingEvent)}
         onOpenChange={(open) => {
-          if (!open) setViewingEvent(null);
+          if (!open && !isDeleting) setViewingEvent(null);
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -1518,6 +1722,16 @@ export function CalendarWorkspace({
                   <Badge variant="secondary">
                     {getChurchScopeLabels(viewingEvent).scopeBadge}
                   </Badge>
+                  {(viewingEvent.is_recurring ||
+                    viewingEvent.recurrence_parent_id) && (
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-primary/40 text-primary"
+                    >
+                      <Repeat className="h-3 w-3" />
+                      Recurring
+                    </Badge>
+                  )}
                 </div>
                 <DialogTitle className="pt-1 text-lg">
                   {viewingEvent.title}
@@ -1606,6 +1820,19 @@ export function CalendarWorkspace({
                     </div>
                   )
                 )}
+                {viewingEvent.recurrence_rule && (
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Repeat className="h-4 w-4 shrink-0" />
+                    <span>
+                      {describeRecurrenceRule(
+                        parseRecurrenceRule(
+                          viewingEvent.recurrence_rule,
+                          toManilaDateKey(viewingEvent.start_at)
+                        )
+                      )}
+                    </span>
+                  </div>
+                )}
                 {viewingEvent.description && (
                   <p className="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-relaxed">
                     {viewingEvent.description}
@@ -1614,12 +1841,34 @@ export function CalendarWorkspace({
               </div>
 
               {checkCanManage(viewingEvent) && (
-                <DialogFooter className="gap-2 pt-2">
+                <DialogFooter className="flex-wrap gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const target = viewingEvent;
+                      setViewingEvent(null);
+                      setDuplicatingEvent(target);
+                    }}
+                  >
+                    <Copy className="mr-1.5 h-4 w-4" />
+                    Duplicate
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
                     className="text-destructive hover:text-destructive"
-                    onClick={() => setDeletingEvent(viewingEvent)}
+                    onClick={() => {
+                      if (
+                        viewingEvent.is_recurring ||
+                        viewingEvent.series_id
+                      ) {
+                        setDeletingEvent(viewingEvent);
+                        setRecurringDeleteOpen(true);
+                      } else {
+                        setDeletingEvent(viewingEvent);
+                      }
+                    }}
                   >
                     <Trash2 className="mr-1.5 h-4 w-4" />
                     Delete
@@ -1644,7 +1893,19 @@ export function CalendarWorkspace({
           className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
           onInteractOutside={(e) => {
             const target = e.target as HTMLElement | null;
-            if (target?.closest?.("[data-multi-select-portal='true']")) {
+            if (
+              target?.closest?.("[data-multi-select-portal='true']") ||
+              target?.closest?.("[data-date-picker-portal='true']")
+            ) {
+              e.preventDefault();
+            }
+          }}
+          onFocusOutside={(e) => {
+            const target = e.target as HTMLElement | null;
+            if (
+              target?.closest?.("[data-multi-select-portal='true']") ||
+              target?.closest?.("[data-date-picker-portal='true']")
+            ) {
               e.preventDefault();
             }
           }}
@@ -2095,6 +2356,39 @@ export function CalendarWorkspace({
                         className="flex min-h-[76px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                       />
                     </div>
+
+                    <CalendarRecurrenceEditor
+                      startDate={fDate}
+                      value={fRecurrenceRule}
+                      onChange={setFRecurrenceRule}
+                    />
+
+                    <div className="space-y-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleCheckFormConflicts()}
+                        className="w-full text-xs"
+                      >
+                        Check Scheduling Conflicts
+                      </Button>
+
+                      {fConflicts.length > 0 && (
+                        <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                          <p className="flex items-center gap-1.5 font-semibold text-amber-400">
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            Possible Conflicts (will not block saving)
+                          </p>
+                          {fConflicts.map((c, idx) => (
+                            <p key={`${c.date}-${idx}`} className="text-[11px]">
+                              • <strong>{c.date}</strong>: {c.reason} (
+                              {c.conflictingTitle})
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </>
               )}
@@ -2349,11 +2643,11 @@ export function CalendarWorkspace({
         }
       />
 
-      {/* Delete Confirmation */}
+      {/* Delete Confirmation (Single Non-Recurring) */}
       <AlertDialog
-        open={Boolean(deletingEvent)}
+        open={Boolean(deletingEvent) && !recurringDeleteOpen}
         onOpenChange={(open) => {
-          if (!open) setDeletingEvent(null);
+          if (!open && !isDeleting) setDeletingEvent(null);
         }}
       >
         <AlertDialogContent>
@@ -2367,15 +2661,135 @@ export function CalendarWorkspace({
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleConfirmDelete}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
               disabled={isDeleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
+              {isDeleting && (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              )}
               {isDeleting ? "Deleting..." : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Recurring Edit Scope Prompt */}
+      <Dialog
+        open={recurringEditOpen}
+        onOpenChange={(open) => {
+          setRecurringEditOpen(open);
+          if (!open) setPendingRecurringInput(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Edit Recurring Event</DialogTitle>
+            <DialogDescription>
+              Choose which occurrences should receive these changes.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={() => void handleRecurringEditChoice("single")}
+              className="justify-start"
+            >
+              This Event Only
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={() => void handleRecurringEditChoice("following")}
+              className="justify-start"
+            >
+              This and Following Events
+            </Button>
+            <Button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => void handleRecurringEditChoice("series")}
+              className="justify-start"
+            >
+              Entire Series
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Recurring Delete Scope Prompt */}
+      <Dialog
+        open={recurringDeleteOpen}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) {
+            setRecurringDeleteOpen(false);
+            setDeletingEvent(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete Recurring Event</DialogTitle>
+            <DialogDescription>
+              Choose whether to delete only this occurrence, future
+              occurrences, or the entire series.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDeleting}
+              onClick={() => void handleRecurringDeleteChoice("single")}
+              className="justify-start"
+            >
+              {isDeleting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+              {isDeleting ? "Deleting..." : "Delete This Event Only"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDeleting}
+              onClick={() => void handleRecurringDeleteChoice("following")}
+              className="justify-start"
+            >
+              {isDeleting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+              {isDeleting ? "Deleting..." : "Delete This and Following Events"}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isDeleting}
+              onClick={() => void handleRecurringDeleteChoice("series")}
+              className="justify-start"
+            >
+              {isDeleting && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+              {isDeleting ? "Deleting..." : "Delete Entire Series"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Duplicate Event Modal */}
+      <CalendarDuplicateModal
+        key={duplicatingEvent?.id ?? "dup-none"}
+        event={duplicatingEvent}
+        open={Boolean(duplicatingEvent)}
+        onOpenChange={(open) => {
+          if (!open) setDuplicatingEvent(null);
+        }}
+        onDuplicated={async () => {
+          await queryClient.invalidateQueries({
+            queryKey: queryKeys.calendar.all,
+          });
+        }}
+      />
     </div>
   );
 }

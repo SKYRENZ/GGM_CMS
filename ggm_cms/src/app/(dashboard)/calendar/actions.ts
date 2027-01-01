@@ -21,6 +21,10 @@ import {
   createCalendarEvent,
   createCalendarProgram,
   deleteCalendarEvent,
+  deleteRecurringCalendarEvent,
+  detectCalendarConflicts,
+  duplicateCalendarEvent,
+  editRecurringCalendarEvent,
   getCalendarColorConfig,
   getCalendarEventById,
   getCalendarEventsForMonth,
@@ -32,10 +36,12 @@ import {
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
+  CalendarConflictWarning,
   CalendarEvent,
   CalendarEventInput,
   CalendarEventType,
   CalendarProgram,
+  RecurringEditScope,
 } from "@/types/calendar";
 
 interface CalendarActionResult<T = void> {
@@ -317,7 +323,15 @@ export async function deleteCalendarEventAction(
     }
 
     const supabase = await createServerSupabaseClient();
-    const existing = await getCalendarEventById(supabase, eventId);
+    const { data: existing, error: fetchErr } = await supabase
+      .from("calendar_events")
+      .select("id, scope, owner_id, cross_zone_name, ministry_level")
+      .eq("id", eventId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return { success: false, error: fetchErr.message };
+    }
     if (!existing) {
       return { success: false, error: "Calendar event not found." };
     }
@@ -337,7 +351,6 @@ export async function deleteCalendarEventAction(
     }
 
     await deleteCalendarEvent(supabase, eventId);
-    revalidatePath("/calendar");
     return { success: true };
   } catch (err) {
     return {
@@ -424,6 +437,175 @@ export async function saveCalendarColorsAction(
         err instanceof Error
           ? err.message
           : "Failed to save calendar colors.",
+    };
+  }
+}
+
+export async function checkCalendarConflictsAction(candidate: {
+  dates: string[];
+  title: string;
+  venue?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  isAllDay?: boolean;
+  churchIds?: string[];
+  excludeSeriesId?: string | null;
+}): Promise<CalendarActionResult<CalendarConflictWarning[]>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canViewCalendar(profile)) {
+      return { success: false, error: "Access restricted." };
+    }
+    const supabase = await createServerSupabaseClient();
+    const warnings = await detectCalendarConflicts(supabase, candidate);
+    return { success: true, data: warnings };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to check conflicts.",
+    };
+  }
+}
+
+export async function editRecurringCalendarEventAction(
+  seriesId: string,
+  occurrenceDate: string,
+  scopeMode: RecurringEditScope,
+  input: CalendarEventInput
+): Promise<CalendarActionResult<CalendarEvent>> {
+  try {
+    const profile = await requireApprovedProfile();
+    const ownerValue =
+      input.scope === "Cross Zone"
+        ? input.crossZoneName ?? input.ownerId
+        : input.scope === "Church Level"
+          ? input.ministryLevels?.[0] ?? input.ministryLevel ?? input.ownerId
+          : input.ownerId;
+    if (!canManageCalendarEvent(profile, input.scope, ownerValue)) {
+      return {
+        success: false,
+        error: "You do not have permission to edit this recurring event.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const updated = await editRecurringCalendarEvent(
+      supabase,
+      seriesId,
+      occurrenceDate,
+      scopeMode,
+      input,
+      profile.id
+    );
+    revalidatePath("/calendar");
+    return { success: true, data: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update recurring event.",
+    };
+  }
+}
+
+export async function deleteRecurringCalendarEventAction(
+  seriesId: string,
+  occurrenceDate: string,
+  scopeMode: RecurringEditScope
+): Promise<CalendarActionResult> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canCreateCalendarEvent(profile)) {
+      return {
+        success: false,
+        error: "You do not have permission to delete this recurring event.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const { data: existing, error: fetchErr } = await supabase
+      .from("calendar_events")
+      .select("id, scope, owner_id, cross_zone_name, ministry_level")
+      .eq("id", seriesId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return { success: false, error: fetchErr.message };
+    }
+    if (!existing) {
+      return { success: false, error: "Recurring event series not found." };
+    }
+    const existingOwner =
+      existing.scope === "Cross Zone"
+        ? existing.cross_zone_name ?? existing.owner_id
+        : existing.scope === "Church Level"
+          ? existing.ministry_level ?? existing.owner_id
+          : existing.owner_id;
+    if (!canManageCalendarEvent(profile, existing.scope, existingOwner)) {
+      return {
+        success: false,
+        error: "You do not have permission to delete this recurring event.",
+      };
+    }
+    await deleteRecurringCalendarEvent(
+      supabase,
+      seriesId,
+      occurrenceDate,
+      scopeMode
+    );
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to delete recurring event.",
+    };
+  }
+}
+
+export async function duplicateCalendarEventAction(options: {
+  input: CalendarEventInput;
+  dates: string[];
+  recurrenceRule?: string | null;
+}): Promise<CalendarActionResult<CalendarEvent[]>> {
+  try {
+    const profile = await requireApprovedProfile();
+    if (!canCreateCalendarEvent(profile)) {
+      return {
+        success: false,
+        error: "You do not have permission to duplicate calendar events.",
+      };
+    }
+    const ownerValue =
+      options.input.scope === "Cross Zone"
+        ? options.input.crossZoneName ?? options.input.ownerId
+        : options.input.scope === "Church Level"
+          ? options.input.ministryLevels?.[0] ??
+            options.input.ministryLevel ??
+            options.input.ownerId
+          : options.input.ownerId;
+    if (!canManageCalendarEvent(profile, options.input.scope, ownerValue)) {
+      return {
+        success: false,
+        error: "You cannot duplicate an event outside your authorized scope.",
+      };
+    }
+    const supabase = await createServerSupabaseClient();
+    const created = await duplicateCalendarEvent(
+      supabase,
+      options,
+      profile.id
+    );
+    revalidatePath("/calendar");
+    return { success: true, data: created };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "Failed to duplicate event.",
     };
   }
 }

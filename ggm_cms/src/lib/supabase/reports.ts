@@ -455,8 +455,14 @@ async function tryQuerySummaryFromViews(
   // All-time church-wide summary: read directly from views + mv_action_step_totals
   if (month === "all" && year === "all") {
     const [peopleRes, milestoneRes, stepRes] = await Promise.all([
-      supabase.from("v_people_summary").select("*").maybeSingle(),
-      supabase.from("v_milestone_summary").select("*").maybeSingle(),
+      supabase
+        .from("v_people_summary")
+        .select("total_people, communities, persons_of_peace, members")
+        .maybeSingle(),
+      supabase
+        .from("v_milestone_summary")
+        .select("regular_attendees, salvation_shared, accepted_christ")
+        .maybeSingle(),
       supabase.from("mv_action_step_totals").select("action_step, total_people"),
     ]);
 
@@ -793,37 +799,36 @@ async function queryActivityTrends(
     if (allowedZones.length === 0) return [];
   }
 
-  let personIds: string[] | null = null;
-  if (allowedZones || effectiveLevel !== "all") {
-    let peopleQuery = supabase
-      .from("people")
-      .select("id")
-      .is("deleted_at", null);
-    if (allowedZones) {
-      peopleQuery = peopleQuery.in("cross_zone", allowedZones);
-    }
-    if (effectiveLevel !== "all") {
-      peopleQuery = peopleQuery.eq("level", effectiveLevel);
-    }
+  const needsPeopleScope = Boolean(allowedZones) || effectiveLevel !== "all";
 
-    const { data: peopleRows, error: pErr } = await peopleQuery;
-    if (pErr || !peopleRows || peopleRows.length === 0) return [];
-    personIds = peopleRows.map((p) => p.id as string);
+  let stepQuery = needsPeopleScope
+    ? supabase
+        .from("person_action_steps")
+        .select("action_step, action_date, people!inner(cross_zone, level, deleted_at)")
+        .is("deleted_at", null)
+        .is("people.deleted_at", null)
+        .in("action_step", [
+          "Kidstory",
+          "Nuggets of Truth",
+          "Share the Gospel",
+          "Seed Group",
+        ])
+    : supabase
+        .from("person_action_steps")
+        .select("action_step, action_date")
+        .is("deleted_at", null)
+        .in("action_step", [
+          "Kidstory",
+          "Nuggets of Truth",
+          "Share the Gospel",
+          "Seed Group",
+        ]);
+
+  if (allowedZones) {
+    stepQuery = stepQuery.in("people.cross_zone", allowedZones);
   }
-
-  let stepQuery = supabase
-    .from("person_action_steps")
-    .select("action_step, action_date")
-    .is("deleted_at", null)
-    .in("action_step", [
-      "Kidstory",
-      "Nuggets of Truth",
-      "Share the Gospel",
-      "Seed Group",
-    ]);
-
-  if (personIds) {
-    stepQuery = stepQuery.in("person_id", personIds);
+  if (effectiveLevel !== "all") {
+    stepQuery = stepQuery.eq("people.level", effectiveLevel);
   }
 
   if (year !== "all") {

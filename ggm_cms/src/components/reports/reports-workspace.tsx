@@ -52,16 +52,26 @@ import {
   fetchReportsChartsAction,
   fetchReportsSummaryAction,
 } from "@/app/(dashboard)/reports/actions";
-import {
-  DynamicReportSections,
-  getWidgetThemeBorderClass,
-} from "@/components/reports/dynamic-report-sections";
 import type { BuilderWidgetResult } from "@/lib/reports/custom-builder-types";
 import {
   getDefaultPageConfig,
+  getWidgetThemeBorderClass,
   type ReportPageConfig,
   type UnifiedReportWidgetConfig,
 } from "@/lib/reports/report-registry";
+
+const DynamicReportSections = dynamic(
+  () =>
+    import("@/components/reports/dynamic-report-sections").then(
+      (m) => m.DynamicReportSections
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-32 animate-pulse rounded-xl border border-border/60 bg-muted/20" />
+    ),
+  }
+);
 import { exportReportToCsv, exportReportToExcel } from "@/lib/reports/export";
 import {
   ACTION_STEPS,
@@ -231,14 +241,14 @@ export function ReportsWorkspace({
     recordReportDiagnostics({
       name: "Reports: Summary",
       queryCount: 1,
-      queryDurationMs: 0,
+      queryDurationMs: null,
       totalRowsProcessed: initialSummary.summary.total_people,
       cacheHitStatus: "ssr",
     });
     recordReportDiagnostics({
       name: "Reports: Totals",
       queryCount: 2,
-      queryDurationMs: 0,
+      queryDurationMs: null,
       totalRowsProcessed: initialSummary.summary.total_people,
       cacheHitStatus: "ssr",
     });

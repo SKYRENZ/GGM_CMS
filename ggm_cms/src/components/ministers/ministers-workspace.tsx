@@ -164,8 +164,9 @@ export function MinistersWorkspace({
   }, [searchInput]);
 
   // Cache-first instant local filtering when the authorized list is cached
+  const deferredSearchInput = React.useDeferredValue(searchInput);
   const locallyFilteredMinisters = React.useMemo(() => {
-    const term = searchInput.trim().toLowerCase();
+    const term = deferredSearchInput.trim().toLowerCase();
     return baseMinisters.filter((m) => {
       if (zoneFilter !== "all" && m.assigned_cross_zone !== zoneFilter) {
         return false;
@@ -195,7 +196,7 @@ export function MinistersWorkspace({
     });
   }, [
     baseMinisters,
-    searchInput,
+    deferredSearchInput,
     zoneFilter,
     ministryFilter,
     roleFilter,

@@ -1,5 +1,7 @@
 "use client";
 
+import type { BenchmarkRunnerReport } from "@/lib/perf/benchmark-runner-types";
+
 export type ApiKind = "query" | "mutation";
 
 export interface QueryStepDetail {
@@ -10,14 +12,27 @@ export interface QueryStepDetail {
   cacheStatus: "hit" | "miss";
 }
 
+export function computePercentile(values: number[], percentile: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil((percentile / 100) * sorted.length) - 1)
+  );
+  return Number((sorted[idx] ?? 0).toFixed(2));
+}
+
 export interface ApiPerfStat {
   name: string;
   kind: ApiKind;
   callCount: number;
   totalMs: number;
   avgMs: number;
+  medianMs: number;
+  p95Ms: number;
   worstMs: number;
   lastMs: number;
+  samples: number[];
   supabaseCalls: number;
   supabaseTimeMs: number;
   appProcessingMs: number;
@@ -52,6 +67,9 @@ export interface PagePerfStat {
   route: string;
   label: string;
   loadTimeMs: number;
+  medianMs: number;
+  p95Ms: number;
+  samples: number[];
   loadMode: "cold" | "warm";
   navigationMs: number;
   skeletonMs: number;
@@ -59,6 +77,17 @@ export interface PagePerfStat {
   cacheStatus: "hit" | "miss" | "ssr";
   queryCount: number;
   supabaseCalls: number;
+  updatedAt: number;
+}
+
+export interface ReactRenderStat {
+  id: string;
+  renderCount: number;
+  totalActualDurationMs: number;
+  medianMs: number;
+  p95Ms: number;
+  worstMs: number;
+  samples: number[];
   updatedAt: number;
 }
 
@@ -73,7 +102,7 @@ export interface RevalidationEvent {
 export interface ReportDiagnosticStat {
   name: string;
   queryCount: number;
-  queryDurationMs: number;
+  queryDurationMs: number | null;
   totalRowsProcessed: number;
   cacheHitStatus: "hit" | "miss" | "ssr";
   revalidationCount: number;
@@ -90,6 +119,110 @@ export interface AttendanceSearchPerfStat {
   localCacheHits: number;
   supabaseFallbacks: number;
   cacheUsageRate: number;
+}
+
+export const OPTIMIZATION_PHASES = [
+  { id: 1, name: "Phase 1: Database Query Optimization", defaultMetric: "Query Duration", unit: "ms" },
+  { id: 2, name: "Phase 2: Bundle Size Reduction", defaultMetric: "Client Bundle Size", unit: "KB" },
+  { id: 3, name: "Phase 3: Component Lazy Loading", defaultMetric: "Component / Page Load", unit: "ms" },
+  { id: 4, name: "Phase 4: React Rendering Optimization", defaultMetric: "Render Duration / Count", unit: "ms" },
+  { id: 5, name: "Phase 5: Request Deduplication & Caching", defaultMetric: "Requests Prevented", unit: "count" },
+  { id: 6, name: "Phase 6: Server-Side Aggregation", defaultMetric: "Report Aggregation", unit: "ms" },
+  { id: 7, name: "Phase 7: Virtualization & Pagination", defaultMetric: "Rendered Rows / Scroll", unit: "rows" },
+  { id: 8, name: "Phase 8: Route & Data Prefetching", defaultMetric: "Navigation Duration", unit: "ms" },
+  { id: 9, name: "Phase 9: Asset & Font Optimization", defaultMetric: "Asset Load / Size", unit: "KB" },
+  { id: 10, name: "Phase 10: Main-Thread & Task Scheduling", defaultMetric: "Task Latency / Blocking", unit: "ms" },
+  { id: 11, name: "Phase 11: Search & Filter Optimization", defaultMetric: "Search Duration", unit: "ms" },
+  { id: 12, name: "Phase 12: Production Verification", defaultMetric: "Production Load", unit: "ms" },
+] as const;
+
+export interface OptimizationBenchmarkEntry {
+  id: string;
+  phase_id: number;
+  phase_name: string;
+  /** @deprecated legacy alias kept for backward compatibility */
+  phaseName: string;
+  module: string;
+  operation: string;
+  metric_name: string;
+  metric_unit: string;
+  before_value: number | null;
+  after_value: number | null;
+  before_median?: number | null;
+  after_median?: number | null;
+  before_p95?: number | null;
+  after_p95?: number | null;
+  sample_count: number;
+  confidence?: "high" | "medium" | "low";
+  route?: string;
+  beforeAvgMs: number | null;
+  afterAvgMs: number | null;
+  beforeSizeKb?: number;
+  afterSizeKb?: number;
+  beforeP95Ms?: number;
+  afterP95Ms?: number;
+  beforeWorstMs?: number;
+  afterWorstMs?: number;
+  beforeRenderCount?: number;
+  afterRenderCount?: number;
+  beforeQueryCount?: number;
+  afterQueryCount?: number;
+  beforeRows?: number;
+  afterRows?: number;
+  improvementPct: number | null;
+  environment: string;
+  timestamp: string;
+  status: "improved" | "neutral" | "regressed" | "inconclusive" | "pending";
+  notes?: string;
+}
+
+export interface BenchmarkRunSnapshot {
+  id: string;
+  label: string;
+  environment: string;
+  timestamp: string;
+  cacheHitRate: number;
+  totalQueries: number;
+  queriesPrevented: number;
+  supabaseCalls: number;
+  jsTransferredKb: number | null;
+  jsResourceCount: number;
+  attendanceSearchAvgMs: number;
+  attendanceSearchCount: number;
+  apiMetrics: Array<{
+    name: string;
+    avgMs: number;
+    medianMs: number;
+    p95Ms: number;
+    worstMs: number;
+    callCount: number;
+    supabaseCalls: number;
+  }>;
+  pageMetrics: Array<{
+    route: string;
+    label: string;
+    loadTimeMs: number;
+    medianMs: number;
+    p95Ms: number;
+    sampleCount: number;
+    navigationMs: number;
+    loadMode: "cold" | "warm";
+    cacheStatus: "hit" | "miss" | "ssr";
+    queryCount: number;
+  }>;
+  renderMetrics: Array<{
+    id: string;
+    renderCount: number;
+    medianMs: number;
+    p95Ms: number;
+    worstMs: number;
+  }>;
+  reportMetrics: Array<{
+    name: string;
+    queryDurationMs: number | null;
+    totalRowsProcessed: number;
+    queryCount: number;
+  }>;
 }
 
 export interface PerfMetricSummary {
@@ -125,9 +258,13 @@ export interface PerfMetricSummary {
   };
   reportMetrics: ReportDiagnosticStat[];
   attendanceSearch: AttendanceSearchPerfStat;
+  optimizationBenchmarks: OptimizationBenchmarkEntry[];
+  benchmarkSnapshots: BenchmarkRunSnapshot[];
 }
 
 const DEBUG_OVERLAY_STORAGE_KEY = "ggm_admin_debug_overlay";
+const BENCHMARK_HISTORY_STORAGE_KEY = "ggm_perf_optimization_benchmarks_v1";
+const BENCHMARK_SNAPSHOTS_STORAGE_KEY = "ggm_perf_benchmark_snapshots_v1";
 
 interface InternalPerfState {
   queryCount: number;
@@ -149,6 +286,7 @@ interface InternalPerfState {
   slowestQueries: SlowQueryEntry[];
   resourceCacheMap: Map<string, ResourceCacheStat>;
   pageMap: Map<string, PagePerfStat>;
+  renderMap: Map<string, ReactRenderStat>;
   revalidatePathCount: number;
   cacheInvalidationCount: number;
   realtimeRefreshCount: number;
@@ -163,6 +301,8 @@ interface InternalPerfState {
   attendanceSearchLocalHits: number;
   attendanceSearchSupabaseFallbacks: number;
   debugOverlayEnabled: boolean;
+  optimizationBenchmarks: OptimizationBenchmarkEntry[];
+  benchmarkSnapshots: BenchmarkRunSnapshot[];
 }
 
 function readInitialDebugOverlay(): boolean {
@@ -171,6 +311,81 @@ function readInitialDebugOverlay(): boolean {
     return window.localStorage.getItem(DEBUG_OVERLAY_STORAGE_KEY) === "true";
   } catch {
     return false;
+  }
+}
+
+function readStoredBenchmarks(): OptimizationBenchmarkEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(BENCHMARK_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((rawItem: Record<string, unknown>) => {
+      const legacyPhaseName = String(rawItem.phase_name ?? rawItem.phaseName ?? "Phase 1: Database Query Optimization");
+      const phaseMatch = legacyPhaseName.match(/Phase\s+(\d+)/i);
+      const phaseId = Number(rawItem.phase_id ?? (phaseMatch ? Number(phaseMatch[1]) : 1)) || 1;
+      const beforeVal =
+        typeof rawItem.before_value === "number"
+          ? rawItem.before_value
+          : typeof rawItem.beforeSizeKb === "number"
+            ? rawItem.beforeSizeKb
+            : typeof rawItem.beforeAvgMs === "number"
+              ? rawItem.beforeAvgMs
+              : null;
+      const afterVal =
+        typeof rawItem.after_value === "number"
+          ? rawItem.after_value
+          : typeof rawItem.afterSizeKb === "number"
+            ? rawItem.afterSizeKb
+            : typeof rawItem.afterAvgMs === "number"
+              ? rawItem.afterAvgMs
+              : null;
+      return {
+        ...(rawItem as unknown as OptimizationBenchmarkEntry),
+        phase_id: phaseId,
+        phase_name: legacyPhaseName,
+        phaseName: legacyPhaseName,
+        metric_name: String(
+          rawItem.metric_name ??
+            (typeof rawItem.beforeSizeKb === "number" ? "Client Bundle Size" : "Query Duration")
+        ),
+        metric_unit: String(
+          rawItem.metric_unit ?? (typeof rawItem.beforeSizeKb === "number" ? "KB" : "ms")
+        ),
+        before_value: beforeVal,
+        after_value: afterVal,
+        sample_count: Number(rawItem.sample_count ?? 1),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+function readStoredSnapshots(): BenchmarkRunSnapshot[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(BENCHMARK_SNAPSHOTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((snap: Record<string, unknown>) => ({
+      ...(snap as unknown as BenchmarkRunSnapshot),
+      totalQueries: Number(snap.totalQueries ?? 0),
+      queriesPrevented: Number(snap.queriesPrevented ?? 0),
+      jsTransferredKb:
+        typeof snap.jsTransferredKb === "number" ? snap.jsTransferredKb : null,
+      jsResourceCount: Number(snap.jsResourceCount ?? 0),
+      attendanceSearchAvgMs: Number(snap.attendanceSearchAvgMs ?? 0),
+      attendanceSearchCount: Number(snap.attendanceSearchCount ?? 0),
+      apiMetrics: Array.isArray(snap.apiMetrics) ? snap.apiMetrics : [],
+      pageMetrics: Array.isArray(snap.pageMetrics) ? snap.pageMetrics : [],
+      renderMetrics: Array.isArray(snap.renderMetrics) ? snap.renderMetrics : [],
+      reportMetrics: Array.isArray(snap.reportMetrics) ? snap.reportMetrics : [],
+    }));
+  } catch {
+    return [];
   }
 }
 
@@ -194,6 +409,7 @@ const state: InternalPerfState = {
   slowestQueries: [],
   resourceCacheMap: new Map(),
   pageMap: new Map(),
+  renderMap: new Map(),
   revalidatePathCount: 0,
   cacheInvalidationCount: 0,
   realtimeRefreshCount: 0,
@@ -208,6 +424,8 @@ const state: InternalPerfState = {
   attendanceSearchLocalHits: 0,
   attendanceSearchSupabaseFallbacks: 0,
   debugOverlayEnabled: readInitialDebugOverlay(),
+  optimizationBenchmarks: readStoredBenchmarks(),
+  benchmarkSnapshots: readStoredSnapshots(),
 };
 
 const listeners = new Set<() => void>();
@@ -368,14 +586,18 @@ function recordApiExecution(
   if (prev) {
     const nextCalls = prev.callCount + 1;
     const nextTotal = prev.totalMs + durationMs;
+    const nextSamples = [...prev.samples, Number(durationMs.toFixed(2))].slice(-50);
     state.apiMap.set(name, {
       name,
       kind,
       callCount: nextCalls,
       totalMs: nextTotal,
       avgMs: Number((nextTotal / nextCalls).toFixed(2)),
+      medianMs: computePercentile(nextSamples, 50),
+      p95Ms: computePercentile(nextSamples, 95),
       worstMs: Number(Math.max(prev.worstMs, durationMs).toFixed(2)),
       lastMs: Number(durationMs.toFixed(2)),
+      samples: nextSamples,
       supabaseCalls: prev.supabaseCalls + supabaseCalls,
       supabaseTimeMs: Number((prev.supabaseTimeMs + supaMs).toFixed(2)),
       appProcessingMs: Number((prev.appProcessingMs + appMs).toFixed(2)),
@@ -387,14 +609,18 @@ function recordApiExecution(
       updatedAt: Date.now(),
     });
   } else {
+    const firstSample = Number(durationMs.toFixed(2));
     state.apiMap.set(name, {
       name,
       kind,
       callCount: 1,
       totalMs: durationMs,
-      avgMs: Number(durationMs.toFixed(2)),
-      worstMs: Number(durationMs.toFixed(2)),
-      lastMs: Number(durationMs.toFixed(2)),
+      avgMs: firstSample,
+      medianMs: firstSample,
+      p95Ms: firstSample,
+      worstMs: firstSample,
+      lastMs: firstSample,
+      samples: [firstSample],
       supabaseCalls,
       supabaseTimeMs: Number(supaMs.toFixed(2)),
       appProcessingMs: Number(appMs.toFixed(2)),
@@ -509,11 +735,16 @@ export function recordPagePerformance(input: {
   const loadMode: "cold" | "warm" =
     input.loadMode ??
     (prev || input.cacheStatus === "hit" ? "warm" : "cold");
+  const sampleVal = Number(input.loadTimeMs.toFixed(2));
+  const nextSamples = [...(prev?.samples ?? []), sampleVal].slice(-50);
 
   state.pageMap.set(input.route, {
     route: input.route,
     label: input.label,
-    loadTimeMs: Number(input.loadTimeMs.toFixed(2)),
+    loadTimeMs: sampleVal,
+    medianMs: computePercentile(nextSamples, 50),
+    p95Ms: computePercentile(nextSamples, 95),
+    samples: nextSamples,
     loadMode,
     navigationMs: Number((input.navigationMs ?? prev?.navigationMs ?? 0).toFixed(2)),
     skeletonMs: Number((input.skeletonMs ?? (loadMode === "cold" ? input.loadTimeMs : 0)).toFixed(2)),
@@ -526,6 +757,46 @@ export function recordPagePerformance(input: {
   emitChange();
 }
 
+export function recordReactRenderPerf(id: string, actualDurationMs: number): void {
+  if (!Number.isFinite(actualDurationMs) || actualDurationMs < 0) return;
+  const val = Number(actualDurationMs.toFixed(2));
+  const prev = state.renderMap.get(id);
+  const nextSamples = [...(prev?.samples ?? []), val].slice(-50);
+  state.renderMap.set(id, {
+    id,
+    renderCount: (prev?.renderCount ?? 0) + 1,
+    totalActualDurationMs: Number(((prev?.totalActualDurationMs ?? 0) + val).toFixed(2)),
+    medianMs: computePercentile(nextSamples, 50),
+    p95Ms: computePercentile(nextSamples, 95),
+    worstMs: Number(Math.max(prev?.worstMs ?? 0, val).toFixed(2)),
+    samples: nextSamples,
+    updatedAt: Date.now(),
+  });
+  // Do NOT emitChange() or dirty cachedSnapshot during React Profiler commit to avoid useSyncExternalStore render loops.
+}
+
+let pendingNavigation: { route: string; startMs: number } | null = null;
+
+export function markNavigationStart(route: string): void {
+  if (typeof performance === "undefined") return;
+  pendingNavigation = { route, startMs: performance.now() };
+}
+
+export function consumeNavigationDuration(route: string): number {
+  if (!pendingNavigation || typeof performance === "undefined") return 0;
+  // Match exact route or prefix (e.g. /utilities -> /utilities/inventory)
+  const matches =
+    pendingNavigation.route === route ||
+    route.startsWith(`${pendingNavigation.route}/`);
+  if (!matches) {
+    pendingNavigation = null;
+    return 0;
+  }
+  const duration = Math.max(1, performance.now() - pendingNavigation.startMs);
+  pendingNavigation = null;
+  return Number(duration.toFixed(2));
+}
+
 export function recordNavigationTiming(input: {
   route: string;
   label: string;
@@ -533,13 +804,18 @@ export function recordNavigationTiming(input: {
   isWarm: boolean;
 }): void {
   const prev = state.pageMap.get(input.route);
+  const navVal = Number(input.navigationMs.toFixed(2));
+  const nextSamples = prev?.samples ?? [navVal];
   state.pageMap.set(input.route, {
     route: input.route,
     label: input.label,
-    loadTimeMs: prev?.loadTimeMs ?? Number(input.navigationMs.toFixed(2)),
+    loadTimeMs: prev?.loadTimeMs ?? navVal,
+    medianMs: prev?.medianMs ?? computePercentile(nextSamples, 50),
+    p95Ms: prev?.p95Ms ?? computePercentile(nextSamples, 95),
+    samples: nextSamples,
     loadMode: input.isWarm ? "warm" : "cold",
-    navigationMs: Number(input.navigationMs.toFixed(2)),
-    skeletonMs: prev?.skeletonMs ?? (input.isWarm ? 0 : Number(input.navigationMs.toFixed(2))),
+    navigationMs: navVal,
+    skeletonMs: prev?.skeletonMs ?? (input.isWarm ? 0 : navVal),
     backgroundRefreshMs: prev?.backgroundRefreshMs ?? 0,
     cacheStatus: input.isWarm ? "hit" : prev?.cacheStatus ?? "ssr",
     queryCount: prev?.queryCount ?? 0,
@@ -574,7 +850,7 @@ export function recordRevalidationEvent(
 export function recordReportDiagnostics(input: {
   name: string;
   queryCount: number;
-  queryDurationMs: number;
+  queryDurationMs: number | null;
   totalRowsProcessed: number;
   cacheHitStatus: "hit" | "miss" | "ssr";
   revalidationCount?: number;
@@ -582,7 +858,10 @@ export function recordReportDiagnostics(input: {
   state.reportMap.set(input.name, {
     name: input.name,
     queryCount: input.queryCount,
-    queryDurationMs: Number(input.queryDurationMs.toFixed(2)),
+    queryDurationMs:
+      input.queryDurationMs !== null
+        ? Number(input.queryDurationMs.toFixed(2))
+        : null,
     totalRowsProcessed: input.totalRowsProcessed,
     cacheHitStatus: input.cacheHitStatus,
     revalidationCount:
@@ -637,6 +916,287 @@ export function setDebugOverlayEnabled(enabled: boolean): void {
         DEBUG_OVERLAY_STORAGE_KEY,
         enabled ? "true" : "false"
       );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  emitChange();
+}
+
+function measureClientJsTransfer(): { kb: number | null; count: number } {
+  if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") {
+    return { kb: null, count: 0 };
+  }
+  const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+  let totalBytes = 0;
+  let jsCount = 0;
+  for (const res of resources) {
+    if (res.name.includes(".js") || res.initiatorType === "script") {
+      const bytes = res.transferSize > 0 ? res.transferSize : res.encodedBodySize;
+      if (bytes > 0) {
+        totalBytes += bytes;
+        jsCount += 1;
+      }
+    }
+  }
+  if (jsCount === 0 || totalBytes === 0) {
+    return { kb: null, count: 0 };
+  }
+  return {
+    kb: Number((totalBytes / 1024).toFixed(1)),
+    count: jsCount,
+  };
+}
+
+export function saveBenchmarkSnapshot(
+  label: string,
+  environment = "Local / Next.js 16"
+): BenchmarkRunSnapshot {
+  const summary = getPerfSummary();
+  const jsTransfer = measureClientJsTransfer();
+  const snapshot: BenchmarkRunSnapshot = {
+    id: `snap-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    label: label.trim() || `Run ${state.benchmarkSnapshots.length + 1}`,
+    environment,
+    timestamp: new Date().toISOString(),
+    cacheHitRate: summary.queries.cacheHitRate,
+    totalQueries: summary.queries.count,
+    queriesPrevented: summary.queries.queriesPrevented,
+    supabaseCalls: summary.supabaseCalls,
+    jsTransferredKb: jsTransfer.kb,
+    jsResourceCount: jsTransfer.count,
+    attendanceSearchAvgMs: summary.attendanceSearch.avgSearchMs,
+    attendanceSearchCount: summary.attendanceSearch.searchCount,
+    apiMetrics: summary.apiStats.map((a) => ({
+      name: a.name,
+      avgMs: a.avgMs,
+      medianMs: a.medianMs,
+      p95Ms: a.p95Ms,
+      worstMs: a.worstMs,
+      callCount: a.callCount,
+      supabaseCalls: a.supabaseCalls,
+    })),
+    pageMetrics: summary.pageMetrics.map((p) => ({
+      route: p.route,
+      label: p.label,
+      loadTimeMs: p.loadTimeMs,
+      medianMs: p.medianMs,
+      p95Ms: p.p95Ms,
+      sampleCount: p.samples.length,
+      navigationMs: p.navigationMs,
+      loadMode: p.loadMode,
+      cacheStatus: p.cacheStatus,
+      queryCount: p.queryCount,
+    })),
+    renderMetrics: Array.from(state.renderMap.values()).map((r) => ({
+      id: r.id,
+      renderCount: r.renderCount,
+      medianMs: r.medianMs,
+      p95Ms: r.p95Ms,
+      worstMs: r.worstMs,
+    })),
+    reportMetrics: summary.reportMetrics.map((r) => ({
+      name: r.name,
+      queryDurationMs: r.queryDurationMs,
+      totalRowsProcessed: r.totalRowsProcessed,
+      queryCount: r.queryCount,
+    })),
+  };
+
+  state.benchmarkSnapshots = [snapshot, ...state.benchmarkSnapshots].slice(0, 12);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        BENCHMARK_SNAPSHOTS_STORAGE_KEY,
+        JSON.stringify(state.benchmarkSnapshots)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  emitChange();
+  return snapshot;
+}
+
+export function importRunnerReport(
+  report: BenchmarkRunnerReport
+): BenchmarkRunSnapshot {
+  const existing = state.benchmarkSnapshots.find((s) => s.id === report.runId);
+  if (existing) return existing;
+
+  const passedModules = report.modules.filter((m) => m.status === "passed");
+  const jsSamples = passedModules
+    .map((m) => m.jsTransferredKb)
+    .filter((v): v is number => typeof v === "number" && v > 0);
+  const searchSamples = passedModules
+    .map((m) => m.searchMedianMs)
+    .filter((v): v is number => typeof v === "number" && v > 0);
+
+  const snapshot: BenchmarkRunSnapshot = {
+    id: report.runId,
+    label: `Runner (${passedModules.length}/${report.modules.length} modules · ${report.buildSha})`,
+    environment: report.environment,
+    timestamp: report.timestamp,
+    cacheHitRate: 0,
+    totalQueries: report.modules.reduce((sum, m) => sum + m.sampleCount, 0),
+    queriesPrevented: 0,
+    supabaseCalls: 0,
+    jsTransferredKb:
+      jsSamples.length > 0
+        ? Number((jsSamples.reduce((a, b) => a + b, 0) / jsSamples.length).toFixed(1))
+        : null,
+    jsResourceCount: jsSamples.length,
+    attendanceSearchAvgMs:
+      searchSamples.length > 0
+        ? Number((searchSamples.reduce((a, b) => a + b, 0) / searchSamples.length).toFixed(2))
+        : 0,
+    attendanceSearchCount: searchSamples.length,
+    apiMetrics: [],
+    pageMetrics: passedModules.map((m) => ({
+      route: m.route,
+      label: m.label,
+      loadTimeMs: m.warmMedianMs ?? m.coldLoadMs ?? 0,
+      medianMs: m.warmMedianMs ?? m.coldLoadMs ?? 0,
+      p95Ms: m.warmP95Ms ?? m.coldLoadMs ?? 0,
+      sampleCount: m.sampleCount,
+      navigationMs: m.warmMedianMs ?? 0,
+      loadMode: m.warmMedianMs !== null ? "warm" : "cold",
+      cacheStatus: m.warmMedianMs !== null ? "hit" : "ssr",
+      queryCount: 0,
+    })),
+    renderMetrics: [],
+    reportMetrics: [],
+  };
+
+  state.benchmarkSnapshots = [snapshot, ...state.benchmarkSnapshots].slice(0, 12);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        BENCHMARK_SNAPSHOTS_STORAGE_KEY,
+        JSON.stringify(state.benchmarkSnapshots)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  emitChange();
+  return snapshot;
+}
+
+export function recordOptimizationBenchmark(
+  entry: Omit<
+    OptimizationBenchmarkEntry,
+    | "id"
+    | "timestamp"
+    | "improvementPct"
+    | "status"
+    | "phaseName"
+    | "beforeAvgMs"
+    | "afterAvgMs"
+  > & {
+    phaseName?: string;
+    beforeAvgMs?: number;
+    afterAvgMs?: number;
+    higherIsBetter?: boolean;
+  }
+): OptimizationBenchmarkEntry {
+  const phaseMeta =
+    OPTIMIZATION_PHASES.find((p) => p.id === entry.phase_id) ??
+    OPTIMIZATION_PHASES[0];
+  const phaseName = entry.phase_name || entry.phaseName || phaseMeta.name;
+  const beforeVal = entry.before_value;
+  const afterVal = entry.after_value;
+
+  let improvementPct: number | null = null;
+  let status: OptimizationBenchmarkEntry["status"] = "inconclusive";
+  const confidence: OptimizationBenchmarkEntry["confidence"] =
+    entry.sample_count >= 5 ? "high" : entry.sample_count >= 3 ? "medium" : "low";
+
+  const hasEnoughSamples = entry.sample_count >= 3;
+
+  if (
+    hasEnoughSamples &&
+    typeof beforeVal === "number" &&
+    typeof afterVal === "number" &&
+    beforeVal > 0
+  ) {
+    const rawPct = entry.higherIsBetter
+      ? ((afterVal - beforeVal) / beforeVal) * 100
+      : ((beforeVal - afterVal) / beforeVal) * 100;
+    improvementPct = Number(rawPct.toFixed(1));
+    status =
+      improvementPct > 2
+        ? "improved"
+        : improvementPct < -2
+          ? "regressed"
+          : "neutral";
+  } else if (
+    hasEnoughSamples &&
+    entry.higherIsBetter &&
+    beforeVal === 0 &&
+    typeof afterVal === "number" &&
+    afterVal > 0
+  ) {
+    improvementPct = 100;
+    status = "improved";
+  }
+
+  // Deduplicate identical comparison runs
+  const existing = state.optimizationBenchmarks.find(
+    (b) =>
+      b.phase_id === entry.phase_id &&
+      b.module === entry.module &&
+      b.operation === entry.operation &&
+      b.metric_name === entry.metric_name &&
+      b.notes === entry.notes
+  );
+  if (existing) {
+    return existing;
+  }
+
+  const fullEntry: OptimizationBenchmarkEntry = {
+    ...entry,
+    phase_id: entry.phase_id,
+    phase_name: phaseName,
+    phaseName,
+    confidence,
+    beforeAvgMs:
+      entry.beforeAvgMs ??
+      (entry.metric_unit === "ms" && beforeVal !== null ? beforeVal : null),
+    afterAvgMs:
+      entry.afterAvgMs ??
+      (entry.metric_unit === "ms" && afterVal !== null ? afterVal : null),
+    id: `bench-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+    improvementPct,
+    status,
+  };
+
+  state.optimizationBenchmarks = [
+    fullEntry,
+    ...state.optimizationBenchmarks,
+  ].slice(0, 100);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        BENCHMARK_HISTORY_STORAGE_KEY,
+        JSON.stringify(state.optimizationBenchmarks)
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  emitChange();
+  return fullEntry;
+}
+
+export function clearOptimizationBenchmarks(): void {
+  state.optimizationBenchmarks = [];
+  state.benchmarkSnapshots = [];
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(BENCHMARK_HISTORY_STORAGE_KEY);
+      window.localStorage.removeItem(BENCHMARK_SNAPSHOTS_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -753,6 +1313,8 @@ export function getPerfSummary(): PerfMetricSummary {
             )
           : 0,
     },
+    optimizationBenchmarks: [...state.optimizationBenchmarks],
+    benchmarkSnapshots: [...state.benchmarkSnapshots],
   };
   snapshotDirty = false;
   return cachedSnapshot;
@@ -799,7 +1361,7 @@ export function formatDiagnosticsReport(
     ...(summary.pageMetrics.length > 0
       ? summary.pageMetrics.map(
           (p) =>
-            `- ${p.label} (${p.route}): ${p.loadTimeMs}ms [${p.loadMode}] | nav=${p.navigationMs}ms | skeleton=${p.skeletonMs}ms | bgRefresh=${p.backgroundRefreshMs}ms | cache=${p.cacheStatus} | queries=${p.queryCount}`
+            `- ${p.label} (${p.route}): ${p.loadTimeMs}ms [${p.loadMode}] | nav=${p.navigationMs > 0 ? `${p.navigationMs}ms` : "Not Measured"} | skeleton=${p.skeletonMs}ms | bgRefresh=${p.backgroundRefreshMs}ms | cache=${p.cacheStatus} | queries=${p.queryCount}`
         )
       : ["- No page navigations recorded yet in this session."]),
     "",
@@ -812,7 +1374,7 @@ export function formatDiagnosticsReport(
     ...(summary.reportMetrics.length > 0
       ? summary.reportMetrics.map(
           (r) =>
-            `- ${r.name}: ${r.queryDurationMs}ms | queries=${r.queryCount} | rows=${r.totalRowsProcessed} | cache=${r.cacheHitStatus} | revalidations=${r.revalidationCount}`
+            `- ${r.name}: ${r.queryDurationMs !== null ? `${r.queryDurationMs}ms` : "Not Measured"} | queries=${r.queryCount} | rows=${r.totalRowsProcessed} | cache=${r.cacheHitStatus} | revalidations=${r.revalidationCount}`
         )
       : ["- No report diagnostics recorded yet in this session."]),
     "",
@@ -826,6 +1388,22 @@ export function formatDiagnosticsReport(
             `${idx + 1}. ${q.queryName} (${q.endpoint}): ${q.durationMs}ms | rows=${q.rowsReturned} | cache=${q.cacheStatus} | page=${q.pageSource}`
         )
       : ["- No queries recorded yet in this session."]),
+    "",
+    "== OPTIMIZATION BENCHMARKS ==",
+    ...(summary.optimizationBenchmarks.length > 0
+      ? summary.optimizationBenchmarks.map((b) => {
+          const beforeStr =
+            b.before_value !== null ? `${b.before_value}${b.metric_unit}` : "Not Measured";
+          const afterStr =
+            b.after_value !== null ? `${b.after_value}${b.metric_unit}` : "Not Measured";
+          const pctStr =
+            b.improvementPct !== null
+              ? `${b.improvementPct >= 0 ? "+" : ""}${b.improvementPct}%`
+              : "N/A";
+          const routeText = b.route ? ` (${b.route})` : "";
+          return `- [${b.phase_name}] ${b.module}${routeText} → ${b.operation} [${b.metric_name}]: ${beforeStr} → ${afterStr} (${pctStr}) | samples=${b.sample_count} | env=${b.environment} | status=${b.status}`;
+        })
+      : ["- No optimization benchmarks recorded yet."]),
   ];
 
   return lines.join("\n");

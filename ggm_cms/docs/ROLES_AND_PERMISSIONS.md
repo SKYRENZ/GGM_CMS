@@ -194,6 +194,9 @@
 | **Attendance — Reopen / Delete Event** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **Calendar — View & Print** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | **Calendar — Create / Edit / Delete / Programs / Legend** | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Utilities — View & Submit Borrow / Vehicle Request** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| **Utilities — Manage Returns & Approve Reservations** | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **Utilities — Manage Equipment Stock & Vehicle Fleet** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **Reports — View & Drill-Down** | All Data | All Data | ❌ | Assigned Satellite | Assigned Satellite | Assigned Zone | Assigned Zone | ❌ | ❌ |
 | **Bulk Import People** | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | **Ministers & Workers** | ✅ | ✅ | ❌ | Scoped | Scoped | Scoped | ❌ | ❌ | ❌ |

@@ -44,4 +44,11 @@ export const queryKeys = {
     month: (year: number, month: number, scopeKey = "default") =>
       ["calendar", "month", scopeKey, year, month] as const,
   },
+  utilities: {
+    all: ["utilities"] as const,
+    inventory: (scopeKey = "default") =>
+      ["utilities", "inventory", scopeKey] as const,
+    carScheduling: (year: number, month: number, scopeKey = "default") =>
+      ["utilities", "car-scheduling", scopeKey, year, month] as const,
+  },
 } as const;

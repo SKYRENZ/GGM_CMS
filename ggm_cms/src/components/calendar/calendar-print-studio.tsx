@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  computeAdaptiveMonthLayout,
   expandPrintMonths,
   generateCalendarPdf,
   getOrientedPaperSizeMm,
@@ -340,16 +341,36 @@ export function CalendarPrintStudio({
     }
   }
 
-  if (!open) return null;
-
   const { widthMm, heightMm } = getOrientedPaperSizeMm(settings);
-  const gridDays = getMonthGridDays(activeMonth.year, activeMonth.month);
-  const weekCount = gridDays.length / 7;
+  const gridDays = React.useMemo(
+    () => getMonthGridDays(activeMonth.year, activeMonth.month),
+    [activeMonth.year, activeMonth.month]
+  );
   const activeMonthTitle = new Date(
     activeMonth.year,
     activeMonth.month - 1,
     1
   ).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+
+  const activeLayout = React.useMemo(() => {
+    const headerReserveMm = settings.showLogo || settings.showChurchName ? 13 : 10;
+    const gridHeightMm = Math.max(80, heightMm - 20 - headerReserveMm - 6.5);
+    return computeAdaptiveMonthLayout({
+      gridDays,
+      eventsByDate,
+      gridHeightMm,
+      density: settings.density,
+    });
+  }, [
+    gridDays,
+    eventsByDate,
+    heightMm,
+    settings.showLogo,
+    settings.showChurchName,
+    settings.density,
+  ]);
+
+  if (!open) return null;
 
   const settingsPanel = (
     <div className="space-y-4 text-xs">
@@ -892,6 +913,27 @@ export function CalendarPrintStudio({
             )}
           </div>
 
+          {activeLayout.isTightFit && (
+            <div className="mb-1.5 flex items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-50 px-2 py-1 text-[9px] text-amber-800">
+              <span>
+                Dense schedule detected ({activeLayout.denseDates.length} day
+                {activeLayout.denseDates.length === 1 ? "" : "s"}). Spacing was
+                tightened to keep all events on one page.
+              </span>
+              {!settings.includeOverflowAppendix && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings((s) => ({ ...s, includeOverflowAppendix: true }))
+                  }
+                  className="shrink-0 font-semibold underline cursor-pointer"
+                >
+                  Enable Details Appendix
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Weekday Bar */}
           <div className="grid grid-cols-7 border border-slate-300 bg-slate-100 text-center text-[8px] font-bold text-slate-600">
             {WEEKDAYS.map((w) => (
@@ -901,18 +943,23 @@ export function CalendarPrintStudio({
             ))}
           </div>
 
-          {/* Dynamic 4/5/6-week Calendar Grid */}
+          {/* Adaptive 4/5/6-week Calendar Grid (Weighted by Event Density, All Events Shown) */}
           <div
             className="grid min-h-0 flex-1 grid-cols-7 border-x border-b border-slate-300"
-            style={{ gridTemplateRows: `repeat(${weekCount}, minmax(0, 1fr))` }}
+            style={{
+              gridTemplateRows: activeLayout.rowWeights
+                .map((w) => `${w}fr`)
+                .join(" "),
+            }}
           >
-            {gridDays.map((dayObj) => {
+            {gridDays.map((dayObj, idx) => {
+              const weekIdx = Math.floor(idx / 7);
+              const weekMax = activeLayout.weekMaxEvents[weekIdx] ?? 0;
               const inMonth = dayObj.getMonth() + 1 === activeMonth.month;
               const key = toDateKey(dayObj);
               const dayEvents = eventsByDate.get(key) ?? [];
-              const maxShow = settings.density === "compact" ? 3 : 2;
-              const visible = dayEvents.slice(0, maxShow);
-              const extra = dayEvents.length - visible.length;
+              const isCompactRow = dayEvents.length >= 4 || weekMax >= 4;
+              const allowWrap = dayEvents.length <= 2 && weekMax <= 2;
 
               return (
                 <div
@@ -925,14 +972,23 @@ export function CalendarPrintStudio({
                   <span className="text-[8px] font-bold leading-none">
                     {dayObj.getDate()}
                   </span>
-                  <div className="mt-0.5 space-y-0.5 overflow-hidden">
-                    {visible.map((ev) => {
+                  <div
+                    className={cn(
+                      "mt-0.5 flex min-h-0 flex-1 flex-col overflow-hidden",
+                      isCompactRow ? "gap-[1px]" : "gap-0.5"
+                    )}
+                  >
+                    {dayEvents.map((ev) => {
                       const cStyle = resolveCalendarEventColor(ev, colorConfig);
                       return (
                         <div
                           key={ev.id}
                           className={cn(
-                            "truncate rounded px-1 py-0.5 text-[7px] font-medium leading-tight border",
+                            "rounded border px-1 font-medium leading-tight",
+                            isCompactRow
+                              ? "py-[1px] text-[6px]"
+                              : "py-0.5 text-[7px]",
+                            allowWrap ? "line-clamp-2 break-words" : "truncate",
                             settings.colorMode === "bw"
                               ? "border-slate-400 bg-slate-100 text-slate-800"
                               : cStyle.pill
@@ -952,11 +1008,6 @@ export function CalendarPrintStudio({
                         </div>
                       );
                     })}
-                    {extra > 0 && (
-                      <p className="text-[7px] font-bold text-blue-600">
-                        +{extra} more
-                      </p>
-                    )}
                   </div>
                 </div>
               );

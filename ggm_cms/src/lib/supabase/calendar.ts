@@ -5,18 +5,28 @@ import {
   type CalendarColorConfig,
 } from "@/lib/calendar/colors";
 import {
+  addDaysToDateKey,
+  expandRecurringEventForRange,
+  parseRecurrenceRule,
+  serializeRecurrenceRule,
+  toManilaDateKey,
+  toManilaTimeHHmm,
+} from "@/lib/calendar/recurrence";
+import {
   calendarScopeToOwnerType,
   normalizeCalendarEventType,
+  type CalendarConflictWarning,
   type CalendarEvent,
   type CalendarEventInput,
   type CalendarEventType,
   type CalendarProgram,
+  type RecurringEditScope,
 } from "@/types/calendar";
 
 const CALENDAR_COLORS_KEY = "calendar_color_settings";
 
 const CALENDAR_COLUMNS =
-  "id, title, description, venue, program_id, program_name, start_at, end_at, is_all_day, event_type, scope, owner_type, owner_id, satellite_church_id, cross_zone_name, ministry_level, recurrence_rule, metadata, created_by, created_at, updated_at";
+  "id, title, description, venue, program_id, program_name, start_at, end_at, is_all_day, event_type, scope, owner_type, owner_id, satellite_church_id, cross_zone_name, ministry_level, recurrence_rule, is_recurring, recurrence_parent_id, recurrence_instance_date, recurrence_exceptions, metadata, created_by, created_at, updated_at";
 
 const LEGACY_CALENDAR_COLUMNS =
   "id, title, description, start_at, end_at, event_type, scope, owner_type, owner_id, satellite_church_id, cross_zone_name, ministry_level, recurrence_rule, metadata, created_by, created_at, updated_at";
@@ -146,6 +156,10 @@ async function hydrateEventAssignments(
       ...ev,
       event_type: normalizeCalendarEventType(ev.event_type),
       is_all_day: Boolean(ev.is_all_day),
+      is_recurring: Boolean(ev.is_recurring),
+      recurrence_exceptions: Array.isArray(ev.recurrence_exceptions)
+        ? ev.recurrence_exceptions
+        : [],
       venue: ev.venue ?? null,
       program_id: ev.program_id ?? null,
       program_name: ev.program_name ?? null,
@@ -174,19 +188,29 @@ export async function getCalendarEventsForRange(
   const { startIso } = getVisibleMonthIsoRange(startYear, startMonth);
   const { endIso } = getVisibleMonthIsoRange(endYear, endMonth);
 
-  const { data, error } = await supabase
-    .from("calendar_events")
-    .select(CALENDAR_COLUMNS)
-    .lte("start_at", endIso)
-    .gte("end_at", startIso)
-    .order("start_at", { ascending: true });
+  const [rangeRes, recurringRes] = await Promise.all([
+    supabase
+      .from("calendar_events")
+      .select(CALENDAR_COLUMNS)
+      .lte("start_at", endIso)
+      .gte("end_at", startIso)
+      .order("start_at", { ascending: true }),
+    supabase
+      .from("calendar_events")
+      .select(CALENDAR_COLUMNS)
+      .eq("is_recurring", true)
+      .lte("start_at", endIso)
+      .order("start_at", { ascending: true }),
+  ]);
 
-  if (error) {
+  if (rangeRes.error) {
     if (
-      error.message.includes("venue") ||
-      error.message.includes("program_id") ||
-      error.message.includes("program_name") ||
-      error.message.includes("is_all_day")
+      rangeRes.error.message.includes("venue") ||
+      rangeRes.error.message.includes("program_id") ||
+      rangeRes.error.message.includes("program_name") ||
+      rangeRes.error.message.includes("is_all_day") ||
+      rangeRes.error.message.includes("is_recurring") ||
+      rangeRes.error.message.includes("recurrence_")
     ) {
       const legacy = await supabase
         .from("calendar_events")
@@ -205,13 +229,55 @@ export async function getCalendarEventsForRange(
         }))
       );
     }
-    if (error.message.includes("calendar_events")) {
+    if (rangeRes.error.message.includes("calendar_events")) {
       return [];
     }
-    throw new Error(`Failed to load calendar events: ${error.message}`);
+    throw new Error(`Failed to load calendar events: ${rangeRes.error.message}`);
   }
 
-  return hydrateEventAssignments(supabase, (data ?? []) as CalendarEvent[]);
+  const dedupedRaw = new Map<string, CalendarEvent>();
+  for (const row of (rangeRes.data ?? []) as CalendarEvent[]) {
+    dedupedRaw.set(row.id, row);
+  }
+  if (!recurringRes.error && recurringRes.data) {
+    for (const row of recurringRes.data as CalendarEvent[]) {
+      dedupedRaw.set(row.id, row);
+    }
+  }
+
+  const hydrated = await hydrateEventAssignments(
+    supabase,
+    Array.from(dedupedRaw.values())
+  );
+
+  const overridesByParentDate = new Map<string, CalendarEvent>();
+  for (const ev of hydrated) {
+    if (ev.recurrence_parent_id && ev.recurrence_instance_date) {
+      overridesByParentDate.set(
+        `${ev.recurrence_parent_id}::${ev.recurrence_instance_date}`,
+        ev
+      );
+    }
+  }
+
+  const result: CalendarEvent[] = [];
+  for (const ev of hydrated) {
+    if (ev.is_recurring && ev.recurrence_rule) {
+      const instances = expandRecurringEventForRange(
+        ev,
+        startIso,
+        endIso,
+        overridesByParentDate
+      );
+      result.push(...instances);
+    } else {
+      result.push(ev);
+    }
+  }
+
+  return result.sort(
+    (a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime()
+  );
 }
 
 export async function getCalendarEventById(
@@ -388,6 +454,8 @@ export async function createCalendarEvent(
         primaryChurchId ||
         null;
 
+  const hasRecurrence = Boolean(parseRecurrenceRule(input.recurrenceRule, input.date));
+
   const baseInsertPayload = {
     title: input.title.trim(),
     description: input.description?.trim() || null,
@@ -401,6 +469,7 @@ export async function createCalendarEvent(
     cross_zone_name:
       input.scope === "Cross Zone" ? input.crossZoneName ?? resolvedOwnerId : null,
     ministry_level: primaryLevel,
+    recurrence_rule: hasRecurrence ? input.recurrenceRule ?? null : null,
     metadata: {
       church_ids: churchIds,
       ministry_levels: ministryLevels,
@@ -418,6 +487,7 @@ export async function createCalendarEvent(
     .insert({
       ...baseInsertPayload,
       is_all_day: timestamps.is_all_day,
+      is_recurring: hasRecurrence,
       venue: input.venue?.trim() || null,
       program_id: validProgramId,
       program_name: input.programName?.trim() || null,
@@ -515,6 +585,8 @@ export async function updateCalendarEvent(
         primaryChurchId ||
         null;
 
+  const hasRecurrence = Boolean(parseRecurrenceRule(input.recurrenceRule, input.date));
+
   const baseUpdatePayload = {
     title: input.title.trim(),
     description: input.description?.trim() || null,
@@ -528,6 +600,7 @@ export async function updateCalendarEvent(
     cross_zone_name:
       input.scope === "Cross Zone" ? input.crossZoneName ?? resolvedOwnerId : null,
     ministry_level: primaryLevel,
+    recurrence_rule: hasRecurrence ? input.recurrenceRule ?? null : null,
     metadata: {
       church_ids: churchIds,
       ministry_levels: ministryLevels,
@@ -544,6 +617,7 @@ export async function updateCalendarEvent(
     .update({
       ...baseUpdatePayload,
       is_all_day: timestamps.is_all_day,
+      is_recurring: hasRecurrence,
       venue: input.venue?.trim() || null,
       program_id: validProgramId,
       program_name: input.programName?.trim() || null,
@@ -746,4 +820,283 @@ export async function updateCalendarProgram(
     );
   }
   return data as CalendarProgram;
+}
+
+export async function editRecurringCalendarEvent(
+  supabase: SupabaseClient,
+  seriesId: string,
+  occurrenceDate: string,
+  scopeMode: RecurringEditScope,
+  input: CalendarEventInput,
+  createdBy: string
+): Promise<CalendarEvent> {
+  const parent = await getCalendarEventById(supabase, seriesId);
+  if (!parent) {
+    throw new Error("Recurring calendar event series not found.");
+  }
+
+  if (scopeMode === "series") {
+    const parentDate = toManilaDateKey(parent.start_at);
+    return updateCalendarEvent(supabase, seriesId, {
+      ...input,
+      date: parentDate,
+      recurrenceRule: input.recurrenceRule ?? parent.recurrence_rule ?? null,
+    });
+  }
+
+  if (scopeMode === "single") {
+    const existingExceptions = Array.from(
+      new Set([...(parent.recurrence_exceptions ?? []), occurrenceDate])
+    );
+    const { error: exErr } = await supabase
+      .from("calendar_events")
+      .update({ recurrence_exceptions: existingExceptions })
+      .eq("id", seriesId);
+    if (exErr) {
+      throw new Error(`Failed to update series exceptions: ${exErr.message}`);
+    }
+
+    // Create standalone override row linked to parent series
+    const created = await createCalendarEvent(
+      supabase,
+      { ...input, date: occurrenceDate, recurrenceRule: null },
+      createdBy
+    );
+    await supabase
+      .from("calendar_events")
+      .update({
+        recurrence_parent_id: seriesId,
+        recurrence_instance_date: occurrenceDate,
+        is_recurring: false,
+      })
+      .eq("id", created.id);
+
+    const hydrated = await getCalendarEventById(supabase, created.id);
+    return hydrated ?? created;
+  }
+
+  // "following": split the series safely at occurrenceDate
+  const parentStartKey = toManilaDateKey(parent.start_at);
+  if (occurrenceDate <= parentStartKey) {
+    return updateCalendarEvent(supabase, seriesId, {
+      ...input,
+      date: occurrenceDate,
+      recurrenceRule: input.recurrenceRule ?? parent.recurrence_rule ?? null,
+    });
+  }
+
+  const prevRule = parseRecurrenceRule(parent.recurrence_rule, parentStartKey);
+  if (prevRule) {
+    const dayBefore = addDaysToDateKey(occurrenceDate, -1);
+    const cappedRule = serializeRecurrenceRule({
+      ...prevRule,
+      endType: "until",
+      untilDate: dayBefore,
+      count: null,
+    });
+    const { error: capErr } = await supabase
+      .from("calendar_events")
+      .update({ recurrence_rule: cappedRule })
+      .eq("id", seriesId);
+    if (capErr) {
+      throw new Error(`Failed to split recurring series: ${capErr.message}`);
+    }
+  }
+
+  return createCalendarEvent(
+    supabase,
+    {
+      ...input,
+      date: occurrenceDate,
+      recurrenceRule: input.recurrenceRule ?? parent.recurrence_rule ?? null,
+    },
+    createdBy
+  );
+}
+
+export async function deleteRecurringCalendarEvent(
+  supabase: SupabaseClient,
+  seriesId: string,
+  occurrenceDate: string,
+  scopeMode: RecurringEditScope
+): Promise<void> {
+  const parent = await getCalendarEventById(supabase, seriesId);
+  if (!parent) {
+    throw new Error("Recurring calendar event series not found.");
+  }
+
+  if (scopeMode === "series") {
+    await deleteCalendarEvent(supabase, seriesId);
+    return;
+  }
+
+  if (scopeMode === "single") {
+    const existingExceptions = Array.from(
+      new Set([...(parent.recurrence_exceptions ?? []), occurrenceDate])
+    );
+    const { error } = await supabase
+      .from("calendar_events")
+      .update({ recurrence_exceptions: existingExceptions })
+      .eq("id", seriesId);
+    if (error) {
+      throw new Error(`Failed to delete occurrence: ${error.message}`);
+    }
+    return;
+  }
+
+  // "following"
+  const parentStartKey = toManilaDateKey(parent.start_at);
+  if (occurrenceDate <= parentStartKey) {
+    await deleteCalendarEvent(supabase, seriesId);
+    return;
+  }
+
+  const prevRule = parseRecurrenceRule(parent.recurrence_rule, parentStartKey);
+  if (prevRule) {
+    const dayBefore = addDaysToDateKey(occurrenceDate, -1);
+    const cappedRule = serializeRecurrenceRule({
+      ...prevRule,
+      endType: "until",
+      untilDate: dayBefore,
+      count: null,
+    });
+    const { error } = await supabase
+      .from("calendar_events")
+      .update({ recurrence_rule: cappedRule })
+      .eq("id", seriesId);
+    if (error) {
+      throw new Error(
+        `Failed to delete following occurrences: ${error.message}`
+      );
+    }
+  }
+}
+
+export async function duplicateCalendarEvent(
+  supabase: SupabaseClient,
+  options: {
+    input: CalendarEventInput;
+    dates: string[];
+    recurrenceRule?: string | null;
+  },
+  createdBy: string
+): Promise<CalendarEvent[]> {
+  if (options.recurrenceRule) {
+    const firstDate = options.dates[0] ?? options.input.date;
+    const created = await createCalendarEvent(
+      supabase,
+      {
+        ...options.input,
+        date: firstDate,
+        recurrenceRule: options.recurrenceRule,
+      },
+      createdBy
+    );
+    return [created];
+  }
+
+  const uniqueDates = Array.from(new Set(options.dates)).filter(Boolean);
+  const createdEvents: CalendarEvent[] = [];
+  for (const dateKey of uniqueDates) {
+    const created = await createCalendarEvent(
+      supabase,
+      {
+        ...options.input,
+        date: dateKey,
+        recurrenceRule: null,
+      },
+      createdBy
+    );
+    createdEvents.push(created);
+  }
+  return createdEvents;
+}
+
+export async function detectCalendarConflicts(
+  supabase: SupabaseClient,
+  candidate: {
+    dates: string[];
+    title: string;
+    venue?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    isAllDay?: boolean;
+    churchIds?: string[];
+    excludeSeriesId?: string | null;
+  }
+): Promise<CalendarConflictWarning[]> {
+  const uniqueDates = Array.from(new Set(candidate.dates)).filter(Boolean).sort();
+  if (uniqueDates.length === 0) return [];
+
+  const firstParts = uniqueDates[0]!.split("-").map(Number);
+  const lastParts = uniqueDates[uniqueDates.length - 1]!.split("-").map(Number);
+
+  const existing = await getCalendarEventsForRange(
+    supabase,
+    firstParts[0] || new Date().getFullYear(),
+    firstParts[1] || 1,
+    lastParts[0] || new Date().getFullYear(),
+    lastParts[1] || 12
+  );
+
+  const candidateVenue = candidate.venue?.trim().toLowerCase() ?? "";
+  const candidateTitle = candidate.title.trim().toLowerCase();
+  const candidateChurchSet = new Set(candidate.churchIds ?? []);
+  const candStart = candidate.isAllDay ? "00:00" : (candidate.startTime || "00:00");
+  const candEnd = candidate.isAllDay ? "23:59" : (candidate.endTime || "23:59");
+
+  const warnings: CalendarConflictWarning[] = [];
+  const seen = new Set<string>();
+
+  for (const dateKey of uniqueDates) {
+    for (const ev of existing) {
+      if (
+        candidate.excludeSeriesId &&
+        (ev.id === candidate.excludeSeriesId ||
+          ev.series_id === candidate.excludeSeriesId)
+      ) {
+        continue;
+      }
+
+      const evDateKey = toManilaDateKey(ev.start_at);
+      if (evDateKey !== dateKey) continue;
+
+      const evStart = ev.is_all_day ? "00:00" : toManilaTimeHHmm(ev.start_at);
+      const evEnd = ev.is_all_day ? "23:59" : toManilaTimeHHmm(ev.end_at);
+      const timesOverlap =
+        candidate.isAllDay ||
+        ev.is_all_day ||
+        (candStart < evEnd && candEnd > evStart);
+
+      if (!timesOverlap) continue;
+
+      const evTitle = ev.title.trim().toLowerCase();
+      const evVenue = ev.venue?.trim().toLowerCase() ?? "";
+      const evChurchIds = ev.church_ids ?? (ev.satellite_church_id ? [ev.satellite_church_id] : []);
+      const sameChurch = evChurchIds.some((cid) => candidateChurchSet.has(cid));
+
+      let reason: string | null = null;
+      if (evTitle === candidateTitle && evStart === candStart) {
+        reason = "Duplicate event at the same date and time";
+      } else if (candidateVenue && evVenue && candidateVenue === evVenue) {
+        reason = `Same venue (${ev.venue}) with overlapping time`;
+      } else if (sameChurch) {
+        reason = "Same assigned church with overlapping time";
+      }
+
+      if (reason) {
+        const dedupKey = `${dateKey}::${ev.title}::${reason}`;
+        if (!seen.has(dedupKey)) {
+          seen.add(dedupKey);
+          warnings.push({
+            date: dateKey,
+            reason,
+            conflictingTitle: ev.title,
+          });
+        }
+      }
+    }
+  }
+
+  return warnings.slice(0, 15);
 }
