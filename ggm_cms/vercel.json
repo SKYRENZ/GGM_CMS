@@ -1,8 +1,1 @@
-{
-  "crons": [
-    {
-      "path": "/api/cron/calendar-notifications",
-      "schedule": "*/5 * * * *"
-    }
-  ]
-}
+{}

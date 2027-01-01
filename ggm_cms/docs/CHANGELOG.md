@@ -5,6 +5,12 @@
 
 ---
 
+## 2027-01-01 — Supabase pg_cron Scheduler for Calendar Push Notifications
+- **Feature**: Vercel Hobby-Compatible 5-Minute Push Scheduler via Supabase `pg_cron` + `pg_net` + Vault
+- **Affected Modules**: `vercel.json`, `src/app/api/cron/calendar-notifications/route.ts`, `src/lib/notifications/process-calendar-reminders.ts`, `src/components/calendar/calendar-workspace.tsx`, Database (`058_calendar_push_pg_cron.sql`), Documentation (`CHANGELOG.md`)
+- **Summary**: Removed the 5-minute `crons` entry from `vercel.json` (unsupported on Vercel Hobby). Added migration `058_calendar_push_pg_cron.sql` using `pg_cron`, `pg_net`, and Supabase Vault (`calendar_push_url`, `calendar_cron_secret`) to call `/api/cron/calendar-notifications` every 5 minutes with strict `Authorization: Bearer CRON_SECRET` validation. Fixed `assigned_church_id` lookup in `process-calendar-reminders.ts` via `cross_zones.satellite_church_id`.
+- **Reason**: Enable 5-minute calendar push notification scheduling on Vercel Hobby without paid plan upgrades.
+
 ## 2027-01-01 — Calendar Push Notifications
 - **Feature**: Web Push Event Reminders, Service Worker, Scheduled Cron & Admin Test Tool
 - **Affected Modules**: Calendar (`calendar-workspace.tsx`, `src/lib/supabase/calendar.ts`, `src/types/calendar.ts`, `src/lib/notifications/web-push.ts`, `src/lib/notifications/calendar-reminders.ts`, `src/app/(dashboard)/calendar/push-actions.ts`, `src/app/api/cron/calendar-notifications/route.ts`), Settings (`push-notifications-card.tsx`, `settings-workspace.tsx`), Service Worker (`public/sw.js`), Vercel Cron (`vercel.json`), Database (`057_calendar_push_notifications.sql`), Documentation (`CHANGELOG.md`, `MODULE_REFERENCE.md`)
