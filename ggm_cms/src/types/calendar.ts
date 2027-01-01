@@ -43,6 +43,35 @@ export type CalendarOwnerType =
   | "cross_zone"
   | "church_level";
 
+export type CalendarReminderTimingType =
+  | "at_time"
+  | "15m_before"
+  | "1h_before"
+  | "1d_before"
+  | "1w_before"
+  | "custom";
+
+export type CalendarReminderNotifyScope =
+  | "all"
+  | "assigned_church"
+  | "cross_zone";
+
+export interface CalendarEventReminder {
+  id: string;
+  event_id: string;
+  notify_scope: CalendarReminderNotifyScope;
+  timing_type: CalendarReminderTimingType;
+  custom_remind_at: string | null;
+  is_enabled: boolean;
+}
+
+export interface CalendarEventReminderInput {
+  notifyScope: CalendarReminderNotifyScope;
+  timingType: CalendarReminderTimingType;
+  customRemindAt?: string | null;
+  isEnabled?: boolean;
+}
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -71,6 +100,7 @@ export interface CalendarEvent {
   series_id?: string;
   occurrence_date?: string;
   is_virtual_occurrence?: boolean;
+  reminders?: CalendarEventReminder[];
   metadata?: Record<string, unknown>;
   created_by: string | null;
   created_at: string;
@@ -98,6 +128,7 @@ export interface CalendarEventInput {
   ministryLevel?: string | null;
   ministryLevels?: string[];
   recurrenceRule?: string | null;
+  reminders?: CalendarEventReminderInput[];
 }
 
 export type RecurringEditScope = "single" | "following" | "series";

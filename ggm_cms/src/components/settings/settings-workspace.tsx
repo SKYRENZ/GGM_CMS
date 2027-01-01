@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/card";
 import { AdministrationWorkspace } from "@/components/administration/administration-workspace";
 import { QrIdCard } from "@/components/attendance/qr-id-card";
+import { PushNotificationsCard } from "@/components/settings/push-notifications-card";
 import { RolePreviewPanel } from "@/components/settings/role-preview-panel";
 import {
   useListPreferences,
@@ -163,6 +164,7 @@ export function SettingsWorkspace({
       ) : (
         <div className="max-w-3xl space-y-6">
           {isAdmin && <RolePreviewPanel />}
+          {profile && <PushNotificationsCard isAdmin={isAdmin} />}
           {/* Profile & Security */}
           {profile && (
             <Card>
