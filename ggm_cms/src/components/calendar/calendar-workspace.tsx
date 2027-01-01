@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
 import {
   keepPreviousData,
   useQuery,
@@ -353,6 +354,9 @@ export function CalendarWorkspace({
   initialPrograms,
 }: CalendarWorkspaceProps) {
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  const deepLinkEventId = searchParams.get("eventId");
+  const handledDeepLinkRef = React.useRef<string | null>(null);
   const [viewYear, setViewYear] = React.useState(initialYear);
   const [viewMonth, setViewMonth] = React.useState(initialMonth);
 
@@ -536,6 +540,19 @@ export function CalendarWorkspace({
     onSync: syncCalendarMetadata,
     statusMessage: "Calendar Updated",
   });
+
+  // Open event details when navigated via push notification (?eventId=...)
+  React.useEffect(() => {
+    if (!deepLinkEventId || handledDeepLinkRef.current === deepLinkEventId) {
+      return;
+    }
+    const target = events.find(
+      (ev) => ev.id === deepLinkEventId || ev.series_id === deepLinkEventId
+    );
+    if (!target) return;
+    handledDeepLinkRef.current = deepLinkEventId;
+    void Promise.resolve().then(() => setViewingEvent(target));
+  }, [deepLinkEventId, events]);
 
   // Quietly prefetch adjacent prev/next months on normal connections
   React.useEffect(() => {

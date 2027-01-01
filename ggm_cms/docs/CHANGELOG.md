@@ -5,6 +5,12 @@
 
 ---
 
+## 2027-01-01 — Automatic Push Subscription & Mobile PWA Support
+- **Feature**: Auto-Restore Push Subscriptions on Login, Dismissible Enable Prompt & PWA Manifest
+- **Affected Modules**: Notifications (`src/components/notifications/auto-push-manager.tsx`), Layout (`sidebar.tsx`), App Manifest (`src/app/manifest.ts`), Service Worker (`public/sw.js`), Web Push (`web-push.ts`), Settings (`push-notifications-card.tsx`), Calendar (`calendar-workspace.tsx`), Documentation (`CHANGELOG.md`)
+- **Summary**: Added `AutoPushManager` in `DashboardShell` to automatically register `/sw.js` and sync the device's `PushSubscription` to Supabase on login when `Notification.permission === "granted"`, and show a compact dismissible `"Enable Calendar Notifications"` (or iOS Add-to-Home-Screen) prompt when `permission === "default"` (persisting dismissal in `localStorage`). Added `src/app/manifest.ts`, same-origin URL validation + `renotify` in `public/sw.js`, `Urgency: "high"` + valid VAPID subject fallback in `web-push.ts`, and `?eventId=` deep-link opening in `CalendarWorkspace`.
+- **Reason**: Ensure returning and multi-device users (desktop, Android Chrome, iOS Home Screen PWA) stay subscribed automatically without manual re-subscription or localhost redirects.
+
 ## 2027-01-01 — Supabase pg_cron Scheduler for Calendar Push Notifications
 - **Feature**: Vercel Hobby-Compatible 5-Minute Push Scheduler via Supabase `pg_cron` + `pg_net` + Vault
 - **Affected Modules**: `vercel.json`, `src/app/api/cron/calendar-notifications/route.ts`, `src/lib/notifications/process-calendar-reminders.ts`, `src/components/calendar/calendar-workspace.tsx`, Database (`058_calendar_push_pg_cron.sql`), Documentation (`CHANGELOG.md`)
